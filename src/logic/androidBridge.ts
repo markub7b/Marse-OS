@@ -29,7 +29,9 @@ export interface NativeAndroidBridge {
   getDefaultLauncherStatusJson?(): string;
   requestSetDefaultLauncher?(): string;
   openAccessibilitySettings?(): boolean;
+  openOverlaySettings?(): boolean;
   setHomeOverrideEnabled?(enabled: boolean): boolean;
+  setBootAutoStartEnabled?(enabled: boolean): boolean;
   openDeveloperSettings?(): boolean;
   openStorageSettings?(): boolean;
   getSystemHealthJson?(): string;
@@ -56,6 +58,10 @@ export interface DefaultLauncherStatus {
   isDefaultHome: boolean;
   isAccessibilityEnabled: boolean;
   homeOverrideEnabled: boolean;
+  bootAutoStartEnabled: boolean;
+  isOverlayAllowed: boolean;
+  hasWriteSecureSettings: boolean;
+  isBatteryExempt: boolean;
   isTv: boolean;
   currentHomePackage: string;
   hasStockLaunchers: boolean;
@@ -198,6 +204,10 @@ export function parseDefaultLauncherStatusJson(rawJson: string): DefaultLauncher
     isDefaultHome: false,
     isAccessibilityEnabled: false,
     homeOverrideEnabled: true,
+    bootAutoStartEnabled: true,
+    isOverlayAllowed: false,
+    hasWriteSecureSettings: false,
+    isBatteryExempt: false,
     isTv: false,
     currentHomePackage: '',
     hasStockLaunchers: false,
@@ -212,6 +222,11 @@ export function parseDefaultLauncherStatusJson(rawJson: string): DefaultLauncher
       isAccessibilityEnabled: Boolean(parsed.isAccessibilityEnabled),
       homeOverrideEnabled:
         typeof parsed.homeOverrideEnabled === 'boolean' ? parsed.homeOverrideEnabled : true,
+      bootAutoStartEnabled:
+        typeof parsed.bootAutoStartEnabled === 'boolean' ? parsed.bootAutoStartEnabled : true,
+      isOverlayAllowed: Boolean(parsed.isOverlayAllowed),
+      hasWriteSecureSettings: Boolean(parsed.hasWriteSecureSettings),
+      isBatteryExempt: Boolean(parsed.isBatteryExempt),
       isTv: Boolean(parsed.isTv),
       currentHomePackage:
         typeof parsed.currentHomePackage === 'string' ? parsed.currentHomePackage.trim() : '',
@@ -226,31 +241,27 @@ export function parseDefaultLauncherStatusJson(rawJson: string): DefaultLauncher
 
 export function getDefaultLauncherStatus(): DefaultLauncherStatus {
   const bridge = getNativeBridge();
+  const base: DefaultLauncherStatus = {
+    isNative: Boolean(bridge),
+    isDefaultHome: false,
+    isAccessibilityEnabled: false,
+    homeOverrideEnabled: true,
+    bootAutoStartEnabled: true,
+    isOverlayAllowed: false,
+    hasWriteSecureSettings: false,
+    isBatteryExempt: false,
+    isTv: getNativeDeviceType() === 'tv',
+    currentHomePackage: '',
+    hasStockLaunchers: true,
+    anyStockLauncherEnabled: true,
+  };
   if (!bridge || typeof bridge.getDefaultLauncherStatusJson !== 'function') {
-    return {
-      isNative: Boolean(bridge),
-      isDefaultHome: false,
-      isAccessibilityEnabled: false,
-      homeOverrideEnabled: true,
-      isTv: getNativeDeviceType() === 'tv',
-      currentHomePackage: '',
-      hasStockLaunchers: true,
-      anyStockLauncherEnabled: true,
-    };
+    return base;
   }
   try {
     return parseDefaultLauncherStatusJson(bridge.getDefaultLauncherStatusJson());
   } catch {
-    return {
-      isNative: true,
-      isDefaultHome: false,
-      isAccessibilityEnabled: false,
-      homeOverrideEnabled: true,
-      isTv: getNativeDeviceType() === 'tv',
-      currentHomePackage: '',
-      hasStockLaunchers: true,
-      anyStockLauncherEnabled: true,
-    };
+    return base;
   }
 }
 
@@ -288,6 +299,18 @@ export function openAccessibilitySettings(): boolean {
   }
 }
 
+export function openOverlaySettings(): boolean {
+  const bridge = getNativeBridge();
+  if (!bridge || typeof bridge.openOverlaySettings !== 'function') {
+    return false;
+  }
+  try {
+    return Boolean(bridge.openOverlaySettings());
+  } catch {
+    return false;
+  }
+}
+
 export function setHomeOverrideEnabled(enabled: boolean): boolean {
   const bridge = getNativeBridge();
   if (!bridge || typeof bridge.setHomeOverrideEnabled !== 'function') {
@@ -295,6 +318,18 @@ export function setHomeOverrideEnabled(enabled: boolean): boolean {
   }
   try {
     return Boolean(bridge.setHomeOverrideEnabled(enabled));
+  } catch {
+    return false;
+  }
+}
+
+export function setBootAutoStartEnabled(enabled: boolean): boolean {
+  const bridge = getNativeBridge();
+  if (!bridge || typeof bridge.setBootAutoStartEnabled !== 'function') {
+    return false;
+  }
+  try {
+    return Boolean(bridge.setBootAutoStartEnabled(enabled));
   } catch {
     return false;
   }

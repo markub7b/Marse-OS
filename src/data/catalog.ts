@@ -1,12 +1,12 @@
 import { AppCategory, AppIconKey, AppItem, WallpaperId, WidgetType } from '../types/launcher';
 
 export const WALLPAPER_ASSETS = {
-  horizon: '/src/assets/images/wallpaper_horizon_1798366290693.jpg',
-  architecture: '/src/assets/images/wallpaper_architecture_1798366292660.jpg',
-  ocean: '/src/assets/images/wallpaper_ocean_1798366292445.jpg',
+  horizon: '/src/assets/images/cinema_dusk_peaks_1798397565929.jpg',
+  architecture: '/src/assets/images/cinema_concrete_light_1798397566291.jpg',
+  ocean: '/src/assets/images/cinema_midnight_water_1798397567715.jpg',
 } as const;
 
-export const ALBUM_COVER_ASSET = '/src/assets/images/album_cover_ambient_1798366293356.jpg';
+export const ALBUM_COVER_ASSET = '/src/assets/images/ambient_album_midnight_1798397566283.jpg';
 
 export interface WallpaperOption {
   id: WallpaperId;

@@ -758,9 +758,9 @@ export default function App() {
       data-device-mode={deviceMode}
       data-wallpaper={state.settings.wallpaper}
       data-senior-mode={state.settings.seniorMode ? 'true' : 'false'}
-      className="relative min-h-screen flex flex-col bg-[#040508] text-zinc-100 overflow-x-hidden"
+      className="relative min-h-screen flex flex-col bg-[#030406] text-zinc-100 overflow-x-hidden"
     >
-      {/* Ambient Wallpaper Layer with Calibrated Cinema Vignette */}
+      {/* Ambient Cinema Wallpaper Layer with Calibrated Editorial Scrim */}
       <div aria-hidden="true" className="fixed inset-0 z-0 pointer-events-none">
         {activeWallpaperUrl && !state.settings.highContrast ? (
           <>
@@ -768,12 +768,13 @@ export default function App() {
               src={activeWallpaperUrl}
               alt=""
               referrerPolicy="no-referrer"
-              className="w-full h-full object-cover opacity-60 transition-opacity duration-300"
+              className="w-full h-full object-cover opacity-72 transition-opacity duration-500"
             />
-            <div className="absolute inset-0 bg-gradient-to-b from-[#040509]/74 via-[#05070E]/56 to-[#040508]/96" />
+            <div className="absolute inset-0 bg-gradient-to-b from-[#030406]/68 via-[#030406]/42 to-[#030406]/95" />
+            <div className="absolute inset-0 bg-gradient-to-r from-[#030406]/60 via-transparent to-[#030406]/40" />
           </>
         ) : (
-          <div className="w-full h-full bg-[#040508]" />
+          <div className="w-full h-full bg-[#030406]" />
         )}
 
         {/* Living Ambilight Cinema Aura (updated directly by TvFocusCursor without App re-renders) */}
@@ -784,7 +785,7 @@ export default function App() {
             style={{
               opacity: initialAmbientHex ? 1 : 0,
               background: initialAmbientHex
-                ? `radial-gradient(ellipse 80% 56% at 50% -4%, ${initialAmbientHex}40 0%, ${initialAmbientHex}14 38%, transparent 72%)`
+                ? `radial-gradient(ellipse 76% 52% at 50% -6%, ${initialAmbientHex}38 0%, ${initialAmbientHex}10 42%, transparent 74%)`
                 : 'none',
             }}
           />
@@ -865,29 +866,32 @@ export default function App() {
 
           <main
             key={activeTab}
-            className="marse-view-enter relative z-10 flex-1 w-full max-w-[1360px] mx-auto px-4 sm:px-10 lg:px-14 py-6 sm:py-7 space-y-7"
+            className="marse-view-enter relative z-10 flex-1 w-full max-w-[1400px] mx-auto px-4 sm:px-10 lg:px-16 py-6 sm:py-8 space-y-9"
           >
             {activeTab === 'home' && (
               <>
-                {/* Living-room Cinema Hero Stage: Monumental Clock + Quick Return to Active App */}
+                {/* Living-room Cinema Hero Stage: Sculptural Clock + Quick Return */}
                 {state.settings.showClockHero && (
                   <section
                     aria-label="Aktuálny čas, počasie a návrat do aplikácie"
-                    className="grid grid-cols-1 lg:grid-cols-12 gap-5 items-end"
+                    className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-end pt-1 pb-2"
                   >
-                    <div className="lg:col-span-7 space-y-4">
+                    <div className="lg:col-span-7 space-y-5">
                       <div>
                         <p
                           data-testid="tv-hero-weather"
-                          className="text-xs sm:text-sm font-medium text-zinc-300"
+                          className="text-xs sm:text-[14px] text-zinc-300/95 tracking-[0.005em]"
                         >
-                          {greeting} · {dateString} ·{' '}
-                          <span className="text-zinc-200 tabular-nums">
+                          <span>{greeting}</span>
+                          <span aria-hidden="true" className="mx-2 text-zinc-600">·</span>
+                          <span>{dateString}</span>
+                          <span aria-hidden="true" className="mx-2 text-zinc-600">·</span>
+                          <span className="text-zinc-100 font-medium tabular-nums">
                             {liveWeather.tempC}° {liveWeather.name}
                           </span>
                           <span className="text-zinc-400"> · {liveWeather.condition}</span>
                         </p>
-                        <h1 className="font-display text-5xl sm:text-[72px] font-light tracking-[-0.045em] text-white tabular-nums mt-1.5 leading-none">
+                        <h1 className="font-display text-[56px] sm:text-[84px] lg:text-[92px] font-medium tracking-[-0.045em] text-white tabular-nums mt-2 leading-[0.94]">
                           {timeString}
                         </h1>
                       </div>
@@ -905,9 +909,9 @@ export default function App() {
                                 data-tv-id="home-update-btn"
                                 data-tv-accent="#FFFFFF"
                                 onClick={() => handleTabChange('appearance')}
-                                className="tv-focusable inline-flex items-center gap-2 px-3.5 py-2 text-xs sm:text-sm font-medium rounded-xl bg-white text-zinc-950 hover:bg-zinc-200 whitespace-nowrap"
+                                className="tv-focusable inline-flex items-center gap-2 px-4 py-2 text-xs sm:text-[13px] font-semibold rounded-lg bg-white text-zinc-950 hover:bg-zinc-200 whitespace-nowrap"
                               >
-                                <Download className="w-4 h-4 shrink-0" aria-hidden="true" />
+                                <Download className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
                                 <span>Aktualizácia v{availableRelease.version}</span>
                               </button>
                             )}
@@ -916,9 +920,9 @@ export default function App() {
                               data-tv-id="home-optimize-btn"
                               data-tv-accent="#34D399"
                               onClick={() => handleTabChange('optimize')}
-                              className="tv-focusable inline-flex items-center gap-2 px-3.5 py-2 text-xs sm:text-sm font-medium rounded-xl border border-white/14 bg-white/[0.06] text-zinc-100 hover:bg-white/[0.12] whitespace-nowrap"
+                              className="tv-focusable inline-flex items-center gap-2 px-4 py-2 text-xs sm:text-[13px] font-medium rounded-lg border border-white/[0.14] bg-white/[0.04] text-zinc-100 hover:bg-white/[0.10] hover:border-white/25 whitespace-nowrap"
                             >
-                              <Zap className="w-4 h-4 shrink-0 text-emerald-300" aria-hidden="true" />
+                              <Zap className="w-3.5 h-3.5 shrink-0 text-emerald-300" aria-hidden="true" />
                               <span>Zrýchliť TV</span>
                             </button>
                             <button
@@ -929,17 +933,17 @@ export default function App() {
                               onClick={() =>
                                 setState((prev) => setSeniorMode(prev, !prev.settings.seniorMode))
                               }
-                              className={`tv-focusable inline-flex items-center gap-2 px-3.5 py-2 text-xs sm:text-sm font-medium rounded-xl border whitespace-nowrap ${
+                              className={`tv-focusable inline-flex items-center gap-2 px-4 py-2 text-xs sm:text-[13px] font-medium rounded-lg border whitespace-nowrap ${
                                 state.settings.seniorMode
-                                  ? 'bg-white text-zinc-950 border-white'
-                                  : 'bg-white/[0.06] text-zinc-200 border-white/14 hover:bg-white/[0.12]'
+                                  ? 'bg-white text-zinc-950 border-white font-semibold'
+                                  : 'bg-white/[0.04] text-zinc-300 border-white/[0.12] hover:text-white hover:bg-white/[0.09]'
                               }`}
                             >
-                              <Eye className="w-4 h-4 shrink-0" aria-hidden="true" />
+                              <Eye className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
                               <span>
                                 {state.settings.seniorMode
                                   ? 'Prehľadný režim: Zapnutý'
-                                  : 'Prehľadný režim (Pre seniorov)'}
+                                  : 'Prehľadný režim'}
                               </span>
                             </button>
                           </>
@@ -947,7 +951,7 @@ export default function App() {
                       </div>
                     </div>
 
-                    {/* Interactive Quick-Return Card for Currently Running / Last Opened App */}
+                    {/* Interactive Quick-Return Panel for Currently Running / Last Opened App */}
                     {!editMode && resumeApp && (
                       <button
                         type="button"
@@ -956,17 +960,17 @@ export default function App() {
                         data-testid="tv-hero-resume-app"
                         onClick={() => handleLaunchApp(resumeApp)}
                         aria-label={`Vrátiť sa do aplikácie ${resumeApp.name}`}
-                        className="tv-focusable lg:col-span-5 relative overflow-hidden rounded-3xl border border-white/[0.12] p-5 flex items-center gap-4 text-left hover:border-white/25"
+                        className="tv-focusable lg:col-span-5 relative overflow-hidden rounded-2xl border border-white/[0.12] p-5 sm:p-6 flex items-center gap-4 text-left hover:border-white/25"
                         style={{
                           background: state.settings.highContrast
-                            ? '#0B0E15'
-                            : `radial-gradient(circle at 14% 25%, ${resumeApp.accentHex}30 0%, transparent 62%), linear-gradient(150deg, rgba(22, 27, 40, 0.88) 0%, rgba(10, 12, 19, 0.94) 100%)`,
+                            ? '#08090D'
+                            : `radial-gradient(ellipse 85% 95% at 10% 22%, ${resumeApp.accentHex}2A 0%, transparent 62%), linear-gradient(155deg, rgba(16, 19, 27, 0.88) 0%, rgba(8, 10, 14, 0.94) 100%)`,
                           boxShadow: state.settings.highContrast
                             ? undefined
-                            : `inset 0 1px 0 rgba(255,255,255,0.12), 0 16px 34px -22px ${resumeApp.accentHex}46`,
+                            : 'inset 0 1px 0 rgba(255,255,255,0.09)',
                         }}
                       >
-                        <div className="w-14 h-14 rounded-2xl border border-white/18 bg-white/[0.09] flex items-center justify-center shrink-0 overflow-hidden">
+                        <div className="w-14 h-14 rounded-xl border border-white/[0.16] bg-white/[0.07] flex items-center justify-center shrink-0 overflow-hidden">
                           <AppBrandIcon
                             icon={resumeApp.icon}
                             accentHex={resumeApp.accentHex}
@@ -975,25 +979,19 @@ export default function App() {
                           />
                         </div>
                         <div className="min-w-0 flex-1">
-                          <p className="inline-flex items-center gap-1.5 text-xs text-zinc-300">
-                            <span
-                              aria-hidden="true"
-                              className="w-2 h-2 rounded-full bg-emerald-400 shrink-0"
-                            />
-                            <span>
-                              {lastNativeAppPkg === resumeApp.packageId
-                                ? 'Aktuálne spustené na pozadí'
-                                : 'Naposledy spustené'}
-                            </span>
+                          <p className="text-xs text-zinc-400">
+                            {lastNativeAppPkg === resumeApp.packageId
+                              ? 'Aktuálne spustené na pozadí'
+                              : 'Naposledy spustené'}
                           </p>
-                          <p className="font-display text-xl font-medium tracking-tight text-white truncate mt-0.5">
+                          <p className="font-display text-xl sm:text-2xl font-medium tracking-[-0.02em] text-white truncate mt-0.5">
                             {resumeApp.name}
                           </p>
-                          <p className="text-xs text-zinc-400 truncate mt-0.5">
+                          <p className="text-xs text-zinc-300 truncate mt-0.5">
                             Vrátiť sa do aplikácie
                           </p>
                         </div>
-                        <span className="shrink-0 w-10 h-10 rounded-xl bg-white/[0.10] border border-white/15 flex items-center justify-center text-white">
+                        <span className="shrink-0 w-10 h-10 rounded-lg bg-white/[0.08] border border-white/[0.14] flex items-center justify-center text-white">
                           <RotateCcw className="w-4 h-4" aria-hidden="true" />
                         </span>
                       </button>
@@ -1001,7 +999,7 @@ export default function App() {
                   </section>
                 )}
 
-                {/* Favorite Apps Front-and-Center (Projectivy / FLauncher speed) */}
+                {/* Favorite Apps Front-and-Center (Widescreen Cinema Posters) */}
                 <FavoriteAppsGrid
                   apps={tvFavoriteApps}
                   tileSize={state.settings.tileSize}
@@ -1070,16 +1068,16 @@ export default function App() {
 
           {/* Subtle TV Remote Navigation Hint Footer */}
           {state.settings.showRemoteHints && (
-            <footer className="relative z-10 px-4 sm:px-10 lg:px-14 py-5 border-t border-white/[0.06]">
-              <div className="max-w-[1360px] mx-auto flex flex-wrap items-center justify-between gap-4 text-xs text-zinc-400">
-                <div className="flex flex-wrap items-center gap-4">
+            <footer className="relative z-10 px-4 sm:px-10 lg:px-16 py-5 border-t border-white/[0.06]">
+              <div className="max-w-[1400px] mx-auto flex flex-wrap items-center justify-between gap-4 text-xs text-zinc-500">
+                <div className="flex flex-wrap items-center gap-3">
                   <span>Šípky · Navigácia</span>
                   <span aria-hidden="true">·</span>
                   <span>Enter · Otvoriť</span>
                   <span aria-hidden="true">·</span>
                   <span>Esc · Späť</span>
                 </div>
-                <span>Marse OS</span>
+                <span className="font-display text-zinc-400">Marse OS</span>
               </div>
             </footer>
           )}

@@ -116,15 +116,15 @@ export function AppearanceView({
 
   return (
     <section aria-labelledby="appearance-heading" className="space-y-8 max-w-5xl">
-      <div className="flex flex-col sm:flex-row sm:items-end justify-between gap-4">
+      <div className="flex flex-col sm:flex-row sm:items-end justify-between gap-4 border-b border-white/[0.07] pb-5">
         <div>
           <h1
             id="appearance-heading"
-            className="font-display text-3xl font-medium tracking-tight text-white"
+            className="font-display text-3xl sm:text-4xl font-medium tracking-[-0.03em] text-white"
           >
             Vzhľad a prístupnosť
           </h1>
-          <p className="text-sm text-zinc-400 mt-1">
+          <p className="text-sm text-zinc-400 mt-1.5">
             {deviceMode === 'phone'
               ? 'Prispôsobte rozloženie telefónu, čitateľnosť, pozadie a aktualizácie Marse OS.'
               : 'Nastavte čitateľnosť pre starších používateľov, pozadie, veľkosť dlaždíc a hodiny.'}
@@ -135,7 +135,7 @@ export function AppearanceView({
           type="button"
           data-tv-id="reset-launcher-btn"
           onClick={onResetAll}
-          className="tv-focusable inline-flex items-center gap-2 px-4 py-2 min-h-[44px] text-xs font-medium rounded-lg bg-white/[0.06] text-zinc-300 hover:text-white hover:bg-white/[0.12] border border-white/10 whitespace-nowrap shrink-0 self-start sm:self-auto"
+          className="tv-focusable inline-flex items-center gap-2 px-4 py-2 min-h-[42px] text-xs font-medium rounded-lg bg-white/[0.04] text-zinc-200 hover:text-white hover:bg-white/[0.10] border border-white/[0.12] whitespace-nowrap shrink-0 self-start sm:self-auto"
         >
           <RotateCcw className="w-3.5 h-3.5" aria-hidden="true" />
           <span>Obnoviť predvolené</span>
@@ -143,7 +143,7 @@ export function AppearanceView({
       </div>
 
       {/* Automatic TV vs Phone Device Detection Panel */}
-      <div className="p-6 rounded-2xl bg-zinc-950/75 border border-white/12 space-y-4">
+      <div className="marse-surface p-6 rounded-2xl space-y-4">
         <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
           <div className="flex items-center gap-2.5">
             {deviceMode === 'phone' ? (
@@ -151,7 +151,7 @@ export function AppearanceView({
             ) : (
               <Tv className="w-5 h-5 text-white shrink-0" aria-hidden="true" />
             )}
-            <h2 className="font-display text-xl font-medium text-white">
+            <h2 className="font-display text-xl font-medium tracking-[-0.015em] text-white">
               Režim zariadenia
             </h2>
           </div>
@@ -178,7 +178,7 @@ export function AppearanceView({
                 className={`tv-focusable p-3.5 min-h-[56px] rounded-xl border text-left transition-colors ${
                   active
                     ? 'bg-white text-zinc-950 border-white'
-                    : 'bg-white/[0.04] text-zinc-200 border-white/10 hover:bg-white/[0.09]'
+                    : 'bg-white/[0.03] text-zinc-200 border-white/[0.09] hover:bg-white/[0.08]'
                 }`}
               >
                 <p className="text-sm font-semibold">{option.label}</p>
@@ -196,23 +196,21 @@ export function AppearanceView({
 
       {/* Dedicated Senior-Friendly Accessibility Mode Panel */}
       <div
-        className={`p-6 rounded-2xl border flex flex-col md:flex-row md:items-center justify-between gap-6 ${
-          settings.seniorMode
-            ? 'bg-white/[0.09] border-white/35'
-            : 'bg-zinc-950/75 border-white/12'
+        className={`marse-surface p-6 rounded-2xl border flex flex-col md:flex-row md:items-center justify-between gap-6 ${
+          settings.seniorMode ? 'border-white/35' : ''
         }`}
       >
         <div className="space-y-1.5 max-w-2xl">
           <div className="flex items-center gap-2.5">
             <Eye className="w-5 h-5 text-white shrink-0" aria-hidden="true" />
-            <h2 className="font-display text-xl font-medium text-white">
+            <h2 className="font-display text-xl font-medium tracking-[-0.015em] text-white">
               Prehľadný režim (Pre seniorov)
             </h2>
           </div>
           <p className="text-sm text-zinc-300 leading-relaxed">
             {deviceMode === 'phone'
               ? 'Zväčší písmo, ikony a dotykové tlačidlá aplikácií na telefóne a zapne vysoký kontrast pre pohodlné čítanie.'
-              : 'Zväčší písmo a dlaždice aplikácií, zapne vysoký kontrast, pridá výrazné žlté orámovanie zvoleného prvku na ovládači a zobrazí jasné textové popisy na tlačidlách.'}
+              : 'Zväčší písmo a dlaždice aplikácií, zapne vysoký kontrast, pridá výrazný biely dvojitý rámček zvoleného prvku na ovládači a zobrazí jasné textové popisy na tlačidlách.'}
           </p>
         </div>
 
@@ -222,10 +220,10 @@ export function AppearanceView({
           aria-checked={settings.seniorMode}
           data-tv-id="senior-mode-settings-toggle"
           onClick={() => onToggleSeniorMode(!settings.seniorMode)}
-          className={`tv-focusable px-5 py-3 min-h-[48px] text-sm font-semibold rounded-xl whitespace-nowrap shrink-0 ${
+          className={`tv-focusable px-5 py-3 min-h-[46px] text-sm font-semibold rounded-lg whitespace-nowrap shrink-0 ${
             settings.seniorMode
               ? 'bg-white text-zinc-950 hover:bg-zinc-200'
-              : 'bg-white/[0.12] text-white border border-white/20 hover:bg-white/[0.2]'
+              : 'bg-white/[0.08] text-white border border-white/[0.18] hover:bg-white/[0.16]'
           }`}
         >
           {settings.seniorMode ? 'Prehľadný režim: Zapnutý' : 'Zapnúť prehľadný režim'}
@@ -245,8 +243,8 @@ export function AppearanceView({
                 data-tv-id={`wallpaper-${wp.id}`}
                 onClick={() => selectWallpaper(wp.id)}
                 aria-pressed={active}
-                className={`tv-focusable text-left rounded-2xl overflow-hidden border bg-zinc-950/80 ${
-                  active ? 'border-white' : 'border-white/10 hover:border-white/30'
+                className={`tv-focusable text-left rounded-2xl overflow-hidden border bg-[#080A0E] ${
+                  active ? 'border-white' : 'border-white/[0.09] hover:border-white/30'
                 }`}
               >
                 <div className="relative h-24 sm:h-28 w-full bg-[#050608] overflow-hidden">
@@ -280,7 +278,7 @@ export function AppearanceView({
 
       {/* Grid, Typography & Visibility preferences */}
       <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
-        <div className="p-6 rounded-2xl bg-zinc-950/70 border border-white/[0.09] space-y-6">
+        <div className="marse-surface p-6 rounded-2xl space-y-6">
           <div className="space-y-3">
             <div>
               <h2 className="font-display text-lg font-medium text-zinc-100">
@@ -402,7 +400,7 @@ export function AppearanceView({
           </div>
         </div>
 
-        <div className="p-6 rounded-2xl bg-zinc-950/70 border border-white/[0.09] space-y-3">
+        <div className="marse-surface p-6 rounded-2xl space-y-3">
           <h2 className="font-display text-lg font-medium text-zinc-100">
             Zobrazenie a kontrast
           </h2>

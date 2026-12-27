@@ -5,30 +5,37 @@ import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager
 import android.os.Build
+import android.os.Handler
+import android.os.Looper
 import android.os.SystemClock
 import android.view.KeyEvent
 import android.view.accessibility.AccessibilityEvent
 import java.lang.ref.WeakReference
 
 /**
- * Lightweight Home-button override & instant standby helper service for Android TV & Google TV
- * devices (e.g. TCL) where the manufacturer hides the native Default Home App setting.
+ * Safe Home-button override & boot auto-start helper for Android TV & Google TV.
  *
- * When enabled by the user in Android TV Accessibility Settings:
- * - Intercepts KEYCODE_HOME directly when delivered to Accessibility.
- * - Detects when the stock TV launcher enters foreground and redirects immediately to Marse OS.
+ * Keeps the stock Google TV / TCL launcher 100% ENABLED (eliminating black-screen risks on reboot):
+ * - Intercepts KEYCODE_HOME immediately when delivered by Android Accessibility.
+ * - Watches foreground window changes and returns immediately to Marse OS whenever the stock TV launcher opens.
+ * - Launches Marse OS automatically after a reboot/Quick-Start power-on (including delayed takeover if
+ *   Google TV finishes initializing a few seconds later).
  * - Provides a zero-ADB fallback to put the TV into instant Quick-Start Standby (screen sleep).
  */
 class MarseHomeAccessibilityService : AccessibilityService() {
 
     private var lastRedirectElapsedMs: Long = 0L
+    private val mainHandler = Handler(Looper.getMainLooper())
+    private val bootFollowupRunnables = ArrayList<Runnable>()
 
     override fun onServiceConnected() {
         super.onServiceConnected()
         activeInstance = WeakReference(this)
+        maybeLaunchAfterBoot()
     }
 
     override fun onUnbind(intent: Intent?): Boolean {
+        clearBootFollowups()
         if (activeInstance?.get() === this) {
             activeInstance = null
         }
@@ -36,10 +43,54 @@ class MarseHomeAccessibilityService : AccessibilityService() {
     }
 
     override fun onDestroy() {
+        clearBootFollowups()
         if (activeInstance?.get() === this) {
             activeInstance = null
         }
         super.onDestroy()
+    }
+
+    private fun clearBootFollowups() {
+        for (r in bootFollowupRunnables) {
+            mainHandler.removeCallbacks(r)
+        }
+        bootFollowupRunnables.clear()
+    }
+
+    private fun maybeLaunchAfterBoot() {
+        if (!MainActivity.detectIsAndroidTv(this)) return
+
+        val prefs = getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+        val bootEnabled = prefs.getBoolean(KEY_BOOT_AUTO_START_ENABLED, true)
+        if (!bootEnabled) return
+
+        val pendingBoot = prefs.getBoolean(KEY_PENDING_BOOT_LAUNCH, false)
+        val inBootWindow = SystemClock.elapsedRealtime() < BOOT_WINDOW_MS
+        if (!pendingBoot && !inBootWindow) return
+
+        clearPendingBootLaunch(this)
+        launchMarseHome(force = true)
+
+        // Google TV / TCL launcher often finishes booting 2-6s after Accessibility connects.
+        // Re-check gently so Marse OS cleanly stays on top after restart without disabling Google TV.
+        clearBootFollowups()
+        val delaysMs = longArrayOf(2200L, 5500L)
+        for (delay in delaysMs) {
+            val task = Runnable {
+                val latestPrefs = getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+                if (!latestPrefs.getBoolean(KEY_BOOT_AUTO_START_ENABLED, true)) return@Runnable
+                val activePkg = try {
+                    rootInActiveWindow?.packageName?.toString()?.trim().orEmpty()
+                } catch (e: Exception) {
+                    ""
+                }
+                if (activePkg.isEmpty() || isStockLauncherPackage(activePkg)) {
+                    launchMarseHome(force = true)
+                }
+            }
+            bootFollowupRunnables.add(task)
+            mainHandler.postDelayed(task, delay)
+        }
     }
 
     override fun onKeyEvent(event: KeyEvent?): Boolean {
@@ -67,7 +118,17 @@ class MarseHomeAccessibilityService : AccessibilityService() {
         }
 
         val prefs = getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
-        if (!prefs.getBoolean(KEY_HOME_OVERRIDE_ENABLED, true)) {
+        val homeOverrideEnabled = prefs.getBoolean(KEY_HOME_OVERRIDE_ENABLED, true)
+        val bootEnabled = prefs.getBoolean(KEY_BOOT_AUTO_START_ENABLED, true)
+
+        // Handle delayed boot takeover if BootReceiver flagged a fresh restart
+        if (bootEnabled && prefs.getBoolean(KEY_PENDING_BOOT_LAUNCH, false)) {
+            clearPendingBootLaunch(this)
+            launchMarseHome(force = true)
+            return
+        }
+
+        if (!homeOverrideEnabled) {
             return
         }
 
@@ -117,6 +178,7 @@ class MarseHomeAccessibilityService : AccessibilityService() {
             val homeIntent = Intent(this, MainActivity::class.java).apply {
                 addFlags(
                     Intent.FLAG_ACTIVITY_NEW_TASK
+                        or Intent.FLAG_ACTIVITY_RESET_TASK_IF_NEEDED
                         or Intent.FLAG_ACTIVITY_REORDER_TO_FRONT
                         or Intent.FLAG_ACTIVITY_SINGLE_TOP
                 )
@@ -128,7 +190,7 @@ class MarseHomeAccessibilityService : AccessibilityService() {
     }
 
     override fun onInterrupt() {
-        // Nothing to clean up
+        clearBootFollowups()
     }
 
     private fun isTrackableUserApp(pkg: String): Boolean {
@@ -167,13 +229,38 @@ class MarseHomeAccessibilityService : AccessibilityService() {
     companion object {
         const val PREFS_NAME = "marse_launcher_prefs"
         const val KEY_HOME_OVERRIDE_ENABLED = "home_override_enabled"
-        private const val REDIRECT_COOLDOWN_MS = 350L
+        const val KEY_BOOT_AUTO_START_ENABLED = "boot_auto_start_enabled"
+        const val KEY_PENDING_BOOT_LAUNCH = "pending_boot_launch"
+        private const val REDIRECT_COOLDOWN_MS = 180L
+        private const val BOOT_WINDOW_MS = 180_000L
 
         @Volatile
         private var activeInstance: WeakReference<MarseHomeAccessibilityService>? = null
 
         @Volatile
         var lastForegroundAppPackage: String = ""
+
+        fun markPendingBootLaunch(context: Context) {
+            try {
+                context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+                    .edit()
+                    .putBoolean(KEY_PENDING_BOOT_LAUNCH, true)
+                    .apply()
+            } catch (e: Exception) {
+                // Ignore pref failure
+            }
+        }
+
+        fun clearPendingBootLaunch(context: Context) {
+            try {
+                context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+                    .edit()
+                    .putBoolean(KEY_PENDING_BOOT_LAUNCH, false)
+                    .apply()
+            } catch (e: Exception) {
+                // Ignore pref failure
+            }
+        }
 
         /**
          * Puts the TV/device into instant Quick-Start Standby (same as remote Power press,

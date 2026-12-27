@@ -122,12 +122,10 @@ export function PhoneShell({
   const [noteDraft, setNoteDraft] = useState('');
   const [noteError, setNoteError] = useState<string | null>(null);
 
-  // Focus / Calm Mode timer state (mobile-specific productivity tool)
   const [focusMinutes, setFocusMinutes] = useState(25);
   const [focusRemainingSec, setFocusRemainingSec] = useState(25 * 60);
   const [focusRunning, setFocusRunning] = useState(false);
 
-  // Real Android BatteryManager status when running as APK, calm fallback in browser
   const [battery, setBattery] = useState<BatteryStatus>(() => {
     return getNativeBatteryStatus() ?? { level: 86, isCharging: false };
   });
@@ -241,18 +239,18 @@ export function PhoneShell({
     <div className="relative z-10 flex-1 flex flex-col min-h-screen">
       {/* HOME VIEW */}
       {activeView === 'home' && (
-        <main className="marse-view-enter flex-1 w-full max-w-xl mx-auto px-5 pt-safe-header pb-safe-page flex flex-col gap-5">
-          {/* Top Zone: Minimal Status & Editorial Clock */}
-          <div className="space-y-5">
+        <main className="marse-view-enter flex-1 w-full max-w-xl mx-auto px-5 pt-safe-header pb-safe-page flex flex-col gap-6">
+          {/* Top Zone: Quiet Brand Bar + Sculptural Clock */}
+          <div className="space-y-6">
             <header className="flex items-center justify-between gap-3">
-              <span className="font-display text-base font-semibold tracking-tight text-white whitespace-nowrap shrink-0">
+              <span className="font-display text-base font-semibold tracking-[-0.02em] text-white whitespace-nowrap shrink-0">
                 Marse OS
               </span>
 
-              <div className="flex items-center gap-1.5">
+              <div className="flex items-center gap-1">
                 <span
                   aria-label={`Batéria ${battery.level} percent${battery.isCharging ? ', nabíja sa' : ''}`}
-                  className="inline-flex items-center gap-1 text-xs font-medium text-zinc-300 tabular-nums mr-1.5"
+                  className="inline-flex items-center gap-1.5 text-xs font-medium text-zinc-300 tabular-nums mr-1.5"
                 >
                   {battery.isCharging ? (
                     <BatteryCharging className="w-4 h-4 text-emerald-400" aria-hidden="true" />
@@ -294,26 +292,22 @@ export function PhoneShell({
               </div>
             </header>
 
-            {/* Glanceable Editorial Clock + Date + Inline Weather */}
+            {/* Monumental Editorial Clock + Single-Line Context */}
             {settings.showClockHero && (
-              <section aria-label="Čas a počasie" className="pt-1 space-y-1.5">
-                <h1 className="font-display text-5xl sm:text-6xl font-medium tracking-tight text-white tabular-nums leading-none">
+              <section aria-label="Čas a počasie" className="space-y-2">
+                <h1 className="font-display text-[62px] sm:text-[72px] font-medium tracking-[-0.045em] text-white tabular-nums leading-[0.94]">
                   {timeString}
                 </h1>
-                <div className="flex flex-wrap items-center gap-x-2 gap-y-1 text-sm text-zinc-300">
+                <div className="flex flex-wrap items-center gap-x-2 gap-y-1 text-[13px] text-zinc-300">
                   <span>{greeting}</span>
-                  <span aria-hidden="true" className="text-zinc-600">
-                    ·
-                  </span>
+                  <span aria-hidden="true" className="text-zinc-600">·</span>
                   <span>{dateString}</span>
-                  <span aria-hidden="true" className="text-zinc-600">
-                    ·
-                  </span>
+                  <span aria-hidden="true" className="text-zinc-600">·</span>
                   <button
                     type="button"
                     onClick={cycleWeatherCity}
                     aria-label={`Počasie ${liveWeather.name} ${liveWeather.tempC} stupňov, kliknutím zmeníte mesto`}
-                    className="text-zinc-200 hover:text-white underline-offset-4 hover:underline tabular-nums"
+                    className="text-white font-medium hover:underline underline-offset-4 tabular-nums"
                   >
                     {liveWeather.tempC}° {liveWeather.name}
                   </button>
@@ -324,7 +318,7 @@ export function PhoneShell({
                     <button
                       type="button"
                       onClick={() => onChangeView('settings')}
-                      className="min-h-[44px] inline-flex items-center gap-2 px-4 py-2 rounded-2xl bg-white text-zinc-950 text-xs font-semibold hover:bg-zinc-200 transition-colors"
+                      className="min-h-[44px] inline-flex items-center gap-2 px-4 py-2 rounded-xl bg-white text-zinc-950 text-xs font-semibold hover:bg-zinc-200 transition-colors"
                     >
                       <Download className="w-4 h-4 shrink-0" aria-hidden="true" />
                       <span>Nová aktualizácia v{availableRelease.version}</span>
@@ -334,20 +328,20 @@ export function PhoneShell({
               </section>
             )}
 
-            {/* Mobile-Native Quick Actions Strip (Flashlight, Focus, Notes, Senior Mode) */}
+            {/* Refined Borderless Quick Actions Bar */}
             <section aria-label="Rýchle nástroje telefónu" className="space-y-3">
-              <div className="grid grid-cols-4 gap-2">
+              <div className="marse-surface grid grid-cols-4 rounded-2xl p-1.5 gap-1">
                 <button
                   type="button"
                   onClick={handleToggleFlashlight}
                   aria-pressed={torchOn}
-                  className={`min-h-[64px] px-2 py-2.5 rounded-2xl border flex flex-col items-center justify-center gap-1.5 transition-all active:scale-[0.97] ${
+                  className={`min-h-[58px] px-1.5 py-2 rounded-xl flex flex-col items-center justify-center gap-1 transition-all active:scale-[0.96] ${
                     torchOn
-                      ? 'bg-amber-200 text-zinc-950 border-amber-200'
-                      : 'bg-zinc-950/70 text-zinc-200 border-white/10 hover:bg-white/[0.08]'
+                      ? 'bg-amber-200 text-zinc-950'
+                      : 'text-zinc-200 hover:bg-white/[0.07]'
                   }`}
                 >
-                  <Flashlight className="w-5 h-5" aria-hidden="true" />
+                  <Flashlight className="w-[18px] h-[18px]" aria-hidden="true" />
                   <span className="text-[11px] font-medium whitespace-nowrap">
                     {torchOn ? 'Svieti' : 'Svietidlo'}
                   </span>
@@ -357,13 +351,13 @@ export function PhoneShell({
                   type="button"
                   onClick={() => setOpenTool((prev) => (prev === 'focus' ? null : 'focus'))}
                   aria-expanded={openTool === 'focus'}
-                  className={`min-h-[64px] px-2 py-2.5 rounded-2xl border flex flex-col items-center justify-center gap-1.5 transition-all active:scale-[0.97] ${
+                  className={`min-h-[58px] px-1.5 py-2 rounded-xl flex flex-col items-center justify-center gap-1 transition-all active:scale-[0.96] ${
                     openTool === 'focus' || focusRunning
-                      ? 'bg-white text-zinc-950 border-white'
-                      : 'bg-zinc-950/70 text-zinc-200 border-white/10 hover:bg-white/[0.08]'
+                      ? 'bg-white text-zinc-950'
+                      : 'text-zinc-200 hover:bg-white/[0.07]'
                   }`}
                 >
-                  <Timer className="w-5 h-5" aria-hidden="true" />
+                  <Timer className="w-[18px] h-[18px]" aria-hidden="true" />
                   <span className="text-[11px] font-medium whitespace-nowrap tabular-nums">
                     {focusRunning ? formatCountdown(focusRemainingSec) : 'Sústredenie'}
                   </span>
@@ -373,15 +367,15 @@ export function PhoneShell({
                   type="button"
                   onClick={() => setOpenTool((prev) => (prev === 'notes' ? null : 'notes'))}
                   aria-expanded={openTool === 'notes'}
-                  className={`min-h-[64px] px-2 py-2.5 rounded-2xl border flex flex-col items-center justify-center gap-1.5 transition-all active:scale-[0.97] ${
+                  className={`min-h-[58px] px-1.5 py-2 rounded-xl flex flex-col items-center justify-center gap-1 transition-all active:scale-[0.96] ${
                     openTool === 'notes'
-                      ? 'bg-white text-zinc-950 border-white'
-                      : 'bg-zinc-950/70 text-zinc-200 border-white/10 hover:bg-white/[0.08]'
+                      ? 'bg-white text-zinc-950'
+                      : 'text-zinc-200 hover:bg-white/[0.07]'
                   }`}
                 >
-                  <StickyNote className="w-5 h-5" aria-hidden="true" />
+                  <StickyNote className="w-[18px] h-[18px]" aria-hidden="true" />
                   <span className="text-[11px] font-medium whitespace-nowrap tabular-nums">
-                    Poznámky{activeNotesCount > 0 ? ` (${activeNotesCount})` : ''}
+                    Poznámky{activeNotesCount > 0 ? ` · ${activeNotesCount}` : ''}
                   </span>
                 </button>
 
@@ -390,13 +384,13 @@ export function PhoneShell({
                   role="switch"
                   aria-checked={seniorMode}
                   onClick={() => onToggleSeniorMode(!seniorMode)}
-                  className={`min-h-[64px] px-2 py-2.5 rounded-2xl border flex flex-col items-center justify-center gap-1.5 transition-all active:scale-[0.97] ${
+                  className={`min-h-[58px] px-1.5 py-2 rounded-xl flex flex-col items-center justify-center gap-1 transition-all active:scale-[0.96] ${
                     seniorMode
-                      ? 'bg-white text-zinc-950 border-white'
-                      : 'bg-zinc-950/70 text-zinc-200 border-white/10 hover:bg-white/[0.08]'
+                      ? 'bg-white text-zinc-950'
+                      : 'text-zinc-200 hover:bg-white/[0.07]'
                   }`}
                 >
-                  <Eye className="w-5 h-5" aria-hidden="true" />
+                  <Eye className="w-[18px] h-[18px]" aria-hidden="true" />
                   <span className="text-[11px] font-medium whitespace-nowrap">
                     Prehľadný
                   </span>
@@ -405,12 +399,12 @@ export function PhoneShell({
 
               {/* Expandable Focus Timer Drawer */}
               {openTool === 'focus' && (
-                <div className="marse-modal-enter p-4 rounded-2xl bg-[#101218]/92 border border-white/12 space-y-3">
+                <div className="marse-modal-enter marse-surface p-4 rounded-2xl space-y-3">
                   <div className="flex items-center justify-between gap-2">
                     <div>
                       <p className="text-sm font-medium text-white">Režim sústredenia</p>
                       <p className="text-xs text-zinc-400">
-                        Pokojný časovač bez vyrušovania pre prácu alebo čítanie
+                        Pokojný časovač bez vyrušovania
                       </p>
                     </div>
                     <span className="font-display text-2xl font-medium text-white tabular-nums">
@@ -425,10 +419,10 @@ export function PhoneShell({
                           key={m}
                           type="button"
                           onClick={() => selectFocusMinutes(m)}
-                          className={`min-h-[40px] px-3 rounded-xl text-xs font-medium tabular-nums ${
+                          className={`min-h-[40px] px-3 rounded-lg text-xs font-medium tabular-nums ${
                             focusMinutes === m
-                              ? 'bg-white text-zinc-950'
-                              : 'bg-white/[0.07] text-zinc-300 hover:bg-white/[0.12]'
+                              ? 'bg-white text-zinc-950 font-semibold'
+                              : 'bg-white/[0.06] text-zinc-300 hover:bg-white/[0.12]'
                           }`}
                         >
                           {m} min
@@ -445,7 +439,7 @@ export function PhoneShell({
                           }
                           setFocusRunning((r) => !r);
                         }}
-                        className="min-h-[40px] inline-flex items-center gap-1.5 px-3.5 rounded-xl bg-white text-zinc-950 text-xs font-semibold hover:bg-zinc-200"
+                        className="min-h-[40px] inline-flex items-center gap-1.5 px-3.5 rounded-lg bg-white text-zinc-950 text-xs font-semibold hover:bg-zinc-200"
                       >
                         {focusRunning ? (
                           <>
@@ -466,7 +460,7 @@ export function PhoneShell({
                           setFocusRunning(false);
                           setFocusRemainingSec(focusMinutes * 60);
                         }}
-                        className="min-h-[40px] min-w-[40px] inline-flex items-center justify-center rounded-xl bg-white/[0.08] text-zinc-200 hover:bg-white/[0.14]"
+                        className="min-h-[40px] min-w-[40px] inline-flex items-center justify-center rounded-lg bg-white/[0.08] text-zinc-200 hover:bg-white/[0.14]"
                       >
                         <RotateCcw className="w-4 h-4" aria-hidden="true" />
                       </button>
@@ -477,7 +471,7 @@ export function PhoneShell({
 
               {/* Expandable Quick Phone Notes Drawer */}
               {openTool === 'notes' && (
-                <div className="marse-modal-enter p-4 rounded-2xl bg-[#101218]/92 border border-white/12 space-y-3">
+                <div className="marse-modal-enter marse-surface p-4 rounded-2xl space-y-3">
                   <div className="flex items-center justify-between">
                     <p className="text-sm font-medium text-white">Rýchle poznámky</p>
                     <span className="text-xs text-zinc-400 tabular-nums">
@@ -495,7 +489,7 @@ export function PhoneShell({
                       }}
                       aria-label="Nová rýchla poznámka"
                       placeholder="Zapísať úlohu alebo nápad..."
-                      className="flex-1 min-w-0 min-h-[44px] px-3.5 rounded-xl bg-zinc-900 border border-white/12 text-sm text-white placeholder:text-zinc-500 focus:outline-none focus:border-white/40"
+                      className="flex-1 min-w-0 min-h-[44px] px-3.5 rounded-xl bg-white/[0.05] border border-white/[0.10] text-sm text-white placeholder:text-zinc-500 focus:outline-none focus:border-white/35"
                     />
                     <button
                       type="submit"
@@ -523,7 +517,7 @@ export function PhoneShell({
                             type="button"
                             onClick={() => onToggleNote(note.id)}
                             aria-pressed={note.done}
-                            className="flex-1 min-w-0 min-h-[40px] flex items-center gap-2.5 text-left"
+                            className="flex-1 min-w-0 min-h-[44px] flex items-center gap-2.5 text-left"
                           >
                             <span
                               className={`w-5 h-5 rounded-md border flex items-center justify-center shrink-0 ${
@@ -546,7 +540,7 @@ export function PhoneShell({
                             type="button"
                             onClick={() => onDeleteNote(note.id)}
                             aria-label={`Odstrániť poznámku ${note.text}`}
-                            className="min-h-[40px] min-w-[40px] inline-flex items-center justify-center rounded-xl text-zinc-500 hover:text-red-300 hover:bg-red-500/10 shrink-0"
+                            className="min-h-[44px] min-w-[44px] inline-flex items-center justify-center rounded-xl text-zinc-500 hover:text-red-300 hover:bg-red-500/10 shrink-0"
                           >
                             <Trash2 className="w-4 h-4" aria-hidden="true" />
                           </button>
@@ -559,29 +553,29 @@ export function PhoneShell({
             </section>
           </div>
 
-          {/* Middle & Lower Thumb Zone: Favorite Apps (or Live Search Results) + Instant Search */}
+          {/* Middle & Lower Thumb Zone: Open Favorites + Search */}
           <div className="flex-1 flex flex-col gap-4">
             {searchQuery.trim().length > 0 ? (
               <section aria-label="Výsledky vyhľadávania aplikácií" className="space-y-2">
-                <div className="flex items-center justify-between px-1">
+                <div className="flex items-center justify-between px-0.5">
                   <h2 className="text-xs font-medium text-zinc-400">
                     Výsledky vyhľadávania · {searchResults.length}
                   </h2>
                   <button
                     type="button"
                     onClick={() => setSearchQuery('')}
-                    className="text-xs text-zinc-300 hover:text-white"
+                    className="min-h-[36px] px-2 text-xs text-zinc-300 hover:text-white"
                   >
                     Zrušiť
                   </button>
                 </div>
 
                 {searchResults.length === 0 ? (
-                  <p className="p-4 rounded-2xl bg-zinc-950/75 border border-white/10 text-sm text-zinc-400">
+                  <p className="marse-surface p-4 rounded-2xl text-sm text-zinc-400">
                     Žiadna aplikácia nezodpovedá výrazu „{searchQuery}“.
                   </p>
                 ) : (
-                  <div className="rounded-2xl bg-zinc-950/80 border border-white/10 divide-y divide-white/[0.06] overflow-hidden">
+                  <div className="marse-surface rounded-2xl divide-y divide-white/[0.06] overflow-hidden">
                     {searchResults.map((app, idx) => {
                       const cleanSubtitle = getDisplaySubtitle(app.subtitle);
                       return (
@@ -592,12 +586,12 @@ export function PhoneShell({
                             setSearchQuery('');
                             onLaunchApp(app);
                           }}
-                          className={`w-full min-h-[56px] px-3.5 py-2 flex items-center gap-3 text-left transition-colors ${
-                            idx === 0 ? 'bg-white/[0.08]' : 'hover:bg-white/[0.05]'
+                          className={`w-full min-h-[58px] px-4 py-2 flex items-center gap-3.5 text-left transition-colors ${
+                            idx === 0 ? 'bg-white/[0.07]' : 'hover:bg-white/[0.05]'
                           }`}
                         >
                           <span
-                            className="w-10 h-10 rounded-xl flex items-center justify-center shrink-0 border border-white/12 overflow-hidden"
+                            className="w-10 h-10 rounded-xl flex items-center justify-center shrink-0 border border-white/[0.12] overflow-hidden"
                             style={{ backgroundColor: app.surfaceHex }}
                           >
                             <AppBrandIcon
@@ -630,8 +624,8 @@ export function PhoneShell({
               </section>
             ) : (
               <section aria-label="Obľúbené aplikácie v telefóne" className="space-y-2.5">
-                <div className="flex items-center justify-between gap-2 px-0.5">
-                  <h2 className="text-xs font-medium text-zinc-400">
+                <div className="flex items-center justify-between gap-2 pb-2 border-b border-white/[0.07]">
+                  <h2 className="text-xs font-medium text-zinc-300 tabular-nums">
                     Obľúbené · {favoriteApps.length}
                   </h2>
 
@@ -648,7 +642,7 @@ export function PhoneShell({
                           ? 'Prepnúť obľúbené na mriežku'
                           : 'Prepnúť obľúbené na zoznam'
                       }
-                      className="min-h-[36px] px-2.5 inline-flex items-center gap-1.5 rounded-lg text-xs text-zinc-300 hover:bg-white/[0.08] hover:text-white"
+                      className="min-h-[38px] px-2.5 inline-flex items-center gap-1.5 rounded-lg text-xs text-zinc-300 hover:bg-white/[0.08] hover:text-white"
                     >
                       {phoneLayout === 'list' ? (
                         <>
@@ -666,7 +660,7 @@ export function PhoneShell({
                     <button
                       type="button"
                       onClick={() => onChangeView('drawer')}
-                      className="min-h-[36px] px-2.5 inline-flex items-center gap-1 rounded-lg text-xs font-medium text-zinc-200 hover:bg-white/[0.08]"
+                      className="min-h-[38px] px-2.5 inline-flex items-center gap-1 rounded-lg text-xs font-medium text-white hover:bg-white/[0.08]"
                     >
                       <Plus className="w-3.5 h-3.5" aria-hidden="true" />
                       <span>Pridať</span>
@@ -674,8 +668,14 @@ export function PhoneShell({
                   </div>
                 </div>
 
+                {editMode && (
+                  <p className="text-xs text-zinc-300 pb-0.5">
+                    Režim úprav: klepnutím na „Odobrať“ zmažete aplikáciu z plochy.
+                  </p>
+                )}
+
                 {favoriteApps.length === 0 ? (
-                  <div className="p-5 rounded-2xl bg-zinc-950/75 border border-white/10 text-center space-y-3">
+                  <div className="marse-surface p-6 rounded-2xl text-center space-y-3">
                     <p className="text-sm text-zinc-300">
                       Na ploche zatiaľ nemáte pripnuté obľúbené aplikácie.
                     </p>
@@ -688,27 +688,23 @@ export function PhoneShell({
                     </button>
                   </div>
                 ) : phoneLayout === 'list' ? (
-                  <div className="space-y-1.5">
+                  <div className="divide-y divide-white/[0.06]">
                     {favoriteApps.map((app, index) => {
                       const cleanSubtitle = getDisplaySubtitle(app.subtitle);
                       return (
-                        <div
-                          key={app.id}
-                          className={`flex items-center gap-2 rounded-2xl border transition-colors ${
-                            settings.highContrast
-                              ? 'bg-zinc-950 border-white/25'
-                              : 'marse-glass border-white/[0.10]'
-                          }`}
-                        >
+                        <div key={app.id} className="flex items-center gap-2 py-1">
                           <button
                             type="button"
-                            onClick={() => onLaunchApp(app)}
-                            className={`flex-1 min-w-0 flex items-center gap-3.5 px-3.5 text-left hover:bg-white/[0.05] rounded-2xl active:scale-[0.99] transition-all ${
-                              seniorMode ? 'min-h-[68px] py-2.5' : 'min-h-[58px] py-2'
+                            onClick={() => {
+                              if (editMode) return;
+                              onLaunchApp(app);
+                            }}
+                            className={`flex-1 min-w-0 flex items-center gap-3.5 px-1.5 text-left rounded-xl hover:bg-white/[0.05] active:scale-[0.99] transition-all ${
+                              seniorMode ? 'min-h-[68px] py-2' : 'min-h-[58px] py-1.5'
                             }`}
                           >
                             <span
-                              className={`rounded-2xl flex items-center justify-center shrink-0 border border-white/14 overflow-hidden ${
+                              className={`rounded-xl flex items-center justify-center shrink-0 border border-white/[0.12] overflow-hidden ${
                                 seniorMode ? 'w-12 h-12' : 'w-10 h-10'
                               }`}
                               style={{ backgroundColor: app.surfaceHex }}
@@ -722,8 +718,8 @@ export function PhoneShell({
                             </span>
                             <span className="min-w-0 flex-1">
                               <span
-                                className={`block font-medium text-white truncate ${
-                                  seniorMode ? 'text-lg' : 'text-[15px]'
+                                className={`block font-display font-medium text-white truncate ${
+                                  seniorMode ? 'text-lg' : 'text-[16px]'
                                 }`}
                               >
                                 {app.name}
@@ -742,36 +738,36 @@ export function PhoneShell({
                             )}
                           </button>
 
-                        {editMode && (
-                          <div className="flex items-center gap-1 pr-2 shrink-0">
-                            <button
-                              type="button"
-                              disabled={index === 0}
-                              onClick={() => onMoveFavorite(app.id, 'up')}
-                              aria-label={`Posunúť ${app.name} vyššie`}
-                              className="min-h-[40px] min-w-[36px] inline-flex items-center justify-center rounded-xl text-zinc-300 hover:bg-white/10 disabled:opacity-30"
-                            >
-                              <ArrowUp className="w-4 h-4" aria-hidden="true" />
-                            </button>
-                            <button
-                              type="button"
-                              disabled={index === favoriteApps.length - 1}
-                              onClick={() => onMoveFavorite(app.id, 'down')}
-                              aria-label={`Posunúť ${app.name} nižšie`}
-                              className="min-h-[40px] min-w-[36px] inline-flex items-center justify-center rounded-xl text-zinc-300 hover:bg-white/10 disabled:opacity-30"
-                            >
-                              <ArrowDown className="w-4 h-4" aria-hidden="true" />
-                            </button>
-                            <button
-                              type="button"
-                              onClick={() => onRemoveFavorite(app.id)}
-                              aria-label={`Odobrať ${app.name} z plochy`}
-                              className="min-h-[40px] min-w-[36px] inline-flex items-center justify-center rounded-xl text-zinc-400 hover:text-red-300 hover:bg-red-500/15"
-                            >
-                              <X className="w-4 h-4" aria-hidden="true" />
-                            </button>
-                          </div>
-                        )}
+                          {editMode && (
+                            <div className="flex items-center gap-1 shrink-0">
+                              <button
+                                type="button"
+                                disabled={index === 0}
+                                onClick={() => onMoveFavorite(app.id, 'up')}
+                                aria-label={`Posunúť ${app.name} vyššie`}
+                                className="min-h-[42px] min-w-[38px] inline-flex items-center justify-center rounded-lg text-zinc-300 hover:bg-white/10 disabled:opacity-30"
+                              >
+                                <ArrowUp className="w-4 h-4" aria-hidden="true" />
+                              </button>
+                              <button
+                                type="button"
+                                disabled={index === favoriteApps.length - 1}
+                                onClick={() => onMoveFavorite(app.id, 'down')}
+                                aria-label={`Posunúť ${app.name} nižšie`}
+                                className="min-h-[42px] min-w-[38px] inline-flex items-center justify-center rounded-lg text-zinc-300 hover:bg-white/10 disabled:opacity-30"
+                              >
+                                <ArrowDown className="w-4 h-4" aria-hidden="true" />
+                              </button>
+                              <button
+                                type="button"
+                                onClick={() => onRemoveFavorite(app.id)}
+                                aria-label={`Odobrať ${app.name} z plochy`}
+                                className="min-h-[42px] px-2.5 inline-flex items-center justify-center rounded-lg bg-red-500/18 text-red-200 hover:bg-red-500/30 border border-red-400/25 text-xs font-medium"
+                              >
+                                Odobrať
+                              </button>
+                            </div>
+                          )}
                         </div>
                       );
                     })}
@@ -783,23 +779,28 @@ export function PhoneShell({
                     }`}
                   >
                     {favoriteApps.map((app) => (
-                      <div key={app.id} className="relative">
+                      <div
+                        key={app.id}
+                        className={`rounded-2xl border transition-colors overflow-hidden flex flex-col ${
+                          settings.highContrast
+                            ? 'bg-[#08090D] border-white/25'
+                            : editMode
+                              ? 'bg-[#0D1017]/92 border-white/22'
+                              : 'marse-surface border-white/[0.08]'
+                        }`}
+                      >
                         <button
                           type="button"
                           onClick={() => {
                             if (editMode) return;
                             onLaunchApp(app);
                           }}
-                          className={`w-full px-1.5 py-2.5 rounded-2xl border flex flex-col items-center justify-center gap-1.5 transition-transform active:scale-[0.96] ${
-                            settings.highContrast
-                              ? 'bg-zinc-950 border-white/25'
-                              : editMode
-                                ? 'bg-zinc-950/85 border-white/22'
-                                : 'bg-zinc-950/70 border-white/10 hover:bg-white/[0.08]'
+                          className={`w-full px-1.5 flex flex-col items-center justify-center gap-2 transition-transform active:scale-[0.96] ${
+                            editMode ? 'pt-3 pb-2' : 'py-3.5'
                           }`}
                         >
                           <span
-                            className={`rounded-2xl flex items-center justify-center border border-white/14 overflow-hidden ${
+                            className={`rounded-xl flex items-center justify-center border border-white/[0.13] overflow-hidden ${
                               seniorMode ? 'w-12 h-12' : 'w-11 h-11'
                             }`}
                             style={{ backgroundColor: app.surfaceHex }}
@@ -824,14 +825,12 @@ export function PhoneShell({
                           <button
                             type="button"
                             data-testid={`phone-grid-remove-${app.id}`}
-                            onClick={(e) => {
-                              e.stopPropagation();
-                              onRemoveFavorite(app.id);
-                            }}
+                            onClick={() => onRemoveFavorite(app.id)}
                             aria-label={`Odobrať ${app.name} z plochy`}
-                            className="absolute -top-2 -right-2 z-20 w-8 h-8 rounded-full bg-red-500 text-white border-2 border-[#07090E] shadow-lg active:scale-90 transition-transform flex items-center justify-center"
+                            className="w-full min-h-[34px] border-t border-red-400/20 bg-red-500/18 text-red-200 hover:bg-red-500/30 active:bg-red-500/40 text-[11px] font-medium flex items-center justify-center gap-1"
                           >
-                            <X className="w-4 h-4" aria-hidden="true" />
+                            <X className="w-3 h-3 shrink-0" aria-hidden="true" />
+                            <span>Odobrať</span>
                           </button>
                         )}
                       </div>
@@ -841,7 +840,7 @@ export function PhoneShell({
 
                 {/* Quiet Recently Used Strip when not editing */}
                 {!editMode && recentApps.length > 0 && (
-                  <div className="pt-2 flex items-center gap-2 overflow-x-auto">
+                  <div className="pt-3 flex items-center gap-2 overflow-x-auto">
                     <span className="text-[11px] text-zinc-500 whitespace-nowrap shrink-0">
                       Naposledy:
                     </span>
@@ -850,7 +849,7 @@ export function PhoneShell({
                         key={`recent-${app.id}`}
                         type="button"
                         onClick={() => onLaunchApp(app)}
-                        className="min-h-[36px] px-2.5 rounded-xl bg-white/[0.05] hover:bg-white/[0.1] text-xs text-zinc-300 whitespace-nowrap shrink-0"
+                        className="min-h-[36px] px-2.5 rounded-lg bg-white/[0.05] hover:bg-white/[0.11] text-xs text-zinc-200 whitespace-nowrap shrink-0"
                       >
                         {app.name}
                       </button>
@@ -880,7 +879,7 @@ export function PhoneShell({
                 }}
                 aria-label="Rýchle spustenie aplikácie"
                 placeholder="Rýchlo vyhľadať a spustiť aplikáciu..."
-                className="w-full min-h-[48px] pl-11 pr-10 py-2.5 rounded-2xl bg-zinc-950/85 border border-white/12 text-sm text-white placeholder:text-zinc-500 focus:outline-none focus:border-white/40"
+                className="marse-surface w-full min-h-[48px] pl-11 pr-10 py-2.5 rounded-2xl text-sm text-white placeholder:text-zinc-500 focus:outline-none focus:border-white/35"
               />
               {searchQuery && (
                 <button
@@ -939,36 +938,36 @@ export function PhoneShell({
         </main>
       )}
 
-      {/* Fixed Minimal Bottom Quick Dock (72px height + gesture bar safe area) */}
+      {/* Compact Frosted Bottom Quick Dock (68px height + gesture bar safe area) */}
       <nav
         aria-label="Spodný panel telefónu"
-        className="fixed bottom-0 left-0 right-0 z-30 pb-safe-dock bg-[#060709]/92 backdrop-blur-md border-t border-white/[0.08]"
+        className="fixed bottom-0 left-0 right-0 z-30 pb-safe-dock bg-[#040508]/88 backdrop-blur-xl border-t border-white/[0.08]"
       >
-        <div className="max-w-xl mx-auto grid grid-cols-4 items-center h-[72px] px-2">
+        <div className="max-w-xl mx-auto grid grid-cols-4 items-center h-[68px] px-2">
           <button
             type="button"
             onClick={() => handleDockLaunch('dialer')}
-            className="min-h-[54px] flex flex-col items-center justify-center gap-1 rounded-2xl text-zinc-300 hover:text-white hover:bg-white/[0.06] active:scale-95 transition-all"
+            className="min-h-[52px] flex flex-col items-center justify-center gap-1 rounded-xl text-zinc-300 hover:text-white hover:bg-white/[0.06] active:scale-95 transition-all"
           >
-            <Phone className="w-5 h-5" aria-hidden="true" />
+            <Phone className="w-[19px] h-[19px]" aria-hidden="true" />
             <span className="text-[11px] font-medium">Telefón</span>
           </button>
 
           <button
             type="button"
             onClick={() => handleDockLaunch('messages')}
-            className="min-h-[54px] flex flex-col items-center justify-center gap-1 rounded-2xl text-zinc-300 hover:text-white hover:bg-white/[0.06] active:scale-95 transition-all"
+            className="min-h-[52px] flex flex-col items-center justify-center gap-1 rounded-xl text-zinc-300 hover:text-white hover:bg-white/[0.06] active:scale-95 transition-all"
           >
-            <MessageSquare className="w-5 h-5" aria-hidden="true" />
+            <MessageSquare className="w-[19px] h-[19px]" aria-hidden="true" />
             <span className="text-[11px] font-medium">Správy</span>
           </button>
 
           <button
             type="button"
             onClick={() => handleDockLaunch('camera')}
-            className="min-h-[54px] flex flex-col items-center justify-center gap-1 rounded-2xl text-zinc-300 hover:text-white hover:bg-white/[0.06] active:scale-95 transition-all"
+            className="min-h-[52px] flex flex-col items-center justify-center gap-1 rounded-xl text-zinc-300 hover:text-white hover:bg-white/[0.06] active:scale-95 transition-all"
           >
-            <Camera className="w-5 h-5" aria-hidden="true" />
+            <Camera className="w-[19px] h-[19px]" aria-hidden="true" />
             <span className="text-[11px] font-medium">Fotoaparát</span>
           </button>
 
@@ -976,13 +975,13 @@ export function PhoneShell({
             type="button"
             onClick={() => onChangeView(activeView === 'drawer' ? 'home' : 'drawer')}
             aria-current={activeView === 'drawer' ? 'page' : undefined}
-            className={`min-h-[54px] flex flex-col items-center justify-center gap-1 rounded-2xl active:scale-95 transition-all ${
+            className={`min-h-[52px] flex flex-col items-center justify-center gap-1 rounded-xl active:scale-95 transition-all ${
               activeView === 'drawer'
                 ? 'bg-white text-zinc-950'
                 : 'text-zinc-200 hover:text-white hover:bg-white/[0.06]'
             }`}
           >
-            <LayoutGrid className="w-5 h-5" aria-hidden="true" />
+            <LayoutGrid className="w-[19px] h-[19px]" aria-hidden="true" />
             <span className="text-[11px] font-medium">Aplikácie</span>
           </button>
         </div>

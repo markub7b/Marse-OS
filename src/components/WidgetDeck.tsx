@@ -496,12 +496,15 @@ export const WidgetDeck = memo(function WidgetDeck({
 
   return (
     <section aria-labelledby="widgets-heading" className="space-y-4">
-      <div className="flex flex-wrap items-center justify-between gap-3">
+      <div className="flex flex-wrap items-center justify-between gap-3 border-b border-white/[0.07] pb-3">
         <div className="flex items-baseline gap-2.5 min-w-0">
-          <h2 id="widgets-heading" className="font-display text-lg font-medium text-zinc-100">
+          <h2
+            id="widgets-heading"
+            className="font-display text-lg sm:text-[19px] font-medium tracking-[-0.015em] text-zinc-100"
+          >
             Widgety a ovládanie TV
           </h2>
-          <span className="text-xs text-zinc-400 tabular-nums whitespace-nowrap shrink-0">
+          <span className="text-xs text-zinc-500 tabular-nums whitespace-nowrap shrink-0">
             {widgets.length} z {WIDGET_CATALOG.length}
           </span>
         </div>
@@ -510,21 +513,23 @@ export const WidgetDeck = memo(function WidgetDeck({
           type="button"
           data-tv-id="add-widget-btn"
           onClick={onOpenAddWidget}
-          className={`tv-focusable inline-flex items-center gap-1.5 font-medium text-zinc-100 hover:text-white bg-white/[0.08] hover:bg-white/[0.15] border rounded-lg whitespace-nowrap shrink-0 ${
-            highContrast ? 'border-white/30' : 'border-white/12'
-          } ${seniorMode ? 'px-4 py-2 text-sm' : 'px-3 py-1.5 text-xs'}`}
+          className={`tv-focusable inline-flex items-center gap-1.5 font-medium text-zinc-200 hover:text-white rounded-lg whitespace-nowrap shrink-0 transition-colors ${
+            highContrast
+              ? 'border border-white/30 bg-white/[0.06]'
+              : 'border border-white/[0.12] hover:border-white/25 bg-white/[0.03] hover:bg-white/[0.08]'
+          } ${seniorMode ? 'px-4 py-2 text-sm' : 'px-3.5 py-1.5 text-xs'}`}
         >
-          <Plus className="w-4 h-4" aria-hidden="true" />
+          <Plus className="w-3.5 h-3.5" aria-hidden="true" />
           <span>Pridať widget</span>
         </button>
       </div>
 
       {widgets.length === 0 ? (
-        <div className="marse-glass flex flex-col sm:flex-row sm:items-center justify-between gap-4 p-6 rounded-3xl border border-dashed border-white/15">
+        <div className="marse-surface flex flex-col sm:flex-row sm:items-center justify-between gap-4 p-6 rounded-2xl border-dashed border-white/[0.18]">
           <div className="flex items-center gap-3">
             <Clock className="w-5 h-5 text-zinc-400 shrink-0" aria-hidden="true" />
             <div>
-              <p className="text-sm font-medium text-zinc-200">Žiadne aktívne widgety</p>
+              <p className="text-sm font-medium text-zinc-100">Žiadne aktívne widgety</p>
               <p className="text-xs text-zinc-400 mt-0.5">
                 Pridajte si časovač vypnutia, ovládanie zvuku a reči, ochranu očí alebo pripomienky.
               </p>
@@ -534,7 +539,7 @@ export const WidgetDeck = memo(function WidgetDeck({
             type="button"
             data-tv-id="empty-add-widget-btn"
             onClick={onOpenAddWidget}
-            className="tv-focusable px-4 py-2 text-xs font-medium rounded-xl bg-white text-zinc-950 hover:bg-zinc-200 whitespace-nowrap shrink-0"
+            className="tv-focusable px-4 py-2 text-xs font-semibold rounded-lg bg-white text-zinc-950 hover:bg-zinc-200 whitespace-nowrap shrink-0"
           >
             Pridať prvý widget
           </button>
@@ -542,7 +547,7 @@ export const WidgetDeck = memo(function WidgetDeck({
       ) : (
         <div
           data-testid="widget-grid"
-          className={`grid gap-4 ${
+          className={`grid gap-4 sm:gap-5 ${
             seniorMode
               ? 'grid-cols-1 lg:grid-cols-2'
               : 'grid-cols-1 md:grid-cols-2 lg:grid-cols-3'
@@ -554,12 +559,12 @@ export const WidgetDeck = memo(function WidgetDeck({
               <article
                 key={widget.id}
                 data-testid={`widget-card-${widget.type}`}
-                className={`relative rounded-3xl p-5 border transition-colors min-h-[210px] flex flex-col ${
+                className={`relative rounded-2xl p-5 sm:p-6 border transition-colors min-h-[214px] flex flex-col ${
                   highContrast
-                    ? 'bg-[#0C0E13]/96 border-white/25'
+                    ? 'bg-[#08090D] border-white/28'
                     : editMode
-                      ? 'bg-[#12151C]/95 border-white/30'
-                      : 'marse-glass border-white/[0.10]'
+                      ? 'bg-[#0E1118]/95 border-white/28'
+                      : 'marse-surface border-white/[0.085]'
                 }`}
               >
                 {editMode && (

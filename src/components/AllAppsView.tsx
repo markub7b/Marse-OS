@@ -35,17 +35,17 @@ export function AllAppsView({
   );
 
   return (
-    <section aria-labelledby="all-apps-heading" className="space-y-6">
-      <div className="flex flex-col md:flex-row md:items-end justify-between gap-4">
+    <section aria-labelledby="all-apps-heading" className="space-y-7">
+      <div className="flex flex-col md:flex-row md:items-end justify-between gap-4 border-b border-white/[0.07] pb-5">
         <div>
           <h1
             id="all-apps-heading"
-            className="font-display text-3xl font-medium tracking-tight text-white"
+            className="font-display text-3xl sm:text-4xl font-medium tracking-[-0.03em] text-white"
           >
             Všetky aplikácie
           </h1>
-          <p className="text-sm text-zinc-400 mt-1">
-            {allApps.length} nainštalovaných aplikácií · {favoriteAppIds.length} pripnutých na ploche
+          <p className="text-sm text-zinc-400 mt-1.5 tabular-nums">
+            {allApps.length} nainštalovaných · {favoriteAppIds.length} pripnutých na ploche
           </p>
         </div>
 
@@ -61,7 +61,7 @@ export function AllAppsView({
             onChange={(e) => setQuery(e.target.value)}
             placeholder="Hľadať aplikáciu..."
             aria-label="Hľadať aplikáciu"
-            className="tv-focusable w-full pl-10 pr-20 py-2.5 text-sm bg-zinc-950/75 border border-white/12 rounded-xl text-white placeholder:text-zinc-500"
+            className="tv-focusable w-full pl-10 pr-20 py-2.5 text-sm bg-white/[0.04] border border-white/[0.10] rounded-lg text-white placeholder:text-zinc-500"
           />
         </div>
       </div>
@@ -82,10 +82,10 @@ export function AllAppsView({
               aria-selected={active}
               data-tv-id={`filter-${tab}`}
               onClick={() => setCategory(tab)}
-              className={`tv-focusable px-3.5 py-2 text-xs font-medium rounded-lg whitespace-nowrap shrink-0 ${
+              className={`tv-focusable px-4 py-2 text-xs font-medium rounded-lg whitespace-nowrap shrink-0 ${
                 active
-                  ? 'bg-white text-zinc-950'
-                  : 'bg-white/[0.05] text-zinc-300 hover:bg-white/[0.11] border border-white/[0.08]'
+                  ? 'bg-white text-zinc-950 font-semibold'
+                  : 'text-zinc-400 hover:text-white hover:bg-white/[0.06] border border-transparent hover:border-white/[0.08]'
               }`}
             >
               {CATEGORY_LABELS[tab]}
@@ -95,7 +95,7 @@ export function AllAppsView({
       </div>
 
       {filtered.length === 0 ? (
-        <div className="p-10 rounded-2xl bg-zinc-950/65 border border-white/10 text-center space-y-3">
+        <div className="marse-surface p-10 rounded-2xl text-center space-y-3">
           <p className="text-base font-medium text-zinc-200">
             Žiadna aplikácia nezodpovedá vášmu filtru
           </p>
@@ -118,7 +118,7 @@ export function AllAppsView({
               type="button"
               data-tv-id="apps-empty-custom"
               onClick={onOpenCustomApp}
-              className="tv-focusable px-4 py-2 text-xs font-medium rounded-lg bg-white text-zinc-950 hover:bg-zinc-200"
+              className="tv-focusable px-4 py-2 text-xs font-semibold rounded-lg bg-white text-zinc-950 hover:bg-zinc-200"
             >
               Pridať vlastnú aplikáciu
             </button>
@@ -136,12 +136,12 @@ export function AllAppsView({
               <article
                 key={app.id}
                 data-testid={`catalog-app-${app.id}`}
-                className="marse-glass rounded-3xl p-4 border border-white/[0.10] flex flex-col justify-between gap-4"
+                className="marse-surface rounded-2xl p-5 flex flex-col justify-between gap-4"
               >
                 <div className="flex items-start justify-between gap-3">
                   <div className="flex items-center gap-3.5 min-w-0">
                     <div
-                      className="w-13 h-13 rounded-2xl border border-white/14 flex items-center justify-center shrink-0 overflow-hidden shadow-md"
+                      className="w-12 h-12 rounded-xl border border-white/[0.14] flex items-center justify-center shrink-0 overflow-hidden"
                       style={{ backgroundColor: app.surfaceHex }}
                     >
                       <AppBrandIcon
@@ -152,7 +152,7 @@ export function AllAppsView({
                       />
                     </div>
                     <div className="min-w-0">
-                      <h2 className="font-display text-base font-medium text-white truncate">
+                      <h2 className="font-display text-[17px] font-medium tracking-[-0.015em] text-white truncate">
                         {app.name}
                       </h2>
                       <p className="text-xs text-zinc-400 truncate mt-0.5">
@@ -170,7 +170,7 @@ export function AllAppsView({
                     data-tv-id={`launch-${app.id}`}
                     onClick={() => onLaunchApp(app)}
                     aria-label={`Spustiť ${app.name}`}
-                    className="tv-focusable flex-1 inline-flex items-center justify-center gap-1.5 py-2 px-3 text-xs font-medium rounded-lg bg-white/[0.09] text-white hover:bg-white/[0.17] whitespace-nowrap"
+                    className="tv-focusable flex-1 inline-flex items-center justify-center gap-1.5 py-2 px-3 text-xs font-semibold rounded-lg bg-white/[0.09] text-white hover:bg-white/[0.17] whitespace-nowrap"
                   >
                     <Play className="w-3.5 h-3.5" aria-hidden="true" />
                     <span>Spustiť</span>
@@ -186,8 +186,8 @@ export function AllAppsView({
                     }
                     className={`tv-focusable inline-flex items-center justify-center gap-1.5 py-2 px-3 text-xs font-medium rounded-lg whitespace-nowrap shrink-0 border ${
                       pinned
-                        ? 'bg-white/[0.14] text-white border-white/25 hover:bg-white/[0.22]'
-                        : 'bg-transparent text-zinc-400 border-white/[0.09] hover:text-zinc-100 hover:bg-white/[0.08]'
+                        ? 'bg-white text-zinc-950 border-white font-semibold hover:bg-zinc-200'
+                        : 'bg-transparent text-zinc-300 border-white/[0.10] hover:text-white hover:bg-white/[0.07]'
                     }`}
                   >
                     {pinned ? (

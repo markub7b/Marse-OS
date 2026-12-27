@@ -137,16 +137,17 @@ test('parseDefaultLauncherAdbResult handles native role success, strict Google T
   assert.ok(timeout.error && timeout.error.includes('ADB'));
 });
 
-test('forceDefaultLauncherViaAdb and restoreStockLauncherViaAdb provide clean preview transitions', async () => {
-  const step1 = await forceDefaultLauncherViaAdb(false);
-  assert.equal(step1.ok, true);
-  assert.equal(step1.isPreview, true);
-  assert.equal(step1.needsStockDisable, true);
+test('forceDefaultLauncherViaAdb never disables Google TV and restoreStockLauncherViaAdb keeps it enabled', async () => {
+  const safe1 = await forceDefaultLauncherViaAdb(false);
+  assert.equal(safe1.ok, true);
+  assert.equal(safe1.isPreview, true);
+  assert.equal(safe1.stockDisabled, false);
+  assert.equal(safe1.needsStockDisable, false);
 
-  const step2 = await forceDefaultLauncherViaAdb(true);
-  assert.equal(step2.ok, true);
-  assert.equal(step2.isDefaultHome, true);
-  assert.equal(step2.stockDisabled, true);
+  const safe2 = await forceDefaultLauncherViaAdb(true);
+  assert.equal(safe2.ok, true);
+  assert.equal(safe2.stockDisabled, false);
+  assert.equal(safe2.needsStockDisable, false);
 
   const restored = await restoreStockLauncherViaAdb();
   assert.equal(restored.ok, true);

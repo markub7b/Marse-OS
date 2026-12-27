@@ -197,7 +197,7 @@ export function AddPickerModal({
         if (e.target === e.currentTarget) onClose();
       }}
     >
-      <div className="marse-modal-enter w-full max-w-3xl max-h-[86vh] flex flex-col rounded-3xl bg-[#0B0E15] border border-white/15 shadow-[0_32px_90px_rgba(0,0,0,0.92)] overflow-hidden">
+      <div className="marse-modal-enter w-full max-w-3xl max-h-[86vh] flex flex-col rounded-2xl bg-[#090B10] border border-white/[0.14] shadow-[0_36px_96px_rgba(0,0,0,0.95)] overflow-hidden">
         {/* Header */}
         <div className="flex items-center justify-between gap-4 px-6 py-5 border-b border-white/[0.08] shrink-0">
           <div>

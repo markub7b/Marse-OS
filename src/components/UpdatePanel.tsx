@@ -107,7 +107,7 @@ export function UpdatePanel({
   return (
     <div
       data-testid="update-panel"
-      className="marse-glass p-6 rounded-3xl space-y-5"
+      className="marse-surface p-6 rounded-2xl space-y-5"
     >
       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
         <div>

@@ -6,12 +6,12 @@ import {
   Gauge,
   HardDrive,
   Info,
-  PowerOff,
   RefreshCw,
   RotateCcw,
   Search,
   Settings,
   ShieldAlert,
+  ShieldCheck,
   Terminal,
   Trash2,
   Zap,
@@ -292,7 +292,7 @@ export function SystemOptimizerView({ onShowToast }: SystemOptimizerViewProps) {
   const filteredPackages = useMemo(() => {
     const q = searchQuery.trim().toLowerCase();
     return packages.filter((pkg) => {
-      if (filter === 'recommended' && !pkg.isRecommendedBloat && !pkg.isStockLauncher) {
+      if (filter === 'recommended' && (!pkg.isRecommendedBloat || pkg.isStockLauncher)) {
         return false;
       }
       if (filter === 'system' && !pkg.isSystem) return false;
@@ -307,15 +307,15 @@ export function SystemOptimizerView({ onShowToast }: SystemOptimizerViewProps) {
   return (
     <section aria-labelledby="optimizer-heading" className="space-y-8 max-w-6xl">
       {/* Page Title & Quick Refresh */}
-      <div className="flex flex-col sm:flex-row sm:items-end justify-between gap-4">
+      <div className="flex flex-col sm:flex-row sm:items-end justify-between gap-4 border-b border-white/[0.07] pb-5">
         <div>
           <h1
             id="optimizer-heading"
-            className="font-display text-3xl font-medium tracking-tight text-white"
+            className="font-display text-3xl sm:text-4xl font-medium tracking-[-0.03em] text-white"
           >
             Údržba a zrýchlenie TV
           </h1>
-          <p className="text-sm text-zinc-400 mt-1">
+          <p className="text-sm text-zinc-400 mt-1.5">
             Vyčistite dočasnú pamäť, vyprázdnite priečinok Download a vypnite nepotrebné systémové aplikácie cez lokálne ADB.
           </p>
         </div>
@@ -324,21 +324,21 @@ export function SystemOptimizerView({ onShowToast }: SystemOptimizerViewProps) {
           type="button"
           data-tv-id="opt-refresh-btn"
           onClick={refreshSystemData}
-          className="tv-focusable inline-flex items-center gap-2 px-4 py-2 min-h-[44px] text-xs font-medium rounded-xl bg-white/[0.07] text-zinc-200 hover:text-white hover:bg-white/[0.13] border border-white/10 whitespace-nowrap shrink-0 self-start sm:self-auto"
+          className="tv-focusable inline-flex items-center gap-2 px-4 py-2 min-h-[42px] text-xs font-medium rounded-lg bg-white/[0.04] text-zinc-200 hover:text-white hover:bg-white/[0.10] border border-white/[0.12] whitespace-nowrap shrink-0 self-start sm:self-auto"
         >
           <RefreshCw className="w-3.5 h-3.5" aria-hidden="true" />
           <span>Obnoviť údaje</span>
         </button>
       </div>
 
-      {/* 1. Hero 1-Click Cleaner & Live System Health Metrics */}
+      {/* 1. Hero 1-Click Cleaner & Hairline System Health Metrics (zero nested boxes) */}
       <div
         data-testid="optimizer-hero-card"
-        className="marse-glass rounded-3xl p-6 sm:p-7 space-y-6"
+        className="marse-surface rounded-2xl p-6 sm:p-7 space-y-6"
       >
-        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
+        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 divide-y sm:divide-y-0 lg:divide-x divide-white/[0.08]">
           {/* RAM */}
-          <div className="p-4 rounded-2xl bg-white/[0.03] border border-white/[0.07] space-y-2.5">
+          <div className="py-4 sm:py-2 lg:pr-6 space-y-2.5">
             <div className="flex items-center justify-between text-xs text-zinc-400">
               <span>Operačná pamäť (RAM)</span>
               <Cpu className="w-4 h-4 text-zinc-400" aria-hidden="true" />
@@ -360,15 +360,15 @@ export function SystemOptimizerView({ onShowToast }: SystemOptimizerViewProps) {
           </div>
 
           {/* Storage */}
-          <div className="p-4 rounded-2xl bg-white/[0.03] border border-white/[0.07] space-y-2.5">
+          <div className="py-4 sm:py-2 sm:pl-6 lg:px-6 space-y-2.5">
             <div className="flex items-center justify-between text-xs text-zinc-400">
               <span>Interné úložisko</span>
               <HardDrive className="w-4 h-4 text-zinc-400" aria-hidden="true" />
             </div>
-            <p className="font-display text-2xl font-medium text-white tabular-nums">
+            <p className="font-display text-2xl sm:text-3xl font-medium text-white tabular-nums">
               {formatBytesSk(health.freeStorageBytes)}
             </p>
-            <div className="h-1.5 w-full bg-white/[0.08] rounded-full overflow-hidden">
+            <div className="h-1 w-full bg-white/[0.08] rounded-full overflow-hidden">
               <div
                 className={`h-full rounded-full transition-all duration-300 ${
                   storagePercent > 85 ? 'bg-amber-400' : 'bg-white'
@@ -382,14 +382,14 @@ export function SystemOptimizerView({ onShowToast }: SystemOptimizerViewProps) {
           </div>
 
           {/* Download folder */}
-          <div className="p-4 rounded-2xl bg-white/[0.03] border border-white/[0.07] space-y-2.5">
+          <div className="py-4 sm:py-2 lg:px-6 space-y-2.5">
             <div className="flex items-center justify-between text-xs text-zinc-400">
               <span>Priečinok Download</span>
               <FolderX className="w-4 h-4 text-zinc-400" aria-hidden="true" />
             </div>
             <p
               data-testid="downloads-size-metric"
-              className="font-display text-2xl font-medium text-white tabular-nums"
+              className="font-display text-2xl sm:text-3xl font-medium text-white tabular-nums"
             >
               {formatBytesSk(health.downloadsBytes)}
             </p>
@@ -401,12 +401,12 @@ export function SystemOptimizerView({ onShowToast }: SystemOptimizerViewProps) {
           </div>
 
           {/* Cache & Disabled apps */}
-          <div className="p-4 rounded-2xl bg-white/[0.03] border border-white/[0.07] space-y-2.5">
+          <div className="py-4 sm:py-2 sm:pl-6 lg:pl-6 space-y-2.5">
             <div className="flex items-center justify-between text-xs text-zinc-400">
               <span>Dočasná pamäť (Cache)</span>
               <Zap className="w-4 h-4 text-zinc-400" aria-hidden="true" />
             </div>
-            <p className="font-display text-2xl font-medium text-white tabular-nums">
+            <p className="font-display text-2xl sm:text-3xl font-medium text-white tabular-nums">
               {formatBytesSk(health.appCacheBytes)}
             </p>
             <p className="text-xs text-zinc-400 tabular-nums">
@@ -495,7 +495,7 @@ export function SystemOptimizerView({ onShowToast }: SystemOptimizerViewProps) {
       {/* 2. Two-column ADB Power Tools: Local ADB Connection + Stock Launcher Disabler & Speed */}
       <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
         {/* Local ADB Connection Card */}
-        <div className="marse-glass rounded-3xl p-6 space-y-4">
+        <div className="marse-surface rounded-2xl p-6 space-y-4">
           <div className="flex items-center justify-between gap-3">
             <div className="flex items-center gap-2.5">
               <Terminal className="w-5 h-5 text-white shrink-0" aria-hidden="true" />
@@ -591,58 +591,49 @@ export function SystemOptimizerView({ onShowToast }: SystemOptimizerViewProps) {
           </p>
         </div>
 
-        {/* Stock Launcher Disabler & System Speed Card */}
-        <div className="marse-glass rounded-3xl p-6 space-y-5 flex flex-col justify-between">
+        {/* Safe Stock Launcher Protection Card */}
+        <div className="marse-surface rounded-2xl p-6 space-y-5 flex flex-col justify-between">
           <div className="space-y-4">
             <div className="flex items-center justify-between gap-3">
               <div className="flex items-center gap-2.5">
-                <PowerOff className="w-5 h-5 text-white shrink-0" aria-hidden="true" />
+                <ShieldCheck className="w-5 h-5 text-emerald-400 shrink-0" aria-hidden="true" />
                 <h2 className="font-display text-xl font-medium text-white">
-                  Pôvodný TV launcher
+                  Ochrana Google TV launchera
                 </h2>
               </div>
               <span
                 className={`text-xs font-medium ${
-                  health.anyStockLauncherEnabled ? 'text-amber-300' : 'text-emerald-300'
+                  health.anyStockLauncherEnabled ? 'text-emerald-300' : 'text-amber-300'
                 }`}
               >
-                {health.anyStockLauncherEnabled ? 'Beží na pozadí' : 'Úplne vypnutý'}
+                {health.anyStockLauncherEnabled ? 'Zapnutý (chránený)' : 'POZOR: vypnutý!'}
               </span>
             </div>
 
             <p className="text-sm text-zinc-300 leading-relaxed">
-              Pôvodný Google TV / TCL launcher na pozadí zaberá stovky MB pamäte RAM a vracia vás späť z tlačidla Domov. Cez lokálne ADB ho môžete bezpečne uspať — Marse OS najprv overí domovskú plochu aj nastavenia TV, pri chybe ho automaticky sám obnoví a kedykoľvek ho vrátite jedným klikom.
+              Vypnutie pôvodného Google TV launchera spôsobuje po reštarte televízora čiernu obrazovku, preto je vypínanie z bezpečnostných dôvodov natrvalo zablokované. Marse OS namiesto toho používa bezpečný auto-štart po reštarte a okamžité držanie tlačidla Domov v sekcii <span className="text-white font-medium">Vzhľad</span>.
             </p>
 
             <div className="flex flex-wrap items-center gap-2.5">
               <button
                 type="button"
-                data-tv-id="opt-disable-stock-launcher-btn"
-                aria-disabled={adbBusy === 'stock-launcher' || !health.anyStockLauncherEnabled}
-                onClick={() => handleToggleStockLauncher(true)}
-                className={`tv-focusable inline-flex items-center gap-2 px-4 py-2.5 min-h-[44px] text-xs font-semibold rounded-xl bg-white text-zinc-950 hover:bg-zinc-200 whitespace-nowrap ${
-                  adbBusy === 'stock-launcher' || !health.anyStockLauncherEnabled ? 'opacity-45' : ''
-                }`}
-              >
-                <PowerOff className="w-4 h-4 shrink-0" aria-hidden="true" />
-                <span>
-                  {adbBusy === 'stock-launcher'
-                    ? 'Vypínam...'
-                    : 'Úplne vypnúť starý launcher (ADB)'}
-                </span>
-              </button>
-
-              <button
-                type="button"
                 data-tv-id="opt-enable-stock-launcher-btn"
                 aria-disabled={adbBusy === 'stock-launcher'}
                 onClick={() => handleToggleStockLauncher(false)}
-                className={`tv-focusable inline-flex items-center gap-2 px-4 py-2.5 min-h-[44px] text-xs font-medium rounded-xl bg-white/[0.08] text-zinc-100 hover:bg-white/[0.15] border border-white/12 whitespace-nowrap ${
-                  adbBusy === 'stock-launcher' ? 'opacity-60' : ''
-                }`}
+                className={`tv-focusable inline-flex items-center gap-2 px-4 py-2.5 min-h-[44px] text-xs font-semibold rounded-xl whitespace-nowrap ${
+                  health.anyStockLauncherEnabled
+                    ? 'bg-white/[0.08] text-zinc-100 hover:bg-white/[0.15] border border-white/12'
+                    : 'bg-emerald-400 text-zinc-950 hover:bg-emerald-300'
+                } ${adbBusy === 'stock-launcher' ? 'opacity-60' : ''}`}
               >
                 <RotateCcw className="w-4 h-4 shrink-0" aria-hidden="true" />
-                <span>Obnoviť pôvodný</span>
+                <span>
+                  {adbBusy === 'stock-launcher'
+                    ? 'Overujem...'
+                    : health.anyStockLauncherEnabled
+                      ? 'Overiť / zapnúť Google TV (ADB)'
+                      : 'Okamžite obnoviť Google TV (ADB)'}
+                </span>
               </button>
             </div>
           </div>
@@ -696,7 +687,7 @@ export function SystemOptimizerView({ onShowToast }: SystemOptimizerViewProps) {
       )}
 
       {/* 3. System App & Bloatware Manager (Debloater via ADB) */}
-      <div className="marse-glass rounded-3xl p-6 space-y-5">
+      <div className="marse-surface rounded-2xl p-6 space-y-5">
         <div className="flex flex-col md:flex-row md:items-end justify-between gap-4">
           <div>
             <h2 className="font-display text-xl font-medium text-white">
@@ -794,23 +785,30 @@ export function SystemOptimizerView({ onShowToast }: SystemOptimizerViewProps) {
                   </div>
 
                   <div className="flex items-center gap-2 shrink-0">
-                    <button
-                      type="button"
-                      data-tv-id={`debloat-toggle-${pkg.packageId}`}
-                      aria-disabled={busy}
-                      onClick={() => handleTogglePackage(pkg)}
-                      className={`tv-focusable px-3.5 py-2 min-h-[40px] text-xs font-semibold rounded-xl whitespace-nowrap border ${
-                        pkg.isEnabled
-                          ? 'bg-red-500/18 text-red-200 border-red-400/25 hover:bg-red-500/30'
-                          : 'bg-emerald-500/18 text-emerald-200 border-emerald-400/25 hover:bg-emerald-500/30'
-                      } ${busy ? 'opacity-60' : ''}`}
-                    >
-                      {busy
-                        ? 'Pracujem...'
-                        : pkg.isEnabled
-                          ? 'Vypnúť (ADB)'
-                          : 'Znova zapnúť'}
-                    </button>
+                    {pkg.isStockLauncher && pkg.isEnabled ? (
+                      <span className="inline-flex items-center gap-1.5 px-3 py-2 min-h-[40px] text-xs font-medium rounded-xl bg-emerald-500/12 text-emerald-300 border border-emerald-400/25 whitespace-nowrap">
+                        <ShieldCheck className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
+                        <span>Chránené</span>
+                      </span>
+                    ) : (
+                      <button
+                        type="button"
+                        data-tv-id={`debloat-toggle-${pkg.packageId}`}
+                        aria-disabled={busy}
+                        onClick={() => handleTogglePackage(pkg)}
+                        className={`tv-focusable px-3.5 py-2 min-h-[40px] text-xs font-semibold rounded-xl whitespace-nowrap border ${
+                          pkg.isEnabled
+                            ? 'bg-red-500/18 text-red-200 border-red-400/25 hover:bg-red-500/30'
+                            : 'bg-emerald-500/18 text-emerald-200 border-emerald-400/25 hover:bg-emerald-500/30'
+                        } ${busy ? 'opacity-60' : ''}`}
+                      >
+                        {busy
+                          ? 'Pracujem...'
+                          : pkg.isEnabled
+                            ? 'Vypnúť (ADB)'
+                            : 'Znova zapnúť'}
+                      </button>
+                    )}
 
                     <button
                       type="button"

@@ -94,7 +94,7 @@ export function PhoneAppDrawer({
         </button>
 
         <div className="flex-1 min-w-0">
-          <h1 className="font-display text-xl font-medium text-white truncate">
+          <h1 className="font-display text-2xl font-medium tracking-[-0.02em] text-white truncate">
             Aplikácie
           </h1>
           <p className="text-xs text-zinc-400 tabular-nums">
@@ -105,7 +105,7 @@ export function PhoneAppDrawer({
         <button
           type="button"
           onClick={onOpenCustomApp}
-          className="min-h-[44px] inline-flex items-center gap-1.5 px-3.5 rounded-xl bg-white/[0.08] text-zinc-100 hover:bg-white/[0.14] text-xs font-medium whitespace-nowrap shrink-0"
+          className="min-h-[44px] inline-flex items-center gap-1.5 px-3.5 rounded-xl bg-white/[0.06] border border-white/[0.10] text-zinc-100 hover:bg-white/[0.12] text-xs font-medium whitespace-nowrap shrink-0"
         >
           <Plus className="w-4 h-4 shrink-0" aria-hidden="true" />
           <span>Vlastná</span>
@@ -113,7 +113,7 @@ export function PhoneAppDrawer({
       </div>
 
       {/* Instant Drawer Search */}
-      <div className="relative mb-4">
+      <div className="relative mb-5">
         <Search
           className="w-4 h-4 text-zinc-400 absolute left-3.5 top-1/2 -translate-y-1/2 pointer-events-none"
           aria-hidden="true"
@@ -130,7 +130,7 @@ export function PhoneAppDrawer({
           }}
           aria-label="Vyhľadať aplikáciu v telefóne"
           placeholder="Hľadať aplikáciu..."
-          className="w-full min-h-[46px] pl-10 pr-10 py-2.5 rounded-2xl bg-zinc-900/90 border border-white/12 text-sm text-white placeholder:text-zinc-500 focus:outline-none focus:border-white/40"
+          className="marse-surface w-full min-h-[46px] pl-10 pr-10 py-2.5 rounded-2xl text-sm text-white placeholder:text-zinc-500 focus:outline-none focus:border-white/35"
         />
         {query && (
           <button
@@ -146,9 +146,9 @@ export function PhoneAppDrawer({
 
       {/* Grouped A–Z App List + Right Edge Scrubber */}
       <div className="relative flex gap-2 flex-1">
-        <div className="flex-1 min-w-0 space-y-5 pr-11">
+        <div className="flex-1 min-w-0 space-y-5 pr-10">
           {grouped.length === 0 ? (
-            <div className="py-12 px-6 text-center rounded-2xl border border-white/[0.08] bg-zinc-950/60">
+            <div className="marse-surface py-12 px-6 text-center rounded-2xl">
               <p className="text-sm font-medium text-zinc-200">
                 Nenašli sa žiadne aplikácie pre „{query}“.
               </p>
@@ -169,7 +169,7 @@ export function PhoneAppDrawer({
                 }}
                 className="scroll-mt-4"
               >
-                <h2 className="text-xs font-semibold text-zinc-400 px-2 pb-1.5 border-b border-white/[0.07]">
+                <h2 className="font-display text-xs font-semibold text-zinc-400 px-2 pb-1.5 border-b border-white/[0.08]">
                   {letter}
                 </h2>
                 <div className="divide-y divide-white/[0.05]">

@@ -99,11 +99,11 @@ export function createPreviewManageablePackages(): ManageablePackage[] {
   return [
     {
       packageId: 'com.google.android.apps.tv.launcherx',
-      name: 'Google TV Home (Pôvodný launcher)',
+      name: 'Google TV Home (Chránený systémový launcher)',
       isSystem: true,
       isEnabled: true,
       isStockLauncher: true,
-      isRecommendedBloat: true,
+      isRecommendedBloat: false,
     },
     {
       packageId: 'com.tcl.channel',
@@ -543,31 +543,19 @@ export function parseDefaultLauncherAdbResult(
 }
 
 export async function forceDefaultLauncherViaAdb(
-  disableStockLauncher: boolean
+  disableStockLauncher = false
 ): Promise<AdbDefaultLauncherResult> {
   const bridge = getNativeBridge();
   if (!bridge || typeof bridge.forceDefaultLauncherViaAdb !== 'function') {
-    if (!disableStockLauncher) {
-      return {
-        ok: true,
-        isDefaultHome: false,
-        stockDisabled: false,
-        needsStockDisable: true,
-        currentHomePackage: 'com.google.android.apps.tv.launcherx',
-        isPreview: true,
-        message:
-          'Ukážkový režim: na TV najprv skúsi Marse OS vynútiť rolu Domov bez vypnutia Google TV. Ak to Google TV / TCL zablokuje, ponúkne bezpečné uspanie Google TV launchera s automatickou ochranou.',
-      };
-    }
     return {
       ok: true,
       isDefaultHome: true,
-      stockDisabled: true,
+      stockDisabled: false,
       needsStockDisable: false,
-      currentHomePackage: 'os.marse.launcher',
+      currentHomePackage: 'com.google.android.apps.tv.launcherx',
       isPreview: true,
       message:
-        'Ukážkový režim: Marse OS je nastavený ako hlavný launcher a Google TV launcher bol bezpečne uspaný (kedykoľvek ho obnovíte jedným klikom).',
+        'Ukážkový režim: Google TV zostáva 100 % zapnutý (žiadna čierna obrazovka po reštarte). Cez ADB sa aktivuje automatické spustenie po reštarte TV, povolenie na zobrazenie nad aplikáciami, výnimka pre batériu a okamžité presmerovanie tlačidla Domov.',
     };
   }
 
@@ -576,7 +564,8 @@ export async function forceDefaultLauncherViaAdb(
   const detail = await awaitNativeEvent<Partial<AdbDefaultLauncherResult> & { requestId?: string }>(
     'marse-default-launcher-adb',
     reqId,
-    () => bridge.forceDefaultLauncherViaAdb?.(disableStockLauncher, host, port, reqId),
+    // Always pass false so Google TV / stock launchers are never disabled on TV
+    () => bridge.forceDefaultLauncherViaAdb?.(false, host, port, reqId),
     26000
   );
   return parseDefaultLauncherAdbResult(detail);
@@ -592,7 +581,8 @@ export async function restoreStockLauncherViaAdb(): Promise<AdbDefaultLauncherRe
       needsStockDisable: false,
       currentHomePackage: 'com.google.android.apps.tv.launcherx',
       isPreview: true,
-      message: 'Ukážkový režim: pôvodný Google TV launcher bol bezpečne znova zapnutý.',
+      message:
+        'Ukážkový režim: pôvodný Google TV launcher zostáva zapnutý a automatické presmerovanie Marse OS bolo pozastavené.',
     };
   }
 
