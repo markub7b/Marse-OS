@@ -83,6 +83,7 @@ class MarseHomeAccessibilityService : AccessibilityService() {
     override fun onDestroy() {
         unregisterWakeReceiver()
         clearBootFollowups()
+        hideQuickSettingsOverlay()
         if (activeInstance?.get() === this) {
             activeInstance = null
         }
@@ -93,6 +94,7 @@ class MarseHomeAccessibilityService : AccessibilityService() {
         if (wakeReceiverRegistered) return
         try {
             val filter = IntentFilter().apply {
+                addAction(Intent.ACTION_SCREEN_OFF)
                 addAction(Intent.ACTION_SCREEN_ON)
                 addAction(Intent.ACTION_USER_PRESENT)
             }
@@ -133,11 +135,19 @@ class MarseHomeAccessibilityService : AccessibilityService() {
         val pendingBoot = prefs.getBoolean(KEY_PENDING_BOOT_LAUNCH, false)
 
         if (isTv) {
+            if (action == Intent.ACTION_SCREEN_OFF) {
+                prefs.edit().putBoolean(KEY_PENDING_TV_WAKE_SPLASH, true).apply()
+                return
+            }
             if (action == Intent.ACTION_SCREEN_ON) {
                 if (!wakeEnabled && !(pendingBoot && bootEnabled)) return
                 val source = if (pendingBoot) "BOOT_WAKE" else "SCREEN_ON"
+                val shouldPlaySplash = pendingBoot || prefs.getBoolean(KEY_PENDING_TV_WAKE_SPLASH, true)
                 if (pendingBoot) clearPendingBootLaunch(this)
-                launchMarseHome(force = true, source = source)
+                if (shouldPlaySplash) {
+                    prefs.edit().putBoolean(KEY_PENDING_TV_WAKE_SPLASH, true).apply()
+                }
+                launchMarseHome(force = true, source = source, playWakeSplash = shouldPlaySplash)
                 scheduleStagedFollowups(
                     delaysMs = WAKE_FOLLOWUP_DELAYS_MS,
                     source = source,
@@ -145,7 +155,7 @@ class MarseHomeAccessibilityService : AccessibilityService() {
                 )
             } else if (action == Intent.ACTION_USER_PRESENT && pendingBoot && bootEnabled) {
                 clearPendingBootLaunch(this)
-                launchMarseHome(force = true, source = "USER_PRESENT")
+                launchMarseHome(force = true, source = "USER_PRESENT", playWakeSplash = true)
                 scheduleStagedFollowups(
                     delaysMs = BOOT_FOLLOWUP_DELAYS_MS,
                     source = "BOOT_FOLLOWUP",
@@ -384,7 +394,7 @@ class MarseHomeAccessibilityService : AccessibilityService() {
         launchMarseHome(force = false, source = null)
     }
 
-    private fun launchMarseHome(force: Boolean, source: String?) {
+    private fun launchMarseHome(force: Boolean, source: String?, playWakeSplash: Boolean = false) {
         val now = SystemClock.elapsedRealtime()
         if (!force && now - lastRedirectElapsedMs < REDIRECT_COOLDOWN_MS) {
             return
@@ -394,7 +404,8 @@ class MarseHomeAccessibilityService : AccessibilityService() {
         val ok = launchMainActivityWithLogging(
             context = this,
             source = source,
-            recordOnSuccess = source != null
+            recordOnSuccess = source != null,
+            playWakeSplash = playWakeSplash
         )
         if (!ok && source == null) {
             // Keep silent for normal rapid Home redirects
@@ -404,11 +415,6 @@ class MarseHomeAccessibilityService : AccessibilityService() {
     override fun onInterrupt() {
         clearBootFollowups()
         hideQuickSettingsOverlay()
-    }
-
-    override fun onDestroy() {
-        hideQuickSettingsOverlay()
-        super.onDestroy()
     }
 
     private fun dpToPx(dp: Int): Int {
@@ -841,6 +847,8 @@ class MarseHomeAccessibilityService : AccessibilityService() {
         const val KEY_LAST_REMOTE_AT_MS = "last_remote_at_ms"
         const val EXTRA_OPEN_QUICK_SETTINGS = "marse_open_quick_settings"
         const val EXTRA_RUN_QUICK_OPTIMIZE = "marse_run_quick_optimize"
+        const val EXTRA_PLAY_WAKE_SPLASH = "marse_play_wake_splash"
+        const val KEY_PENDING_TV_WAKE_SPLASH = "pending_tv_wake_splash"
         const val TCL_REMOTE_SETTINGS_KEYCODE = 4077
 
         private const val REDIRECT_COOLDOWN_MS = 180L
@@ -1158,7 +1166,8 @@ class MarseHomeAccessibilityService : AccessibilityService() {
         fun launchMainActivityWithLogging(
             context: Context,
             source: String?,
-            recordOnSuccess: Boolean
+            recordOnSuccess: Boolean,
+            playWakeSplash: Boolean = false
         ): Boolean {
             return try {
                 val launchIntent = Intent(context, MainActivity::class.java).apply {
@@ -1168,6 +1177,9 @@ class MarseHomeAccessibilityService : AccessibilityService() {
                             or Intent.FLAG_ACTIVITY_REORDER_TO_FRONT
                             or Intent.FLAG_ACTIVITY_SINGLE_TOP
                     )
+                    if (playWakeSplash) {
+                        putExtra(EXTRA_PLAY_WAKE_SPLASH, true)
+                    }
                 }
                 context.startActivity(launchIntent)
                 if (recordOnSuccess && source != null) {

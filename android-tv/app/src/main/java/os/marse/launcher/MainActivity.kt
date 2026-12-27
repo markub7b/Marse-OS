@@ -13,18 +13,24 @@ import android.content.pm.ApplicationInfo
 import android.content.pm.PackageManager
 import android.content.res.Configuration
 import android.graphics.Bitmap
+import android.graphics.BitmapFactory
 import android.graphics.Canvas
 import android.graphics.Color
+import android.graphics.Matrix
+import android.graphics.SurfaceTexture
 import android.graphics.drawable.BitmapDrawable
 import android.graphics.drawable.Drawable
 import android.hardware.camera2.CameraCharacteristics
 import android.hardware.camera2.CameraManager
 import android.media.AudioManager
+import android.media.MediaPlayer
 import android.net.Uri
 import android.os.BatteryManager
 import android.os.Build
 import android.os.Bundle
 import android.os.Environment
+import android.os.Handler
+import android.os.Looper
 import android.os.PowerManager
 import android.os.StatFs
 import android.os.SystemClock
@@ -32,6 +38,8 @@ import android.provider.MediaStore
 import android.provider.Settings
 import android.util.Base64
 import android.view.KeyEvent
+import android.view.Surface
+import android.view.TextureView
 import android.view.View
 import android.view.WindowManager
 import android.webkit.JavascriptInterface
@@ -40,6 +48,8 @@ import android.webkit.WebResourceResponse
 import android.webkit.WebSettings
 import android.webkit.WebView
 import android.webkit.WebViewClient
+import android.widget.FrameLayout
+import android.widget.ImageView
 import androidx.appcompat.app.AppCompatActivity
 import androidx.core.content.FileProvider
 import androidx.core.view.ViewCompat
@@ -61,6 +71,7 @@ import java.util.concurrent.TimeUnit
 class MainActivity : AppCompatActivity() {
 
     private lateinit var webView: WebView
+    private lateinit var rootContainer: FrameLayout
     private lateinit var bridge: MarseAndroidBridge
     private var isTvHardware: Boolean = false
     private var safeTopDp: Int = 0
@@ -71,8 +82,14 @@ class MainActivity : AppCompatActivity() {
     private var unlockReceiver: BroadcastReceiver? = null
     private var screenWakeReceiver: BroadcastReceiver? = null
     private var wasScreenOffForWakeSplash: Boolean = false
-    @Volatile
     private var pendingTvSplash: Boolean = false
+    private val splashHandler = Handler(Looper.getMainLooper())
+    private var introOverlayView: FrameLayout? = null
+    private var introMediaPlayer: MediaPlayer? = null
+    private var introSurface: Surface? = null
+    private var introDismissRunnable: Runnable? = null
+    private var introPlaying: Boolean = false
+    private var lastIntroStartedAtMs: Long = 0L
 
     @SuppressLint("SetJavaScriptEnabled")
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -146,6 +163,41 @@ class MainActivity : AppCompatActivity() {
         }
     }
 
+    private fun readAndClearPendingWakePref(): Boolean {
+        return try {
+            val prefs = getSharedPreferences(
+                MarseHomeAccessibilityService.PREFS_NAME,
+                Context.MODE_PRIVATE
+            )
+            val value = prefs.getBoolean(MarseHomeAccessibilityService.KEY_PENDING_TV_WAKE_SPLASH, false)
+            if (value) {
+                prefs.edit().putBoolean(MarseHomeAccessibilityService.KEY_PENDING_TV_WAKE_SPLASH, false).apply()
+            }
+            val dpPrefs = MarseHomeAccessibilityService.getBootPrefs(this)
+            val dpValue = dpPrefs.getBoolean(MarseHomeAccessibilityService.KEY_PENDING_TV_WAKE_SPLASH, false)
+            if (dpValue) {
+                dpPrefs.edit().putBoolean(MarseHomeAccessibilityService.KEY_PENDING_TV_WAKE_SPLASH, false).apply()
+            }
+            value || dpValue
+        } catch (e: Exception) {
+            false
+        }
+    }
+
+    private fun markPendingWakePref(pending: Boolean) {
+        try {
+            val prefs = getSharedPreferences(
+                MarseHomeAccessibilityService.PREFS_NAME,
+                Context.MODE_PRIVATE
+            )
+            prefs.edit().putBoolean(MarseHomeAccessibilityService.KEY_PENDING_TV_WAKE_SPLASH, pending).apply()
+            val dpPrefs = MarseHomeAccessibilityService.getBootPrefs(this)
+            dpPrefs.edit().putBoolean(MarseHomeAccessibilityService.KEY_PENDING_TV_WAKE_SPLASH, pending).apply()
+        } catch (e: Exception) {
+            // Ignore preference write errors
+        }
+    }
+
     private fun evaluateColdBootOrStandbySplash() {
         if (!isTvHardware) {
             pendingTvSplash = false
@@ -161,9 +213,14 @@ class MainActivity : AppCompatActivity() {
         } catch (e: Exception) {
             -1L
         }
-        // Play splash ONLY after a real TV power-off/reboot (uptime reset) or explicit standby wake,
-        // NOT when pressing Home from YouTube even if Android killed/recreated MainActivity.
-        pendingTvSplash = lastUptime < 0L || nowUptime < lastUptime || wasScreenOffForWakeSplash
+        val wakeIntentExtra = intent?.getBooleanExtra(MarseHomeAccessibilityService.EXTRA_PLAY_WAKE_SPLASH, false) == true
+        if (wakeIntentExtra) {
+            intent?.removeExtra(MarseHomeAccessibilityService.EXTRA_PLAY_WAKE_SPLASH)
+        }
+        val wakePref = readAndClearPendingWakePref()
+        // Play splash ONLY after a real TV power-off/reboot (uptime reset) or standby wake,
+        // NOT when pressing Home from YouTube/Magio TV.
+        pendingTvSplash = lastUptime < 0L || nowUptime < lastUptime || wasScreenOffForWakeSplash || wakeIntentExtra || wakePref
         wasScreenOffForWakeSplash = false
         recordTvSeenUptime()
     }
@@ -175,6 +232,7 @@ class MainActivity : AppCompatActivity() {
                 when (intent?.action) {
                     Intent.ACTION_SCREEN_OFF -> {
                         wasScreenOffForWakeSplash = true
+                        markPendingWakePref(true)
                     }
                     Intent.ACTION_SCREEN_ON -> {
                         if (wasScreenOffForWakeSplash) {
@@ -211,28 +269,262 @@ class MainActivity : AppCompatActivity() {
     }
 
     private fun dispatchWakeSplashDelayed() {
-        if (!isTvHardware || !wasScreenOffForWakeSplash || !::webView.isInitialized) return
+        if (!isTvHardware || !::rootContainer.isInitialized) return
         wasScreenOffForWakeSplash = false
         pendingTvSplash = false
+        readAndClearPendingWakePref()
         recordTvSeenUptime()
-        webView.postDelayed({
-            if (!isFinishing && !isDestroyed && ::webView.isInitialized) {
-                webView.evaluateJavascript(
-                    "window.dispatchEvent(new CustomEvent('marse-wake-splash', { detail: { reason: 'standby' } }));",
-                    null
+        splashHandler.postDelayed({
+            if (!isFinishing && !isDestroyed && ::rootContainer.isInitialized) {
+                playNativeTvIntroVideo()
+            }
+        }, 60L)
+    }
+
+    private fun applyCenterCropTransform(textureView: TextureView, videoWidth: Int, videoHeight: Int) {
+        val viewWidth = textureView.width
+        val viewHeight = textureView.height
+        if (viewWidth <= 0 || viewHeight <= 0 || videoWidth <= 0 || videoHeight <= 0) return
+        val scaleX = viewWidth.toFloat() / videoWidth.toFloat()
+        val scaleY = viewHeight.toFloat() / videoHeight.toFloat()
+        val scale = maxOf(scaleX, scaleY)
+        val scaledWidth = videoWidth * scale
+        val scaledHeight = videoHeight * scale
+        val dx = (viewWidth - scaledWidth) / 2f
+        val dy = (viewHeight - scaledHeight) / 2f
+        val matrix = Matrix()
+        matrix.setScale(scaledWidth / viewWidth, scaledHeight / viewHeight)
+        matrix.postTranslate(dx, dy)
+        textureView.setTransform(matrix)
+    }
+
+    private fun releaseIntroPlayerOnly() {
+        introDismissRunnable?.let { splashHandler.removeCallbacks(it) }
+        introDismissRunnable = null
+        try {
+            introMediaPlayer?.setOnCompletionListener(null)
+            introMediaPlayer?.setOnErrorListener(null)
+            introMediaPlayer?.setOnPreparedListener(null)
+            introMediaPlayer?.setOnVideoSizeChangedListener(null)
+            if (introMediaPlayer?.isPlaying == true) {
+                introMediaPlayer?.stop()
+            }
+        } catch (e: Exception) {
+            // Ignore player stop errors
+        }
+        try {
+            introMediaPlayer?.release()
+        } catch (e: Exception) {
+            // Ignore release errors
+        }
+        introMediaPlayer = null
+        try {
+            introSurface?.release()
+        } catch (e: Exception) {
+            // Ignore surface release errors
+        }
+        introSurface = null
+    }
+
+    private fun dismissNativeTvIntroVideo(immediate: Boolean = false) {
+        val overlay = introOverlayView
+        if (overlay == null) {
+            releaseIntroPlayerOnly()
+            introPlaying = false
+            return
+        }
+        if (!introPlaying && !immediate) return
+        introPlaying = false
+        introDismissRunnable?.let { splashHandler.removeCallbacks(it) }
+        introDismissRunnable = null
+        if (immediate) {
+            releaseIntroPlayerOnly()
+            try {
+                rootContainer.removeView(overlay)
+            } catch (e: Exception) {
+                // Ignore detach errors
+            }
+            introOverlayView = null
+            if (::webView.isInitialized) webView.requestFocus()
+            return
+        }
+        overlay.animate()
+            .alpha(0f)
+            .setDuration(260L)
+            .withEndAction {
+                releaseIntroPlayerOnly()
+                try {
+                    rootContainer.removeView(overlay)
+                } catch (e: Exception) {
+                    // Ignore detach errors
+                }
+                if (introOverlayView === overlay) {
+                    introOverlayView = null
+                }
+                if (::webView.isInitialized) webView.requestFocus()
+            }
+            .start()
+    }
+
+    private fun showPosterFallback(overlay: FrameLayout) {
+        try {
+            val bitmap = assets.open("marse-intro-poster.jpg").use { stream ->
+                BitmapFactory.decodeStream(stream)
+            }
+            if (bitmap != null) {
+                val posterView = ImageView(this).apply {
+                    scaleType = ImageView.ScaleType.CENTER_CROP
+                    setImageBitmap(bitmap)
+                    setBackgroundColor(Color.parseColor("#040508"))
+                }
+                overlay.removeAllViews()
+                overlay.addView(
+                    posterView,
+                    FrameLayout.LayoutParams(
+                        FrameLayout.LayoutParams.MATCH_PARENT,
+                        FrameLayout.LayoutParams.MATCH_PARENT
+                    )
                 )
             }
-        }, 120L)
+        } catch (e: Exception) {
+            // Keep obsidian screen if poster missing
+        }
+        introDismissRunnable?.let { splashHandler.removeCallbacks(it) }
+        val r = Runnable { dismissNativeTvIntroVideo(immediate = false) }
+        introDismissRunnable = r
+        splashHandler.postDelayed(r, 1700L)
+    }
+
+    private fun playNativeTvIntroVideo() {
+        if (!isTvHardware || !::rootContainer.isInitialized) return
+        val nowMs = SystemClock.elapsedRealtime()
+        // Prevent double-triggering from back-to-back wake + onResume events
+        if (introPlaying || (lastIntroStartedAtMs > 0L && nowMs - lastIntroStartedAtMs < 4500L)) {
+            return
+        }
+        lastIntroStartedAtMs = nowMs
+        dismissNativeTvIntroVideo(immediate = true)
+        introPlaying = true
+
+        val overlay = FrameLayout(this).apply {
+            setBackgroundColor(Color.parseColor("#040508"))
+            isClickable = true
+            isFocusable = false
+            alpha = 1f
+            setOnClickListener { dismissNativeTvIntroVideo(immediate = false) }
+        }
+        val textureView = TextureView(this).apply {
+            isOpaque = true
+        }
+        overlay.addView(
+            textureView,
+            FrameLayout.LayoutParams(
+                FrameLayout.LayoutParams.MATCH_PARENT,
+                FrameLayout.LayoutParams.MATCH_PARENT
+            )
+        )
+
+        introOverlayView = overlay
+        rootContainer.addView(
+            overlay,
+            FrameLayout.LayoutParams(
+                FrameLayout.LayoutParams.MATCH_PARENT,
+                FrameLayout.LayoutParams.MATCH_PARENT
+            )
+        )
+        overlay.bringToFront()
+
+        // Hard safety auto-dismiss in case hardware decoder stalls
+        val safety = Runnable { dismissNativeTvIntroVideo(immediate = false) }
+        introDismissRunnable = safety
+        splashHandler.postDelayed(safety, 3800L)
+
+        textureView.surfaceTextureListener = object : TextureView.SurfaceTextureListener {
+            override fun onSurfaceTextureAvailable(surfaceTexture: SurfaceTexture, width: Int, height: Int) {
+                if (!introPlaying || introOverlayView !== overlay) return
+                try {
+                    val surface = Surface(surfaceTexture)
+                    introSurface = surface
+                    val player = MediaPlayer()
+                    introMediaPlayer = player
+                    val afd = assets.openFd("marse-intro.mp4")
+                    afd.use { descriptor ->
+                        player.setDataSource(
+                            descriptor.fileDescriptor,
+                            descriptor.startOffset,
+                            descriptor.length
+                        )
+                    }
+                    player.setSurface(surface)
+                    player.setVolume(0f, 0f)
+                    player.isLooping = false
+                    player.setOnVideoSizeChangedListener { _, vw, vh ->
+                        runOnUiThread {
+                            if (vw > 0 && vh > 0) {
+                                applyCenterCropTransform(textureView, vw, vh)
+                            }
+                        }
+                    }
+                    player.setOnPreparedListener { mp ->
+                        if (!introPlaying || introOverlayView !== overlay) {
+                            releaseIntroPlayerOnly()
+                            return@setOnPreparedListener
+                        }
+                        if (mp.videoWidth > 0 && mp.videoHeight > 0) {
+                            applyCenterCropTransform(textureView, mp.videoWidth, mp.videoHeight)
+                        }
+                        mp.start()
+                    }
+                    player.setOnCompletionListener {
+                        runOnUiThread { dismissNativeTvIntroVideo(immediate = false) }
+                    }
+                    player.setOnErrorListener { _, _, _ ->
+                        runOnUiThread {
+                            releaseIntroPlayerOnly()
+                            if (introPlaying && introOverlayView === overlay) {
+                                showPosterFallback(overlay)
+                            }
+                        }
+                        true
+                    }
+                    player.prepareAsync()
+                } catch (e: Exception) {
+                    releaseIntroPlayerOnly()
+                    if (introPlaying && introOverlayView === overlay) {
+                        showPosterFallback(overlay)
+                    }
+                }
+            }
+
+            override fun onSurfaceTextureSizeChanged(surfaceTexture: SurfaceTexture, width: Int, height: Int) {
+                val mp = introMediaPlayer ?: return
+                if (mp.videoWidth > 0 && mp.videoHeight > 0) {
+                    applyCenterCropTransform(textureView, mp.videoWidth, mp.videoHeight)
+                }
+            }
+
+            override fun onSurfaceTextureDestroyed(surfaceTexture: SurfaceTexture): Boolean {
+                releaseIntroPlayerOnly()
+                return true
+            }
+
+            override fun onSurfaceTextureUpdated(surfaceTexture: SurfaceTexture) {
+                // No-op
+            }
+        }
     }
 
     fun consumePendingTvSplash(): Boolean {
-        if (!isTvHardware) return false
-        val play = pendingTvSplash
-        pendingTvSplash = false
-        return play
+        // Native Android TV overlay handles intro video playback directly (zero WebView <video> lag)
+        if (isTvHardware) {
+            pendingTvSplash = false
+            return false
+        }
+        return false
     }
 
     override fun onDestroy() {
+        dismissNativeTvIntroVideo(immediate = true)
         MarseHomeAccessibilityService.onSettingsKeyCapturedListener = null
         unregisterUnlockReceiver()
         unregisterScreenWakeReceiver()
@@ -277,9 +569,13 @@ class MainActivity : AppCompatActivity() {
                     view: WebView,
                     request: WebResourceRequest
                 ): WebResourceResponse? {
-                    val response = assetLoader.shouldInterceptRequest(request.url)
                     val path = request.url.path?.lowercase().orEmpty()
-                    if (response != null && response.mimeType.isNullOrBlank()) {
+                    if (path.endsWith(".mp4")) {
+                        val rangeResponse = buildMp4RangeResponse(path, request.requestHeaders)
+                        if (rangeResponse != null) return rangeResponse
+                    }
+                    val response = assetLoader.shouldInterceptRequest(request.url)
+                    if (response != null) {
                         if (path.endsWith(".mp4")) {
                             response.mimeType = "video/mp4"
                         } else if (path.endsWith(".jpg") || path.endsWith(".jpeg")) {
@@ -341,13 +637,117 @@ class MainActivity : AppCompatActivity() {
             }
         }
 
-        setContentView(webView)
+        rootContainer = FrameLayout(this).apply {
+            setBackgroundColor(Color.parseColor("#040508"))
+            addView(
+                webView,
+                FrameLayout.LayoutParams(
+                    FrameLayout.LayoutParams.MATCH_PARENT,
+                    FrameLayout.LayoutParams.MATCH_PARENT
+                )
+            )
+        }
+        setContentView(rootContainer)
         registerScreenWakeReceiver()
         if (!isTvHardware) {
             ViewCompat.requestApplyInsets(webView)
         }
+        if (isTvHardware && pendingTvSplash) {
+            pendingTvSplash = false
+            playNativeTvIntroVideo()
+        }
         webView.loadUrl("https://appassets.androidplatform.net/index.html")
         webView.requestFocus()
+    }
+
+    private fun buildMp4RangeResponse(
+        rawPath: String,
+        headers: Map<String, String>?
+    ): WebResourceResponse? {
+        val assetPath = rawPath.trimStart('/')
+        return try {
+            val afd = assets.openFd(assetPath)
+            val totalLength = afd.length
+            if (totalLength <= 0L) {
+                afd.close()
+                return null
+            }
+            val rangeHeader = headers?.entries?.firstOrNull {
+                it.key.equals("Range", ignoreCase = true)
+            }?.value?.trim()
+
+            var start = 0L
+            var end = totalLength - 1L
+            var isPartial = false
+            if (!rangeHeader.isNullOrEmpty() && rangeHeader.startsWith("bytes=")) {
+                val spec = rangeHeader.removePrefix("bytes=").substringBefore(',').trim()
+                val dash = spec.indexOf('-')
+                if (dash >= 0) {
+                    val startPart = spec.substring(0, dash).trim()
+                    val endPart = spec.substring(dash + 1).trim()
+                    start = startPart.toLongOrNull()?.coerceIn(0L, totalLength - 1L) ?: 0L
+                    end = if (endPart.isNotEmpty()) {
+                        endPart.toLongOrNull()?.coerceIn(start, totalLength - 1L) ?: (totalLength - 1L)
+                    } else {
+                        totalLength - 1L
+                    }
+                    isPartial = true
+                }
+            }
+            val contentLength = (end - start + 1L).coerceAtLeast(0L)
+            val rawStream = afd.createInputStream()
+            var remainingToSkip = start
+            while (remainingToSkip > 0L) {
+                val skipped = rawStream.skip(remainingToSkip)
+                if (skipped <= 0L) break
+                remainingToSkip -= skipped
+            }
+            val boundedStream = object : java.io.FilterInputStream(rawStream) {
+                private var remaining = contentLength
+                override fun read(): Int {
+                    if (remaining <= 0L) return -1
+                    val b = super.read()
+                    if (b >= 0) remaining--
+                    return b
+                }
+                override fun read(b: ByteArray, off: Int, len: Int): Int {
+                    if (remaining <= 0L) return -1
+                    val toRead = minOf(len.toLong(), remaining).toInt()
+                    val count = super.read(b, off, toRead)
+                    if (count > 0) remaining -= count
+                    return count
+                }
+                override fun close() {
+                    try {
+                        super.close()
+                    } finally {
+                        try {
+                            afd.close()
+                        } catch (e: Exception) {
+                            // Ignore descriptor close errors
+                        }
+                    }
+                }
+            }
+            val responseHeaders = HashMap<String, String>().apply {
+                put("Accept-Ranges", "bytes")
+                put("Content-Length", contentLength.toString())
+                put("Cache-Control", "no-cache")
+                if (isPartial) {
+                    put("Content-Range", "bytes $start-$end/$totalLength")
+                }
+            }
+            WebResourceResponse(
+                "video/mp4",
+                null,
+                if (isPartial) 206 else 200,
+                if (isPartial) "Partial Content" else "OK",
+                responseHeaders,
+                boundedStream
+            )
+        } catch (e: Exception) {
+            null
+        }
     }
 
     private fun dispatchOpenQuickSettings() {
@@ -384,6 +784,12 @@ class MainActivity : AppCompatActivity() {
         if (intent.getBooleanExtra(MarseHomeAccessibilityService.EXTRA_RUN_QUICK_OPTIMIZE, false)) {
             intent.removeExtra(MarseHomeAccessibilityService.EXTRA_RUN_QUICK_OPTIMIZE)
             dispatchOpenQuickOptimize()
+        }
+        if (intent.getBooleanExtra(MarseHomeAccessibilityService.EXTRA_PLAY_WAKE_SPLASH, false)) {
+            intent.removeExtra(MarseHomeAccessibilityService.EXTRA_PLAY_WAKE_SPLASH)
+            if (isTvHardware) {
+                dispatchWakeSplashDelayed()
+            }
         }
     }
 
@@ -423,14 +829,31 @@ class MainActivity : AppCompatActivity() {
                 intent.removeExtra(MarseHomeAccessibilityService.EXTRA_RUN_QUICK_OPTIMIZE)
                 dispatchOpenQuickOptimize()
             }
-            if (isTvHardware && wasScreenOffForWakeSplash) {
-                dispatchWakeSplashDelayed()
+            if (isTvHardware) {
+                val wakeExtra = intent?.getBooleanExtra(MarseHomeAccessibilityService.EXTRA_PLAY_WAKE_SPLASH, false) == true
+                if (wakeExtra) {
+                    intent.removeExtra(MarseHomeAccessibilityService.EXTRA_PLAY_WAKE_SPLASH)
+                }
+                val wakePref = readAndClearPendingWakePref()
+                if (wasScreenOffForWakeSplash || wakeExtra || wakePref) {
+                    dispatchWakeSplashDelayed()
+                }
             }
             webView.requestFocus()
         }
     }
 
     override fun dispatchKeyEvent(event: KeyEvent): Boolean {
+        if (introPlaying) {
+            if (event.action == KeyEvent.ACTION_DOWN && event.repeatCount == 0 &&
+                (event.keyCode == KeyEvent.KEYCODE_DPAD_CENTER ||
+                    event.keyCode == KeyEvent.KEYCODE_ENTER ||
+                    event.keyCode == KeyEvent.KEYCODE_BACK)
+            ) {
+                dismissNativeTvIntroVideo(immediate = false)
+            }
+            return true
+        }
         if (isTvHardware &&
             MarseHomeAccessibilityService.isCaptureModeActive() &&
             !MarseHomeAccessibilityService.isReservedNavKey(event.keyCode)

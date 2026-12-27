@@ -26,20 +26,24 @@ export function MarseBootSplash({ onDone }: MarseBootSplashProps) {
     }, 240);
   }, []);
 
-  useEffect(() => {
-    const video = videoRef.current;
-    if (video) {
-      video.muted = true;
-      const playPromise = video.play();
-      if (playPromise && typeof playPromise.catch === 'function') {
-        playPromise.catch(() => {
-          setVideoFailed(true);
-        });
-      }
+  const attemptPlay = useCallback((video: HTMLVideoElement | null) => {
+    if (!video || doneRef.current) return;
+    video.muted = true;
+    const playPromise = video.play();
+    if (playPromise && typeof playPromise.catch === 'function') {
+      playPromise.catch((err: unknown) => {
+        // Ignore transient AbortError while media element is still buffering
+        if (err instanceof DOMException && err.name === 'AbortError') return;
+        setVideoFailed(true);
+      });
     }
+  }, []);
+
+  useEffect(() => {
+    attemptPlay(videoRef.current);
 
     // Hard safety fallback in case a device blocks or stalls video decoding
-    const safetyTimer = window.setTimeout(finish, videoFailed ? 2100 : 3200);
+    const safetyTimer = window.setTimeout(finish, videoFailed ? 2100 : 3500);
     const onKey = (e: KeyboardEvent) => {
       if (e.key === 'Enter' || e.key === ' ' || e.key === 'Escape') {
         e.preventDefault();
@@ -51,7 +55,7 @@ export function MarseBootSplash({ onDone }: MarseBootSplashProps) {
       window.clearTimeout(safetyTimer);
       window.removeEventListener('keydown', onKey);
     };
-  }, [finish, videoFailed]);
+  }, [attemptPlay, finish, videoFailed]);
 
   return (
     <div
@@ -73,6 +77,7 @@ export function MarseBootSplash({ onDone }: MarseBootSplashProps) {
           muted
           playsInline
           preload="auto"
+          onCanPlay={() => attemptPlay(videoRef.current)}
           onEnded={finish}
           onError={() => setVideoFailed(true)}
           className="w-full h-full object-cover bg-[#040508]"

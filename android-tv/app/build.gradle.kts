@@ -25,6 +25,10 @@ android {
         buildConfig = true
     }
 
+    androidResources {
+        noCompress += listOf("mp4")
+    }
+
     signingConfigs {
         create("marse") {
             storeFile = file("marse-signing.p12")
