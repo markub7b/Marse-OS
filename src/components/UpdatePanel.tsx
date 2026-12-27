@@ -7,6 +7,7 @@ import {
   normalizeRepoSlug,
   ReleaseInfo,
 } from '../logic/updater';
+import { TvTextInput } from './TvTextInput';
 
 interface UpdatePanelProps {
   savedRepo: string;
@@ -105,7 +106,7 @@ export function UpdatePanel({
   return (
     <div
       data-testid="update-panel"
-      className="p-6 rounded-2xl bg-zinc-950/75 border border-white/12 space-y-5"
+      className="marse-glass p-6 rounded-3xl space-y-5"
     >
       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
         <div>
@@ -146,8 +147,10 @@ export function UpdatePanel({
           GitHub repozitár pre aktualizácie
         </label>
         <div className="flex flex-col sm:flex-row gap-2.5">
-          <input
+          <TvTextInput
             id="marse-update-repo"
+            tvId="update-repo-input"
+            wrapperClassName="flex-1"
             type="text"
             value={repoInput}
             onChange={(e) => {
@@ -155,7 +158,7 @@ export function UpdatePanel({
               if (errorMessage) setErrorMessage(null);
             }}
             placeholder="napr. vase-meno/marse-os"
-            className="flex-1 px-3.5 py-2.5 text-sm font-mono bg-white/[0.05] border border-white/12 rounded-xl text-white placeholder:text-zinc-500 focus:outline-none focus:border-white/40"
+            className="tv-focusable w-full px-3.5 pr-20 py-2.5 text-sm font-mono bg-white/[0.05] border border-white/12 rounded-xl text-white placeholder:text-zinc-500"
           />
           <button
             type="submit"

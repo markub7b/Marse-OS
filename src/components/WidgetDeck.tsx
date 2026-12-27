@@ -29,6 +29,7 @@ import {
   SleepTimerCard,
   TvControlsCard,
 } from './ComfortWidgets';
+import { TvTextInput } from './TvTextInput';
 
 interface WidgetDeckProps {
   widgets: WidgetInstance[];
@@ -347,13 +348,16 @@ function NotesCard({
       </ul>
 
       <form onSubmit={handleAdd} className="flex items-center gap-1.5 pt-2 border-t border-white/[0.08]">
-        <input
+        <TvTextInput
+          tvId={`note-input-${widget.id}`}
+          showHint={false}
+          wrapperClassName="min-w-0 flex-1"
           type="text"
           value={draft}
           onChange={(e) => setDraft(e.target.value)}
           placeholder="Pridať film alebo poznámku..."
           aria-label="Nová položka do večerného zoznamu"
-          className="min-w-0 flex-1 bg-transparent text-xs text-white placeholder:text-zinc-500 focus:outline-none py-1"
+          className="tv-focusable w-full bg-transparent text-xs text-white placeholder:text-zinc-500 py-1 px-1.5 rounded-md"
         />
         <button
           type="submit"

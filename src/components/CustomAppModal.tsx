@@ -7,6 +7,7 @@ import {
 } from '../data/catalog';
 import { AppCategory, AppIconKey, CustomAppDraft } from '../types/launcher';
 import { AppBrandIcon } from './AppBrandIcon';
+import { TvTextInput } from './TvTextInput';
 
 interface CustomAppModalProps {
   onClose: () => void;
@@ -39,12 +40,12 @@ export function CustomAppModal({ onClose, onSubmit }: CustomAppModalProps) {
       role="dialog"
       aria-modal="true"
       aria-labelledby="custom-app-title"
-      className="fixed inset-0 z-50 flex items-center justify-center p-4 sm:p-6 bg-black/75 backdrop-blur-sm"
+      className="fixed inset-0 z-50 flex items-center justify-center p-4 sm:p-6 bg-black/80"
       onClick={(e) => {
         if (e.target === e.currentTarget) onClose();
       }}
     >
-      <div className="marse-modal-enter w-full max-w-lg rounded-2xl bg-[#111318] border border-white/12 shadow-2xl overflow-hidden">
+      <div className="marse-modal-enter w-full max-w-lg rounded-3xl bg-[#0D1017] border border-white/14 shadow-2xl overflow-hidden">
         <div className="flex items-center justify-between gap-4 px-6 py-5 border-b border-white/[0.08]">
           <div>
             <h2 id="custom-app-title" className="font-display text-xl font-medium text-white">
@@ -70,8 +71,9 @@ export function CustomAppModal({ onClose, onSubmit }: CustomAppModalProps) {
             <label htmlFor="custom-app-name" className="block text-xs font-medium text-zinc-300">
               Názov aplikácie
             </label>
-            <input
+            <TvTextInput
               id="custom-app-name"
+              tvId="custom-app-name-input"
               type="text"
               value={name}
               onChange={(e) => {
@@ -79,7 +81,7 @@ export function CustomAppModal({ onClose, onSubmit }: CustomAppModalProps) {
                 if (error) setError(null);
               }}
               placeholder="napr. Moja IPTV alebo GeForce NOW"
-              className="mt-1.5 w-full px-3.5 py-2.5 text-sm bg-white/[0.05] border border-white/12 rounded-lg text-white placeholder:text-zinc-500 focus:outline-none focus:border-white/40"
+              className="tv-focusable mt-1.5 w-full px-3.5 pr-20 py-2.5 text-sm bg-white/[0.05] border border-white/12 rounded-xl text-white placeholder:text-zinc-500"
             />
             {error && (
               <p role="alert" className="mt-1.5 text-xs text-red-400">
@@ -95,13 +97,14 @@ export function CustomAppModal({ onClose, onSubmit }: CustomAppModalProps) {
             >
               Android balík alebo URL (voliteľné)
             </label>
-            <input
+            <TvTextInput
               id="custom-app-package"
+              tvId="custom-app-package-input"
               type="text"
               value={packageId}
               onChange={(e) => setPackageId(e.target.value)}
               placeholder="napr. com.nvidia.geforcenow"
-              className="mt-1.5 w-full px-3.5 py-2.5 text-sm font-mono bg-white/[0.05] border border-white/12 rounded-lg text-white placeholder:text-zinc-500 focus:outline-none focus:border-white/40"
+              className="tv-focusable mt-1.5 w-full px-3.5 pr-20 py-2.5 text-sm font-mono bg-white/[0.05] border border-white/12 rounded-xl text-white placeholder:text-zinc-500"
             />
           </div>
 

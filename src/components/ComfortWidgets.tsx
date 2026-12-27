@@ -1,4 +1,5 @@
 import { useEffect, useState } from 'react';
+import { TvTextInput } from './TvTextInput';
 import {
   Bell,
   Check,
@@ -531,20 +532,26 @@ export function RemindersCard({
         onSubmit={handleAdd}
         className="flex items-center gap-1.5 pt-2 border-t border-white/[0.08]"
       >
-        <input
+        <TvTextInput
+          tvId={`reminder-time-${widget.id}`}
+          showHint={false}
+          wrapperClassName="w-[74px] shrink-0"
           type="time"
           value={timeDraft}
           onChange={(e) => setTimeDraft(e.target.value)}
           aria-label="Čas pripomienky"
-          className="w-[74px] bg-white/[0.06] border border-white/10 rounded-md px-1.5 py-1 text-xs font-mono text-zinc-200 focus:outline-none focus:border-white/35"
+          className="tv-focusable w-full bg-white/[0.06] border border-white/10 rounded-md px-1.5 py-1 text-xs font-mono text-zinc-200"
         />
-        <input
+        <TvTextInput
+          tvId={`reminder-label-${widget.id}`}
+          showHint={false}
+          wrapperClassName="min-w-0 flex-1"
           type="text"
           value={labelDraft}
           onChange={(e) => setLabelDraft(e.target.value)}
           placeholder="Pridať pripomienku..."
           aria-label="Text novej pripomienky"
-          className="min-w-0 flex-1 bg-transparent text-xs text-white placeholder:text-zinc-500 focus:outline-none py-1 px-1"
+          className="tv-focusable w-full bg-transparent text-xs text-white placeholder:text-zinc-500 py-1 px-1.5 rounded-md"
         />
         <button
           type="submit"

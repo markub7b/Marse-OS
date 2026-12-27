@@ -37,10 +37,10 @@ export const FavoriteAppsGrid = memo(function FavoriteAppsGrid({
 
   const cardHeightClass =
     effectiveTileSize === 'compact'
-      ? 'min-h-[118px] p-4'
+      ? 'min-h-[120px] p-4'
       : effectiveTileSize === 'large'
-        ? 'min-h-[162px] p-6'
-        : 'min-h-[136px] p-5';
+        ? 'min-h-[168px] p-6'
+        : 'min-h-[144px] p-5';
 
   return (
     <section aria-labelledby="favorites-heading" className="space-y-4">
@@ -87,12 +87,17 @@ export const FavoriteAppsGrid = memo(function FavoriteAppsGrid({
       ) : (
         <div data-testid="favorites-grid" className={`grid ${gridColsClass}`}>
           {apps.map((app, index) => (
-            <div key={app.id} className="relative group" data-testid={`fav-tile-${app.id}`}>
+            <div
+              key={app.id}
+              className="marse-stagger-item relative group"
+              style={{ animationDelay: `${Math.min(index * 22, 160)}ms` }}
+              data-testid={`fav-tile-${app.id}`}
+            >
               {editMode ? (
                 <div
-                  className={`${cardHeightClass} marse-app-tile rounded-3xl border border-white/30 flex flex-col justify-between overflow-hidden`}
+                  className={`${cardHeightClass} marse-app-tile rounded-3xl border border-white/28 flex flex-col justify-between overflow-hidden`}
                   style={{
-                    backgroundImage: `radial-gradient(circle at 18% 18%, ${app.accentHex}24 0%, transparent 62%), linear-gradient(160deg, ${app.surfaceHex}E6 0%, rgba(10,12,18,0.95) 100%)`,
+                    backgroundImage: `radial-gradient(circle at 18% 18%, ${app.accentHex}2A 0%, transparent 62%), linear-gradient(158deg, ${app.surfaceHex}E8 0%, rgba(10,12,18,0.96) 100%)`,
                   }}
                 >
                   <div className="flex items-start justify-between gap-2">
@@ -148,22 +153,23 @@ export const FavoriteAppsGrid = memo(function FavoriteAppsGrid({
                 <button
                   type="button"
                   data-tv-id={`fav-app-${app.id}`}
+                  data-tv-accent={app.accentHex}
                   onClick={() => onLaunchApp(app)}
                   aria-label={`Spustiť aplikáciu ${app.name}`}
                   className={`tv-focusable tv-tile marse-app-tile relative w-full text-left ${cardHeightClass} rounded-3xl border flex flex-col justify-between overflow-hidden ${
                     highContrast
-                      ? 'border-white/30 hover:border-white bg-[#0A0C12]'
-                      : 'border-white/[0.11] hover:border-white/30'
+                      ? 'border-white/30 bg-[#0A0C12]'
+                      : 'border-white/[0.11]'
                   }`}
                   style={{
                     backgroundImage: highContrast
                       ? undefined
-                      : `radial-gradient(circle at 18% 18%, ${app.accentHex}28 0%, transparent 58%), linear-gradient(158deg, ${app.surfaceHex}D9 0%, rgba(10,12,18,0.92) 100%)`,
+                      : `radial-gradient(circle at 18% 16%, ${app.accentHex}34 0%, transparent 60%), linear-gradient(156deg, ${app.surfaceHex}DF 0%, rgba(10,12,18,0.95) 100%)`,
                   }}
                 >
                   <div className="flex items-center justify-between gap-2">
                     <div
-                      className={`rounded-2xl bg-white/[0.08] border border-white/15 flex items-center justify-center overflow-hidden shrink-0 shadow-[0_8px_20px_-6px_rgba(0,0,0,0.75)] ${
+                      className={`tv-tile-icon rounded-2xl bg-white/[0.09] border border-white/16 flex items-center justify-center overflow-hidden shrink-0 shadow-[0_10px_24px_-8px_rgba(0,0,0,0.85)] ${
                         seniorMode
                           ? 'w-16 h-16'
                           : effectiveTileSize === 'compact'
@@ -185,7 +191,7 @@ export const FavoriteAppsGrid = memo(function FavoriteAppsGrid({
                     )}
                   </div>
 
-                  <div className="mt-4 min-w-0">
+                  <div className="mt-4 min-w-0 flex items-center justify-between gap-2">
                     <p
                       className={`font-display font-medium tracking-tight text-white truncate ${
                         seniorMode ? 'text-xl' : 'text-[17px]'
@@ -194,6 +200,17 @@ export const FavoriteAppsGrid = memo(function FavoriteAppsGrid({
                       {app.name}
                     </p>
                   </div>
+
+                  {/* Subtle luminous brand shimmer bar along bottom edge on focus */}
+                  {!highContrast && (
+                    <span
+                      aria-hidden="true"
+                      className="tv-tile-accent-bar pointer-events-none absolute inset-x-5 bottom-0 h-[2.5px] rounded-full"
+                      style={{
+                        background: `linear-gradient(90deg, transparent 0%, ${app.accentHex} 50%, transparent 100%)`,
+                      }}
+                    />
+                  )}
                 </button>
               )}
             </div>

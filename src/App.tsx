@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { Download, Eye, Power, Zap } from 'lucide-react';
-import { WALLPAPER_ASSETS } from './data/catalog';
+import { WALLPAPER_ASSETS, WEATHER_CITIES } from './data/catalog';
 import {
   getNativeBridge,
   getNativeDeviceType,
@@ -127,6 +127,7 @@ export default function App() {
   const [screenOffReason, setScreenOffReason] = useState<string | null>(null);
   const [availableRelease, setAvailableRelease] = useState<ReleaseInfo | null>(null);
   const [toastMessage, setToastMessage] = useState<string | null>(null);
+  const [activeAmbientHex, setActiveAmbientHex] = useState<string | null>(null);
   const [now, setNow] = useState(() => new Date());
 
   const showToast = useCallback((message: string) => {
@@ -235,13 +236,17 @@ export default function App() {
       }
 
       const target = e.target as HTMLElement | null;
-      const isTextInput =
+      const isActivelyEditingText = Boolean(
         target &&
-        (target.tagName === 'INPUT' ||
-          target.tagName === 'TEXTAREA' ||
-          target.isContentEditable);
+          (target.tagName === 'TEXTAREA' ||
+            target.isContentEditable ||
+            (target.tagName === 'INPUT' && !(target as HTMLInputElement).readOnly))
+      );
 
       if (e.key === 'Escape') {
+        if (isActivelyEditingText) {
+          return;
+        }
         if (launchedApp) {
           e.preventDefault();
           setLaunchedApp(null);
@@ -276,7 +281,7 @@ export default function App() {
         return;
       }
 
-      if (e.key === 'Backspace' && launchedApp && !isTextInput) {
+      if (e.key === 'Backspace' && launchedApp && !isActivelyEditingText) {
         e.preventDefault();
         setLaunchedApp(null);
         return;
@@ -286,7 +291,7 @@ export default function App() {
         return;
       }
 
-      if (isTextInput && e.key !== 'ArrowDown' && e.key !== 'ArrowUp') {
+      if (isActivelyEditingText && e.key !== 'ArrowDown' && e.key !== 'ArrowUp') {
         return;
       }
 
@@ -543,10 +548,24 @@ export default function App() {
               referrerPolicy="no-referrer"
               className="w-full h-full object-cover opacity-50 transition-opacity duration-300"
             />
-            <div className="absolute inset-0 bg-gradient-to-b from-[#05060A]/82 via-[#070910]/68 to-[#050609]/96" />
+            <div className="absolute inset-0 bg-gradient-to-b from-[#05060A]/84 via-[#060810]/70 to-[#050609]/97" />
           </>
         ) : (
           <div className="w-full h-full bg-[#050608]" />
+        )}
+
+        {/* Living Ambilight Cinema Aura (GPU-only radial radiance synced to focused app) */}
+        {deviceMode === 'tv' && !state.settings.highContrast && (
+          <div
+            data-testid="tv-ambilight-layer"
+            className="marse-ambilight absolute inset-0"
+            style={{
+              opacity: activeAmbientHex ? 1 : 0,
+              background: activeAmbientHex
+                ? `radial-gradient(ellipse 68% 46% at 50% 8%, ${activeAmbientHex}2E 0%, ${activeAmbientHex}0C 44%, transparent 74%)`
+                : 'none',
+            }}
+          />
         )}
       </div>
 
@@ -605,7 +624,10 @@ export default function App() {
         />
       ) : (
         <>
-          <TvFocusCursor highContrast={state.settings.highContrast} />
+          <TvFocusCursor
+            highContrast={state.settings.highContrast}
+            onAccentChange={setActiveAmbientHex}
+          />
           <TopBar
             activeTab={activeTab}
             onTabChange={handleTabChange}
@@ -635,9 +657,12 @@ export default function App() {
                   >
                     <div>
                       <p className="text-xs sm:text-sm font-medium text-zinc-400">
-                        {greeting} · {dateString}
+                        {greeting} · {dateString} ·{' '}
+                        <span className="text-zinc-300 tabular-nums">
+                          {WEATHER_CITIES[0].tempC}° {WEATHER_CITIES[0].name}
+                        </span>
                       </p>
-                      <h1 className="font-display text-5xl sm:text-6xl font-light tracking-[-0.04em] text-white tabular-nums mt-1 leading-none">
+                      <h1 className="font-display text-5xl sm:text-6xl font-light tracking-[-0.045em] text-white tabular-nums mt-1 leading-none">
                         {timeString}
                       </h1>
                     </div>
@@ -653,6 +678,7 @@ export default function App() {
                             <button
                               type="button"
                               data-tv-id="home-update-btn"
+                              data-tv-accent="#FFFFFF"
                               onClick={() => handleTabChange('appearance')}
                               className="tv-focusable inline-flex items-center gap-2 px-3.5 py-2 text-xs sm:text-sm font-medium rounded-xl bg-white text-zinc-950 hover:bg-zinc-200 whitespace-nowrap"
                             >
@@ -663,6 +689,7 @@ export default function App() {
                           <button
                             type="button"
                             data-tv-id="home-optimize-btn"
+                            data-tv-accent="#34D399"
                             onClick={() => handleTabChange('optimize')}
                             className="tv-focusable inline-flex items-center gap-2 px-3.5 py-2 text-xs sm:text-sm font-medium rounded-xl border border-white/12 bg-white/[0.06] text-zinc-100 hover:bg-white/[0.12] whitespace-nowrap"
                           >

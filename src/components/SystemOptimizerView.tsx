@@ -26,6 +26,7 @@ import {
   runNativeQuickOptimize,
   SystemHealthSnapshot,
 } from '../logic/systemTools';
+import { TvTextInput } from './TvTextInput';
 
 type DebloatFilter = 'recommended' | 'system' | 'disabled' | 'all';
 
@@ -496,27 +497,28 @@ export function SystemOptimizerView({ onShowToast }: SystemOptimizerViewProps) {
               <label htmlFor="adb-host-input" className="block text-xs text-zinc-400">
                 Adresa (lokálna TV)
               </label>
-              <input
+              <TvTextInput
                 id="adb-host-input"
-                data-tv-id="opt-adb-host-input"
+                tvId="opt-adb-host-input"
                 type="text"
                 value={adbHost}
                 onChange={(e) => setAdbHost(e.target.value)}
-                className="tv-focusable w-full px-3 py-2 text-sm font-mono rounded-xl bg-white/[0.05] border border-white/12 text-white focus:outline-none focus:border-white/40"
+                className="tv-focusable w-full px-3 pr-20 py-2 text-sm font-mono rounded-xl bg-white/[0.05] border border-white/12 text-white"
               />
             </div>
             <div className="space-y-1">
               <label htmlFor="adb-port-input" className="block text-xs text-zinc-400">
                 Port
               </label>
-              <input
+              <TvTextInput
                 id="adb-port-input"
-                data-tv-id="opt-adb-port-input"
+                tvId="opt-adb-port-input"
+                showHint={false}
                 type="text"
                 inputMode="numeric"
                 value={adbPort}
                 onChange={(e) => setAdbPort(e.target.value)}
-                className="tv-focusable w-full px-3 py-2 text-sm font-mono rounded-xl bg-white/[0.05] border border-white/12 text-white focus:outline-none focus:border-white/40"
+                className="tv-focusable w-full px-3 py-2 text-sm font-mono rounded-xl bg-white/[0.05] border border-white/12 text-white"
               />
             </div>
           </div>
@@ -666,17 +668,17 @@ export function SystemOptimizerView({ onShowToast }: SystemOptimizerViewProps) {
 
           <div className="relative w-full md:w-72">
             <Search
-              className="w-4 h-4 text-zinc-500 absolute left-3.5 top-1/2 -translate-y-1/2 pointer-events-none"
+              className="w-4 h-4 text-zinc-500 absolute left-3.5 top-1/2 -translate-y-1/2 pointer-events-none z-10"
               aria-hidden="true"
             />
-            <input
+            <TvTextInput
+              tvId="debloat-search-input"
               type="text"
-              data-tv-id="debloat-search-input"
               value={searchQuery}
               onChange={(e) => setSearchQuery(e.target.value)}
               placeholder="Hľadať systémovú aplikáciu..."
               aria-label="Hľadať systémovú aplikáciu"
-              className="tv-focusable w-full pl-10 pr-4 py-2 text-sm bg-white/[0.05] border border-white/12 rounded-xl text-white placeholder:text-zinc-500 focus:outline-none focus:border-white/40"
+              className="tv-focusable w-full pl-10 pr-20 py-2 text-sm bg-white/[0.05] border border-white/12 rounded-xl text-white placeholder:text-zinc-500"
             />
           </div>
         </div>

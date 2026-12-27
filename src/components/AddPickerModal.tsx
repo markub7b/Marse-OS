@@ -5,6 +5,7 @@ import { filterCatalogApps } from '../logic/launcherState';
 import { getDisplaySubtitle } from '../logic/systemTools';
 import { AppItem, WidgetInstance, WidgetType } from '../types/launcher';
 import { AppBrandIcon } from './AppBrandIcon';
+import { TvTextInput } from './TvTextInput';
 
 interface AddPickerModalProps {
   mode: 'apps' | 'widgets';
@@ -74,17 +75,17 @@ export function AddPickerModal({
             <div className="px-6 py-3.5 border-b border-white/[0.07] flex items-center justify-between gap-3">
               <div className="relative flex-1">
                 <Search
-                  className="w-4 h-4 text-zinc-500 absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none"
+                  className="w-4 h-4 text-zinc-500 absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none z-10"
                   aria-hidden="true"
                 />
-                <input
+                <TvTextInput
+                  tvId="picker-search-input"
                   type="text"
-                  data-tv-id="picker-search-input"
                   value={query}
                   onChange={(e) => setQuery(e.target.value)}
                   placeholder="Filtrovať aplikácie..."
                   aria-label="Filtrovať aplikácie"
-                  className="tv-focusable w-full pl-9 pr-3 py-2 text-sm bg-white/[0.05] border border-white/10 rounded-lg text-white placeholder:text-zinc-500 focus:outline-none focus:border-white/35"
+                  className="tv-focusable w-full pl-9 pr-20 py-2 text-sm bg-white/[0.05] border border-white/10 rounded-lg text-white placeholder:text-zinc-500"
                 />
               </div>
               <button

@@ -5,6 +5,7 @@ import { filterCatalogApps } from '../logic/launcherState';
 import { getDisplaySubtitle } from '../logic/systemTools';
 import { AppCategory, AppItem } from '../types/launcher';
 import { AppBrandIcon } from './AppBrandIcon';
+import { TvTextInput } from './TvTextInput';
 
 interface AllAppsViewProps {
   allApps: AppItem[];
@@ -50,17 +51,17 @@ export function AllAppsView({
 
         <div className="relative w-full md:w-80">
           <Search
-            className="w-4 h-4 text-zinc-500 absolute left-3.5 top-1/2 -translate-y-1/2 pointer-events-none"
+            className="w-4 h-4 text-zinc-500 absolute left-3.5 top-1/2 -translate-y-1/2 pointer-events-none z-10"
             aria-hidden="true"
           />
-          <input
+          <TvTextInput
+            tvId="all-apps-search-input"
             type="text"
-            data-tv-id="all-apps-search-input"
             value={query}
             onChange={(e) => setQuery(e.target.value)}
             placeholder="Hľadať aplikáciu..."
             aria-label="Hľadať aplikáciu"
-            className="tv-focusable w-full pl-10 pr-4 py-2.5 text-sm bg-zinc-950/75 border border-white/12 rounded-xl text-white placeholder:text-zinc-500 focus:outline-none focus:border-white/40"
+            className="tv-focusable w-full pl-10 pr-20 py-2.5 text-sm bg-zinc-950/75 border border-white/12 rounded-xl text-white placeholder:text-zinc-500"
           />
         </div>
       </div>
