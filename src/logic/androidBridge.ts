@@ -30,6 +30,16 @@ export interface NativeAndroidBridge {
   requestSetDefaultLauncher?(): string;
   openAccessibilitySettings?(): boolean;
   setHomeOverrideEnabled?(enabled: boolean): boolean;
+  openDeveloperSettings?(): boolean;
+  openStorageSettings?(): boolean;
+  getSystemHealthJson?(): string;
+  getManageablePackagesJson?(): string;
+  runQuickOptimize?(includeDownloads: boolean, host: string, port: number, requestId: string): void;
+  cleanDownloadsOnly?(host: string, port: number, requestId: string): void;
+  connectLocalAdb?(host: string, port: number, requestId: string): void;
+  setStockLauncherDisabled?(disable: boolean, host: string, port: number, requestId: string): void;
+  setTvAnimationsFast?(fast: boolean, host: string, port: number, requestId: string): void;
+  setPackageEnabledViaAdb?(packageId: string, enabled: boolean, host: string, port: number, requestId: string): void;
 }
 
 export interface DefaultLauncherStatus {
@@ -131,7 +141,7 @@ export function parseNativeAppsJson(rawJson: string): AppItem[] {
             typeof item.iconDataUrl === 'string' && item.iconDataUrl.startsWith('data:image/')
               ? item.iconDataUrl
               : undefined,
-          subtitle: item.packageId.trim(),
+          subtitle: '',
         };
       });
   } catch {

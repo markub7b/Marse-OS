@@ -2,6 +2,7 @@ import { useMemo, useState } from 'react';
 import { Check, Plus, Search, X } from 'lucide-react';
 import { CATEGORY_LABELS, WIDGET_CATALOG } from '../data/catalog';
 import { filterCatalogApps } from '../logic/launcherState';
+import { getDisplaySubtitle } from '../logic/systemTools';
 import { AppItem, WidgetInstance, WidgetType } from '../types/launcher';
 import { AppBrandIcon } from './AppBrandIcon';
 
@@ -45,7 +46,7 @@ export function AddPickerModal({
         if (e.target === e.currentTarget) onClose();
       }}
     >
-      <div className="marse-modal-enter w-full max-w-2xl max-h-[82vh] flex flex-col rounded-2xl bg-[#111318] border border-white/12 shadow-2xl overflow-hidden">
+      <div className="marse-modal-enter w-full max-w-2xl max-h-[82vh] flex flex-col rounded-3xl bg-[#0D1017]/95 backdrop-blur-xl border border-white/14 shadow-2xl overflow-hidden">
         <div className="flex items-center justify-between gap-4 px-6 py-5 border-b border-white/[0.08]">
           <div>
             <h2 id="picker-modal-title" className="font-display text-xl font-medium text-white">
@@ -104,6 +105,7 @@ export function AddPickerModal({
               ) : (
                 filteredApps.map((app, index) => {
                   const pinned = favoriteAppIds.includes(app.id);
+                  const cleanSubtitle = getDisplaySubtitle(app.subtitle);
                   return (
                     <button
                       key={app.id}
@@ -116,14 +118,17 @@ export function AddPickerModal({
                           ? `Odopnúť ${app.name} z domovskej obrazovky`
                           : `Pripnúť ${app.name} na domovskú obrazovku`
                       }
-                      className={`tv-focusable flex items-center justify-between gap-3 p-3.5 rounded-xl border text-left ${
+                      className={`tv-focusable flex items-center justify-between gap-3 p-3.5 rounded-2xl border text-left ${
                         pinned
-                          ? 'bg-white/[0.09] border-white/30'
-                          : 'bg-white/[0.03] border-white/[0.08] hover:bg-white/[0.06]'
+                          ? 'bg-white/[0.10] border-white/30'
+                          : 'bg-white/[0.04] border-white/[0.08] hover:bg-white/[0.08]'
                       }`}
                     >
                       <div className="flex items-center gap-3 min-w-0">
-                        <div className="w-10 h-10 rounded-lg bg-white/[0.06] flex items-center justify-center shrink-0">
+                        <div
+                          className="w-11 h-11 rounded-xl border border-white/12 flex items-center justify-center shrink-0 overflow-hidden"
+                          style={{ backgroundColor: app.surfaceHex }}
+                        >
                           <AppBrandIcon
                             icon={app.icon}
                             accentHex={app.accentHex}
@@ -134,7 +139,9 @@ export function AddPickerModal({
                         <div className="min-w-0">
                           <p className="text-sm font-medium text-white truncate">{app.name}</p>
                           <p className="text-xs text-zinc-400 truncate">
-                            {CATEGORY_LABELS[app.category]} · {app.subtitle}
+                            {cleanSubtitle
+                              ? `${CATEGORY_LABELS[app.category]} · ${cleanSubtitle}`
+                              : CATEGORY_LABELS[app.category]}
                           </p>
                         </div>
                       </div>

@@ -33,6 +33,7 @@ import {
   getNativeBatteryStatus,
   getNativeBridge,
 } from '../../logic/androidBridge';
+import { getDisplaySubtitle } from '../../logic/systemTools';
 import { ReleaseInfo } from '../../logic/updater';
 import {
   AppItem,
@@ -585,44 +586,49 @@ export function PhoneShell({
                   </p>
                 ) : (
                   <div className="rounded-2xl bg-zinc-950/80 border border-white/10 divide-y divide-white/[0.06] overflow-hidden">
-                    {searchResults.map((app, idx) => (
-                      <button
-                        key={app.id}
-                        type="button"
-                        onClick={() => {
-                          setSearchQuery('');
-                          onLaunchApp(app);
-                        }}
-                        className={`w-full min-h-[56px] px-3.5 py-2 flex items-center gap-3 text-left transition-colors ${
-                          idx === 0 ? 'bg-white/[0.08]' : 'hover:bg-white/[0.05]'
-                        }`}
-                      >
-                        <span
-                          className="w-10 h-10 rounded-xl flex items-center justify-center shrink-0 border border-white/10"
-                          style={{ backgroundColor: app.surfaceHex }}
+                    {searchResults.map((app, idx) => {
+                      const cleanSubtitle = getDisplaySubtitle(app.subtitle);
+                      return (
+                        <button
+                          key={app.id}
+                          type="button"
+                          onClick={() => {
+                            setSearchQuery('');
+                            onLaunchApp(app);
+                          }}
+                          className={`w-full min-h-[56px] px-3.5 py-2 flex items-center gap-3 text-left transition-colors ${
+                            idx === 0 ? 'bg-white/[0.08]' : 'hover:bg-white/[0.05]'
+                          }`}
                         >
-                          <AppBrandIcon
-                            icon={app.icon}
-                            accentHex={app.accentHex}
-                            iconDataUrl={app.iconDataUrl}
-                            size="sm"
-                          />
-                        </span>
-                        <span className="min-w-0 flex-1">
-                          <span className="block text-sm font-medium text-white truncate">
-                            {app.name}
+                          <span
+                            className="w-10 h-10 rounded-xl flex items-center justify-center shrink-0 border border-white/12 overflow-hidden"
+                            style={{ backgroundColor: app.surfaceHex }}
+                          >
+                            <AppBrandIcon
+                              icon={app.icon}
+                              accentHex={app.accentHex}
+                              iconDataUrl={app.iconDataUrl}
+                              size="sm"
+                            />
                           </span>
-                          <span className="block text-xs text-zinc-400 truncate">
-                            {app.subtitle}
+                          <span className="min-w-0 flex-1">
+                            <span className="block text-sm font-medium text-white truncate">
+                              {app.name}
+                            </span>
+                            {cleanSubtitle && (
+                              <span className="block text-xs text-zinc-400 truncate">
+                                {cleanSubtitle}
+                              </span>
+                            )}
                           </span>
-                        </span>
-                        {idx === 0 && (
-                          <span className="text-[11px] text-zinc-400 whitespace-nowrap">
-                            Enter
-                          </span>
-                        )}
-                      </button>
-                    ))}
+                          {idx === 0 && (
+                            <span className="text-[11px] text-zinc-400 whitespace-nowrap">
+                              Enter
+                            </span>
+                          )}
+                        </button>
+                      );
+                    })}
                   </div>
                 )}
               </section>
@@ -687,54 +693,58 @@ export function PhoneShell({
                   </div>
                 ) : phoneLayout === 'list' ? (
                   <div className="space-y-1.5">
-                    {favoriteApps.map((app, index) => (
-                      <div
-                        key={app.id}
-                        className={`flex items-center gap-2 rounded-2xl border transition-colors ${
-                          settings.highContrast
-                            ? 'bg-zinc-950 border-white/25'
-                            : 'bg-zinc-950/65 border-white/[0.08]'
-                        }`}
-                      >
-                        <button
-                          type="button"
-                          onClick={() => onLaunchApp(app)}
-                          className={`flex-1 min-w-0 flex items-center gap-3.5 px-3.5 text-left hover:bg-white/[0.05] rounded-2xl active:scale-[0.99] transition-all ${
-                            seniorMode ? 'min-h-[68px] py-2.5' : 'min-h-[58px] py-2'
+                    {favoriteApps.map((app, index) => {
+                      const cleanSubtitle = getDisplaySubtitle(app.subtitle);
+                      return (
+                        <div
+                          key={app.id}
+                          className={`flex items-center gap-2 rounded-2xl border transition-colors ${
+                            settings.highContrast
+                              ? 'bg-zinc-950 border-white/25'
+                              : 'marse-glass border-white/[0.10]'
                           }`}
                         >
-                          <span
-                            className={`rounded-2xl flex items-center justify-center shrink-0 border border-white/10 ${
-                              seniorMode ? 'w-12 h-12' : 'w-10 h-10'
+                          <button
+                            type="button"
+                            onClick={() => onLaunchApp(app)}
+                            className={`flex-1 min-w-0 flex items-center gap-3.5 px-3.5 text-left hover:bg-white/[0.05] rounded-2xl active:scale-[0.99] transition-all ${
+                              seniorMode ? 'min-h-[68px] py-2.5' : 'min-h-[58px] py-2'
                             }`}
-                            style={{ backgroundColor: app.surfaceHex }}
                           >
-                            <AppBrandIcon
-                              icon={app.icon}
-                              accentHex={app.accentHex}
-                              iconDataUrl={app.iconDataUrl}
-                              size={seniorMode ? 'md' : 'sm'}
-                            />
-                          </span>
-                          <span className="min-w-0 flex-1">
                             <span
-                              className={`block font-medium text-white truncate ${
-                                seniorMode ? 'text-lg' : 'text-[15px]'
+                              className={`rounded-2xl flex items-center justify-center shrink-0 border border-white/14 overflow-hidden ${
+                                seniorMode ? 'w-12 h-12' : 'w-10 h-10'
                               }`}
+                              style={{ backgroundColor: app.surfaceHex }}
                             >
-                              {app.name}
+                              <AppBrandIcon
+                                icon={app.icon}
+                                accentHex={app.accentHex}
+                                iconDataUrl={app.iconDataUrl}
+                                size={seniorMode ? 'md' : 'sm'}
+                              />
                             </span>
-                            <span className="block text-xs text-zinc-400 truncate">
-                              {app.subtitle}
+                            <span className="min-w-0 flex-1">
+                              <span
+                                className={`block font-medium text-white truncate ${
+                                  seniorMode ? 'text-lg' : 'text-[15px]'
+                                }`}
+                              >
+                                {app.name}
+                              </span>
+                              {cleanSubtitle && (
+                                <span className="block text-xs text-zinc-400 truncate">
+                                  {cleanSubtitle}
+                                </span>
+                              )}
                             </span>
-                          </span>
-                          {!editMode && (
-                            <ChevronRight
-                              className="w-4 h-4 text-zinc-600 shrink-0"
-                              aria-hidden="true"
-                            />
-                          )}
-                        </button>
+                            {!editMode && (
+                              <ChevronRight
+                                className="w-4 h-4 text-zinc-600 shrink-0"
+                                aria-hidden="true"
+                              />
+                            )}
+                          </button>
 
                         {editMode && (
                           <div className="flex items-center gap-1 pr-2 shrink-0">
@@ -766,8 +776,9 @@ export function PhoneShell({
                             </button>
                           </div>
                         )}
-                      </div>
-                    ))}
+                        </div>
+                      );
+                    })}
                   </div>
                 ) : (
                   <div
@@ -787,7 +798,7 @@ export function PhoneShell({
                           }`}
                         >
                           <span
-                            className={`rounded-2xl flex items-center justify-center border border-white/10 ${
+                            className={`rounded-2xl flex items-center justify-center border border-white/14 overflow-hidden ${
                               seniorMode ? 'w-12 h-12' : 'w-11 h-11'
                             }`}
                             style={{ backgroundColor: app.surfaceHex }}

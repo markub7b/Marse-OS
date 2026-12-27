@@ -114,7 +114,7 @@ export type TileSize = 'compact' | 'standard' | 'large';
 
 export type FontScale = 'normal' | 'large' | 'xlarge';
 
-export type NavTab = 'home' | 'apps' | 'appearance';
+export type NavTab = 'home' | 'apps' | 'optimize' | 'appearance';
 
 export interface LauncherSettings {
   wallpaper: WallpaperId;

@@ -1,0 +1,348 @@
+import { getNativeBridge } from './androidBridge';
+
+export interface StockLauncherEntry {
+  packageId: string;
+  enabled: boolean;
+}
+
+export interface SystemHealthSnapshot {
+  isNative: boolean;
+  totalRamMb: number;
+  usedRamMb: number;
+  availRamMb: number;
+  totalStorageBytes: number;
+  usedStorageBytes: number;
+  freeStorageBytes: number;
+  downloadsFileCount: number;
+  downloadsBytes: number;
+  appCacheBytes: number;
+  stockLaunchers: StockLauncherEntry[];
+  anyStockLauncherEnabled: boolean;
+}
+
+export interface ManageablePackage {
+  packageId: string;
+  name: string;
+  isSystem: boolean;
+  isEnabled: boolean;
+  isStockLauncher: boolean;
+  isRecommendedBloat: boolean;
+}
+
+export interface OptimizeResult {
+  ok: boolean;
+  adbUsed: boolean;
+  freedBytes: number;
+  freedRamMb: number;
+  deletedDownloads: number;
+  killedBgCount: number;
+  summary: string;
+  error?: string;
+}
+
+export interface AdbActionResult {
+  ok: boolean;
+  message: string;
+  error?: string;
+}
+
+const TECHNICAL_PACKAGE_REGEX =
+  /^(com|org|net|io|sk|cz|de|eu|tv|app|android|google|tcl|xiaomi|samsung|sony|lg|amazon)\.[a-z0-9_]+(\.[a-z0-9_]+)+$/i;
+
+export function isTechnicalPackageId(value: string): boolean {
+  const trimmed = value.trim();
+  if (!trimmed || trimmed.includes(' ')) return false;
+  return TECHNICAL_PACKAGE_REGEX.test(trimmed);
+}
+
+export function getDisplaySubtitle(subtitle?: string): string {
+  if (!subtitle) return '';
+  const trimmed = subtitle.trim();
+  if (!trimmed || isTechnicalPackageId(trimmed)) return '';
+  return trimmed;
+}
+
+export function formatBytesSk(bytes: number): string {
+  const safe = Math.max(0, Number.isFinite(bytes) ? bytes : 0);
+  if (safe >= 1024 * 1024 * 1024) {
+    return `${(safe / (1024 * 1024 * 1024)).toFixed(1).replace('.', ',')} GB`;
+  }
+  if (safe >= 1024 * 1024) {
+    return `${Math.round(safe / (1024 * 1024))} MB`;
+  }
+  if (safe >= 1024) {
+    return `${Math.round(safe / 1024)} KB`;
+  }
+  return '0 MB';
+}
+
+export function createPreviewSystemHealth(): SystemHealthSnapshot {
+  const gb = 1024 * 1024 * 1024;
+  const mb = 1024 * 1024;
+  return {
+    isNative: false,
+    totalRamMb: 2048,
+    usedRamMb: 1380,
+    availRamMb: 668,
+    totalStorageBytes: 16 * gb,
+    usedStorageBytes: 10.6 * gb,
+    freeStorageBytes: 5.4 * gb,
+    downloadsFileCount: 7,
+    downloadsBytes: 412 * mb,
+    appCacheBytes: 286 * mb,
+    stockLaunchers: [{ packageId: 'com.google.android.apps.tv.launcherx', enabled: true }],
+    anyStockLauncherEnabled: true,
+  };
+}
+
+export function createPreviewManageablePackages(): ManageablePackage[] {
+  return [
+    {
+      packageId: 'com.google.android.apps.tv.launcherx',
+      name: 'Google TV Home (Pôvodný launcher)',
+      isSystem: true,
+      isEnabled: true,
+      isStockLauncher: true,
+      isRecommendedBloat: true,
+    },
+    {
+      packageId: 'com.tcl.channel',
+      name: 'TCL Channel',
+      isSystem: true,
+      isEnabled: true,
+      isStockLauncher: false,
+      isRecommendedBloat: true,
+    },
+    {
+      packageId: 'com.tcl.tcast',
+      name: 'TCL MagiConnect / T-Cast',
+      isSystem: true,
+      isEnabled: true,
+      isStockLauncher: false,
+      isRecommendedBloat: true,
+    },
+    {
+      packageId: 'com.google.android.tvrecommendations',
+      name: 'Odporúčania Google TV',
+      isSystem: true,
+      isEnabled: true,
+      isStockLauncher: false,
+      isRecommendedBloat: true,
+    },
+    {
+      packageId: 'com.google.android.videos',
+      name: 'Filmy a TV Google Play',
+      isSystem: true,
+      isEnabled: true,
+      isStockLauncher: false,
+      isRecommendedBloat: true,
+    },
+    {
+      packageId: 'com.amazon.avod',
+      name: 'Prime Video (predinštalované)',
+      isSystem: true,
+      isEnabled: true,
+      isStockLauncher: false,
+      isRecommendedBloat: true,
+    },
+    {
+      packageId: 'com.telekom.magiogo',
+      name: 'Magio TV',
+      isSystem: false,
+      isEnabled: true,
+      isStockLauncher: false,
+      isRecommendedBloat: false,
+    },
+    {
+      packageId: 'net.cme.voyo.sk.tvapp',
+      name: 'Voyo.sk',
+      isSystem: false,
+      isEnabled: true,
+      isStockLauncher: false,
+      isRecommendedBloat: false,
+    },
+  ];
+}
+
+export function parseSystemHealthJson(rawJson: string): SystemHealthSnapshot {
+  if (!rawJson) return createPreviewSystemHealth();
+  try {
+    const parsed = JSON.parse(rawJson) as Partial<SystemHealthSnapshot>;
+    const stockLaunchers = Array.isArray(parsed.stockLaunchers)
+      ? parsed.stockLaunchers.filter(
+          (item): item is StockLauncherEntry =>
+            Boolean(item) && typeof item.packageId === 'string' && typeof item.enabled === 'boolean'
+        )
+      : [];
+    return {
+      isNative: true,
+      totalRamMb: Math.max(1, Number(parsed.totalRamMb) || 2048),
+      usedRamMb: Math.max(0, Number(parsed.usedRamMb) || 0),
+      availRamMb: Math.max(0, Number(parsed.availRamMb) || 0),
+      totalStorageBytes: Math.max(1, Number(parsed.totalStorageBytes) || 1),
+      usedStorageBytes: Math.max(0, Number(parsed.usedStorageBytes) || 0),
+      freeStorageBytes: Math.max(0, Number(parsed.freeStorageBytes) || 0),
+      downloadsFileCount: Math.max(0, Number(parsed.downloadsFileCount) || 0),
+      downloadsBytes: Math.max(0, Number(parsed.downloadsBytes) || 0),
+      appCacheBytes: Math.max(0, Number(parsed.appCacheBytes) || 0),
+      stockLaunchers,
+      anyStockLauncherEnabled:
+        typeof parsed.anyStockLauncherEnabled === 'boolean'
+          ? parsed.anyStockLauncherEnabled
+          : stockLaunchers.some((s) => s.enabled),
+    };
+  } catch {
+    return createPreviewSystemHealth();
+  }
+}
+
+export function parseManageablePackagesJson(rawJson: string): ManageablePackage[] {
+  if (!rawJson) return [];
+  try {
+    const parsed = JSON.parse(rawJson);
+    if (!Array.isArray(parsed)) return [];
+    return parsed
+      .filter(
+        (item): item is ManageablePackage =>
+          Boolean(item) &&
+          typeof item.packageId === 'string' &&
+          item.packageId.trim().length > 0 &&
+          typeof item.name === 'string' &&
+          item.name.trim().length > 0
+      )
+      .map((item) => ({
+        packageId: item.packageId.trim(),
+        name: item.name.trim(),
+        isSystem: Boolean(item.isSystem),
+        isEnabled: typeof item.isEnabled === 'boolean' ? item.isEnabled : true,
+        isStockLauncher: Boolean(item.isStockLauncher),
+        isRecommendedBloat: Boolean(item.isRecommendedBloat),
+      }));
+  } catch {
+    return [];
+  }
+}
+
+export function readSystemHealth(): SystemHealthSnapshot {
+  const bridge = getNativeBridge();
+  if (!bridge || typeof bridge.getSystemHealthJson !== 'function') {
+    return createPreviewSystemHealth();
+  }
+  try {
+    return parseSystemHealthJson(bridge.getSystemHealthJson());
+  } catch {
+    return createPreviewSystemHealth();
+  }
+}
+
+export function readManageablePackages(): ManageablePackage[] {
+  const bridge = getNativeBridge();
+  if (!bridge || typeof bridge.getManageablePackagesJson !== 'function') {
+    return createPreviewManageablePackages();
+  }
+  try {
+    return parseManageablePackagesJson(bridge.getManageablePackagesJson());
+  } catch {
+    return [];
+  }
+}
+
+function awaitNativeEvent<T extends { requestId?: string }>(
+  eventName: string,
+  requestId: string,
+  trigger: () => void,
+  timeoutMs = 28000
+): Promise<T | null> {
+  return new Promise((resolve) => {
+    let settled = false;
+    const finish = (value: T | null) => {
+      if (settled) return;
+      settled = true;
+      window.clearTimeout(timer);
+      window.removeEventListener(eventName, listener);
+      resolve(value);
+    };
+
+    const listener = (event: Event) => {
+      const detail = (event as CustomEvent<T>).detail;
+      if (!detail || detail.requestId !== requestId) return;
+      finish(detail);
+    };
+
+    const timer = window.setTimeout(() => finish(null), timeoutMs);
+    window.addEventListener(eventName, listener);
+    try {
+      trigger();
+    } catch {
+      finish(null);
+    }
+  });
+}
+
+export async function runNativeQuickOptimize(
+  includeDownloads: boolean,
+  host: string,
+  port: number
+): Promise<OptimizeResult> {
+  const bridge = getNativeBridge();
+  if (!bridge || typeof bridge.runQuickOptimize !== 'function') {
+    return {
+      ok: true,
+      adbUsed: false,
+      freedBytes: (includeDownloads ? 698 : 286) * 1024 * 1024,
+      freedRamMb: 340,
+      deletedDownloads: includeDownloads ? 7 : 0,
+      killedBgCount: 11,
+      summary: includeDownloads
+        ? 'Ukážkové vyčistenie: dočasná pamäť, pozadie aj priečinok Download sú čisté.'
+        : 'Ukážkové vyčistenie: dočasná pamäť a aplikácie na pozadí boli uvoľnené.',
+    };
+  }
+
+  const reqId = `opt-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`;
+  const detail = await awaitNativeEvent<OptimizeResult & { requestId?: string }>(
+    'marse-optimize-result',
+    reqId,
+    () => bridge.runQuickOptimize?.(includeDownloads, host, port, reqId)
+  );
+  if (!detail) {
+    return {
+      ok: false,
+      adbUsed: false,
+      freedBytes: 0,
+      freedRamMb: 0,
+      deletedDownloads: 0,
+      killedBgCount: 0,
+      summary: 'Optimalizácia vypršala. Skúste to znova.',
+    };
+  }
+  return detail;
+}
+
+export async function runNativeAdbAction(
+  action: (requestId: string) => void,
+  previewMessage: string
+): Promise<AdbActionResult> {
+  const bridge = getNativeBridge();
+  if (!bridge) {
+    return { ok: true, message: previewMessage };
+  }
+  const reqId = `adb-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`;
+  const detail = await awaitNativeEvent<AdbActionResult & { requestId?: string }>(
+    'marse-adb-action',
+    reqId,
+    () => action(reqId)
+  );
+  if (!detail) {
+    return {
+      ok: false,
+      message: 'Lokálne ADB neodpovedalo v časovom limite.',
+      error: 'Lokálne ADB neodpovedalo v časovom limite.',
+    };
+  }
+  return {
+    ok: Boolean(detail.ok),
+    message: detail.message || detail.error || '',
+    error: detail.error,
+  };
+}

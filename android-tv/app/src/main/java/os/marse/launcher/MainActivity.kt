@@ -1,6 +1,7 @@
 package os.marse.launcher
 
 import android.annotation.SuppressLint
+import android.app.ActivityManager
 import android.app.UiModeManager
 import android.app.role.RoleManager
 import android.content.ComponentName
@@ -22,6 +23,8 @@ import android.net.Uri
 import android.os.BatteryManager
 import android.os.Build
 import android.os.Bundle
+import android.os.Environment
+import android.os.StatFs
 import android.provider.MediaStore
 import android.provider.Settings
 import android.util.Base64
@@ -239,6 +242,8 @@ class MarseAndroidBridge(
     private val context: Context = activity.applicationContext
     private val executor = Executors.newSingleThreadExecutor()
     private val appCacheExecutor = Executors.newSingleThreadExecutor()
+    private val adbExecutor = Executors.newSingleThreadExecutor()
+    private val adbClient = LocalAdbClient(context)
     @Volatile
     private var cachedAppsJson: String? = null
     private var torchEnabled: Boolean = false
@@ -933,15 +938,529 @@ class MarseAndroidBridge(
         }
     }
 
+    @JavascriptInterface
+    fun openDeveloperSettings(): Boolean {
+        if (startSafeIntent(Intent(Settings.ACTION_APPLICATION_DEVELOPMENT_SETTINGS))) return true
+        if (startSafeIntent(Intent(Settings.ACTION_DEVICE_INFO_SETTINGS))) return true
+        return startSafeIntent(Intent(Settings.ACTION_SETTINGS))
+    }
+
+    @JavascriptInterface
+    fun openStorageSettings(): Boolean {
+        if (startSafeIntent(Intent(Settings.ACTION_INTERNAL_STORAGE_SETTINGS))) return true
+        return startSafeIntent(Intent(Settings.ACTION_SETTINGS))
+    }
+
+    @JavascriptInterface
+    @Suppress("DEPRECATION")
+    fun getSystemHealthJson(): String {
+        val obj = JSONObject()
+        try {
+            val am = context.getSystemService(Context.ACTIVITY_SERVICE) as? ActivityManager
+            val memInfo = ActivityManager.MemoryInfo()
+            if (am != null) {
+                am.getMemoryInfo(memInfo)
+            }
+            val totalRamMb = (memInfo.totalMem / (1024L * 1024L)).toInt().coerceAtLeast(1)
+            val availRamMb = (memInfo.availMem / (1024L * 1024L)).toInt().coerceAtLeast(0)
+            val usedRamMb = (totalRamMb - availRamMb).coerceAtLeast(0)
+
+            val stat = StatFs(Environment.getDataDirectory().path)
+            val totalStorageBytes = stat.totalBytes.coerceAtLeast(1L)
+            val freeStorageBytes = stat.availableBytes.coerceAtLeast(0L)
+            val usedStorageBytes = (totalStorageBytes - freeStorageBytes).coerceAtLeast(0L)
+
+            val downloadsDir = Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_DOWNLOADS)
+            val downloadScan = scanFolderMetrics(downloadsDir)
+            val appCacheBytes = computeDirSize(context.cacheDir) +
+                (context.externalCacheDir?.let { computeDirSize(it) } ?: 0L)
+
+            val stockLaunchers = detectInstalledStockLaunchers()
+            val stockLauncherArr = JSONArray()
+            var anyStockEnabled = false
+            for (pkg in stockLaunchers) {
+                val enabled = isPackageEnabled(pkg)
+                if (enabled) anyStockEnabled = true
+                stockLauncherArr.put(JSONObject().apply {
+                    put("packageId", pkg)
+                    put("enabled", enabled)
+                })
+            }
+
+            obj.put("totalRamMb", totalRamMb)
+            obj.put("usedRamMb", usedRamMb)
+            obj.put("availRamMb", availRamMb)
+            obj.put("totalStorageBytes", totalStorageBytes)
+            obj.put("usedStorageBytes", usedStorageBytes)
+            obj.put("freeStorageBytes", freeStorageBytes)
+            obj.put("downloadsFileCount", downloadScan.first)
+            obj.put("downloadsBytes", downloadScan.second)
+            obj.put("appCacheBytes", appCacheBytes)
+            obj.put("stockLaunchers", stockLauncherArr)
+            obj.put("anyStockLauncherEnabled", anyStockEnabled)
+        } catch (e: Exception) {
+            obj.put("error", e.localizedMessage ?: "Nepodarilo sa načítať systémové údaje.")
+        }
+        return obj.toString()
+    }
+
+    @JavascriptInterface
+    fun getManageablePackagesJson(): String {
+        val pm = context.packageManager
+        val selfPkg = context.packageName
+        val arr = JSONArray()
+        try {
+            val apps = pm.getInstalledApplications(
+                PackageManager.GET_META_DATA or PackageManager.MATCH_DISABLED_COMPONENTS
+            )
+            val items = ArrayList<JSONObject>()
+            for (appInfo in apps) {
+                val pkg = appInfo.packageName ?: continue
+                if (pkg == selfPkg || isProtectedCorePackage(pkg)) continue
+
+                val isSystem = (appInfo.flags and ApplicationInfo.FLAG_SYSTEM) != 0
+                val isStock = STOCK_TV_LAUNCHERS.contains(pkg)
+                val isBloat = isRecommendedBloatPackage(pkg)
+
+                // Show user apps, stock TV launchers, recommended bloatware, or system apps with a real label
+                val label = try {
+                    pm.getApplicationLabel(appInfo)?.toString()?.trim().orEmpty()
+                } catch (e: Exception) {
+                    ""
+                }
+                if (label.isEmpty() || label == pkg) {
+                    if (!isStock && !isBloat) continue
+                }
+
+                // Skip hidden framework/overlay packages that have no launcher intent and aren't known bloat
+                val hasLaunchIntent = pm.getLeanbackLaunchIntentForPackage(pkg) != null ||
+                    pm.getLaunchIntentForPackage(pkg) != null
+                if (isSystem && !hasLaunchIntent && !isStock && !isBloat && appInfo.enabled) {
+                    continue
+                }
+
+                items.add(JSONObject().apply {
+                    put("packageId", pkg)
+                    put("name", if (label.isNotEmpty()) label else pkg)
+                    put("isSystem", isSystem)
+                    put("isEnabled", appInfo.enabled)
+                    put("isStockLauncher", isStock)
+                    put("isRecommendedBloat", isBloat)
+                })
+            }
+
+            items.sortWith(
+                compareByDescending<JSONObject> { it.optBoolean("isStockLauncher") }
+                    .thenByDescending { it.optBoolean("isRecommendedBloat") }
+                    .thenBy { it.optBoolean("isEnabled") }
+                    .thenBy { it.optString("name").lowercase() }
+            )
+            for (item in items) {
+                arr.put(item)
+            }
+        } catch (e: Exception) {
+            // Return empty array on failure
+        }
+        return arr.toString()
+    }
+
+    @JavascriptInterface
+    @Suppress("DEPRECATION")
+    fun runQuickOptimize(includeDownloads: Boolean, host: String, port: Int, requestId: String) {
+        adbExecutor.execute {
+            try {
+                val am = context.getSystemService(Context.ACTIVITY_SERVICE) as? ActivityManager
+                val memBefore = ActivityManager.MemoryInfo()
+                am?.getMemoryInfo(memBefore)
+
+                val statBefore = StatFs(Environment.getDataDirectory().path)
+                val freeBeforeBytes = statBefore.availableBytes
+
+                // 1. Clean Marse OS local cache & leftover update APKs
+                var freedLocalBytes = clearDirectoryContents(context.cacheDir)
+                context.externalCacheDir?.let { freedLocalBytes += clearDirectoryContents(it) }
+
+                // 2. Clean Download folder directly where Android permits
+                var deletedDownloads = 0
+                if (includeDownloads) {
+                    val dlDir = Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_DOWNLOADS)
+                    val dlClean = clearDirectoryWithCount(dlDir)
+                    deletedDownloads += dlClean.first
+                    freedLocalBytes += dlClean.second
+                }
+
+                // 3. Free background processes via ActivityManager
+                var killedBgCount = 0
+                if (am != null) {
+                    val installed = context.packageManager.getInstalledApplications(0)
+                    for (app in installed) {
+                        val pkg = app.packageName ?: continue
+                        if (pkg == context.packageName || isProtectedCorePackage(pkg)) continue
+                        try {
+                            am.killBackgroundProcesses(pkg)
+                            killedBgCount++
+                        } catch (e: Exception) {
+                            // Ignore restricted processes
+                        }
+                    }
+                }
+                Runtime.getRuntime().gc()
+
+                // 4. Supercharge via Local ADB if enabled & connected on TV
+                var adbUsed = false
+                val adbNotes = ArrayList<String>()
+                val trimRes = adbClient.runShell(host, port, "pm trim-caches 999999999999", connectTimeoutMs = 1800, authTimeoutMs = 4000)
+                if (trimRes.ok) {
+                    adbUsed = true
+                    adbNotes.add("Systémová vyrovnávacia pamäť všetkých aplikácií vyčistená (ADB)")
+                    adbClient.runShell(host, port, "am kill-all", connectTimeoutMs = 1500, authTimeoutMs = 3000)
+                    if (includeDownloads) {
+                        adbClient.runShell(
+                            host,
+                            port,
+                            "rm -rf /sdcard/Download/* /sdcard/Downloads/* 2>/dev/null; echo ok",
+                            connectTimeoutMs = 1500,
+                            authTimeoutMs = 4000
+                        )
+                        adbNotes.add("Priečinok Download kompletne vyprázdnený (ADB)")
+                    }
+                }
+
+                val memAfter = ActivityManager.MemoryInfo()
+                am?.getMemoryInfo(memAfter)
+                val freedRamMb = ((memAfter.availMem - memBefore.availMem) / (1024L * 1024L)).toInt().coerceAtLeast(0)
+
+                val statAfter = StatFs(Environment.getDataDirectory().path)
+                val storageDelta = (statAfter.availableBytes - freeBeforeBytes).coerceAtLeast(0L)
+                val totalFreedBytes = maxOf(freedLocalBytes, storageDelta)
+
+                val payload = JSONObject().apply {
+                    put("requestId", requestId)
+                    put("ok", true)
+                    put("adbUsed", adbUsed)
+                    put("freedBytes", totalFreedBytes)
+                    put("freedRamMb", freedRamMb)
+                    put("deletedDownloads", deletedDownloads)
+                    put("killedBgCount", killedBgCount)
+                    put("summary", if (adbUsed) {
+                        "Televízor bol hĺbkovo vyčistený a zrýchlený cez ADB."
+                    } else {
+                        "Dočasné súbory a procesy na pozadí boli vyčistené. Pre hĺbkové vyčistenie cache všetkých aplikácií pripojte lokálne ADB."
+                    })
+                }
+                emitNativeEvent("marse-optimize-result", payload)
+            } catch (e: Exception) {
+                val payload = JSONObject().apply {
+                    put("requestId", requestId)
+                    put("ok", false)
+                    put("error", e.localizedMessage ?: "Optimalizácia zlyhala.")
+                }
+                emitNativeEvent("marse-optimize-result", payload)
+            }
+        }
+    }
+
+    @JavascriptInterface
+    @Suppress("DEPRECATION")
+    fun cleanDownloadsOnly(host: String, port: Int, requestId: String) {
+        adbExecutor.execute {
+            try {
+                val dlDir = Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_DOWNLOADS)
+                val beforeScan = scanFolderMetrics(dlDir)
+                val direct = clearDirectoryWithCount(dlDir)
+
+                var adbCleaned = false
+                if (direct.first < beforeScan.first || beforeScan.first == 0) {
+                    val res = adbClient.runShell(
+                        host,
+                        port,
+                        "rm -rf /sdcard/Download/* /sdcard/Downloads/* 2>/dev/null; echo cleaned",
+                        connectTimeoutMs = 2000,
+                        authTimeoutMs = 5000
+                    )
+                    if (res.ok) adbCleaned = true
+                }
+
+                val payload = JSONObject().apply {
+                    put("requestId", requestId)
+                    put("ok", true)
+                    put("message", when {
+                        adbCleaned -> "Priečinok Download bol kompletne vyčistený cez lokálne ADB."
+                        direct.first > 0 -> "Vymazaných ${direct.first} súborov z priečinka Download."
+                        beforeScan.first == 0 -> "Priečinok Download je už čistý (neobsahuje žiadne prístupné súbory)."
+                        else -> "Android obmedzil priamy prístup k Download. Pripojte lokálne ADB pre úplné vymazanie."
+                    })
+                }
+                emitNativeEvent("marse-adb-action", payload)
+            } catch (e: Exception) {
+                emitAdbError(requestId, e.localizedMessage ?: "Nepodarilo sa vyčistiť priečinok Download.")
+            }
+        }
+    }
+
+    @JavascriptInterface
+    fun connectLocalAdb(host: String, port: Int, requestId: String) {
+        adbExecutor.execute {
+            val res = adbClient.testConnection(host, port)
+            val payload = JSONObject().apply {
+                put("requestId", requestId)
+                put("ok", res.ok)
+                put("message", if (res.ok) res.output else res.error)
+                put("error", if (res.ok) "" else res.error)
+            }
+            emitNativeEvent("marse-adb-action", payload)
+        }
+    }
+
+    @JavascriptInterface
+    fun setStockLauncherDisabled(disable: Boolean, host: String, port: Int, requestId: String) {
+        adbExecutor.execute {
+            val targets = detectInstalledStockLaunchers()
+            if (targets.isEmpty()) {
+                emitAdbError(requestId, "V tomto zariadení sa nenašiel žiadny pôvodný TV launcher na prepnutie.")
+                return@execute
+            }
+
+            val cmdBuilder = StringBuilder()
+            for (pkg in targets) {
+                if (!PACKAGE_REGEX.matches(pkg)) continue
+                if (disable) {
+                    cmdBuilder.append("pm disable-user --user 0 ").append(pkg).append("; ")
+                } else {
+                    cmdBuilder.append("pm enable ").append(pkg).append("; ")
+                }
+            }
+            if (disable) {
+                cmdBuilder.append("cmd package set-home-activity os.marse.launcher/.MainActivity; ")
+            }
+            cmdBuilder.append("echo done")
+
+            val res = adbClient.runShell(host, port, cmdBuilder.toString())
+            if (res.ok) {
+                warmInstalledAppsCache()
+                val payload = JSONObject().apply {
+                    put("requestId", requestId)
+                    put("ok", true)
+                    put("message", if (disable) {
+                        "Pôvodný TV launcher bol úplne vypnutý a Marse OS je nastavený ako hlavná plocha."
+                    } else {
+                        "Pôvodný TV launcher bol znova zapnutý."
+                    })
+                }
+                emitNativeEvent("marse-adb-action", payload)
+            } else {
+                emitAdbError(requestId, res.error)
+            }
+        }
+    }
+
+    @JavascriptInterface
+    fun setTvAnimationsFast(fast: Boolean, host: String, port: Int, requestId: String) {
+        adbExecutor.execute {
+            val scale = if (fast) "0.5" else "1.0"
+            val cmd = "settings put global window_animation_scale $scale; " +
+                "settings put global transition_animation_scale $scale; " +
+                "settings put global animator_duration_scale $scale; echo ok"
+            val res = adbClient.runShell(host, port, cmd)
+            if (res.ok) {
+                val payload = JSONObject().apply {
+                    put("requestId", requestId)
+                    put("ok", true)
+                    put("message", if (fast) {
+                        "Systémové animácie TV boli zrýchlené na 0,5× pre okamžité reakcie."
+                    } else {
+                        "Systémové animácie TV boli vrátené na štandardnú rýchlosť (1,0×)."
+                    })
+                }
+                emitNativeEvent("marse-adb-action", payload)
+            } else {
+                emitAdbError(requestId, res.error)
+            }
+        }
+    }
+
+    @JavascriptInterface
+    fun setPackageEnabledViaAdb(packageId: String, enabled: Boolean, host: String, port: Int, requestId: String) {
+        val cleanPkg = packageId.trim()
+        if (!PACKAGE_REGEX.matches(cleanPkg) || cleanPkg == context.packageName || isProtectedCorePackage(cleanPkg)) {
+            emitAdbError(requestId, "Tento kritický systémový balík nie je možné zakázať z bezpečnostných dôvodov.")
+            return
+        }
+
+        adbExecutor.execute {
+            val cmd = if (enabled) {
+                "pm enable $cleanPkg"
+            } else {
+                "pm disable-user --user 0 $cleanPkg"
+            }
+            val res = adbClient.runShell(host, port, cmd)
+            if (res.ok) {
+                warmInstalledAppsCache()
+                val payload = JSONObject().apply {
+                    put("requestId", requestId)
+                    put("ok", true)
+                    put("message", if (enabled) {
+                        "Aplikácia bola znova zapnutá."
+                    } else {
+                        "Aplikácia bola zakázaná a už nespotrebováva pamäť TV."
+                    })
+                }
+                emitNativeEvent("marse-adb-action", payload)
+            } else {
+                emitAdbError(requestId, res.error)
+            }
+        }
+    }
+
+    private fun emitAdbError(requestId: String, error: String) {
+        val payload = JSONObject().apply {
+            put("requestId", requestId)
+            put("ok", false)
+            put("error", error)
+            put("message", error)
+        }
+        emitNativeEvent("marse-adb-action", payload)
+    }
+
+    private fun emitNativeEvent(eventName: String, payload: JSONObject) {
+        val serialized = payload.toString()
+        activity.runOnUiThread {
+            webView.evaluateJavascript(
+                "window.dispatchEvent(new CustomEvent('$eventName', { detail: $serialized }));",
+                null
+            )
+        }
+    }
+
+    private fun detectInstalledStockLaunchers(): List<String> {
+        val pm = context.packageManager
+        val found = ArrayList<String>()
+        for (pkg in STOCK_TV_LAUNCHERS) {
+            try {
+                pm.getPackageInfo(pkg, PackageManager.MATCH_DISABLED_COMPONENTS)
+                found.add(pkg)
+            } catch (e: Exception) {
+                // Not installed on this device
+            }
+        }
+        return found
+    }
+
+    private fun isPackageEnabled(pkg: String): Boolean {
+        return try {
+            val info = context.packageManager.getApplicationInfo(
+                pkg,
+                PackageManager.MATCH_DISABLED_COMPONENTS
+            )
+            info.enabled
+        } catch (e: Exception) {
+            false
+        }
+    }
+
+    private fun scanFolderMetrics(dir: File?): Pair<Int, Long> {
+        if (dir == null || !dir.exists() || !dir.isDirectory) return Pair(0, 0L)
+        var count = 0
+        var total = 0L
+        val files = dir.listFiles() ?: return Pair(0, 0L)
+        for (f in files) {
+            if (f.isDirectory) {
+                val sub = scanFolderMetrics(f)
+                count += sub.first
+                total += sub.second
+            } else {
+                count++
+                total += f.length()
+            }
+        }
+        return Pair(count, total)
+    }
+
+    private fun computeDirSize(dir: File?): Long {
+        if (dir == null || !dir.exists()) return 0L
+        if (dir.isFile) return dir.length()
+        var total = 0L
+        val children = dir.listFiles() ?: return 0L
+        for (child in children) {
+            total += computeDirSize(child)
+        }
+        return total
+    }
+
+    private fun clearDirectoryContents(dir: File?): Long {
+        return clearDirectoryWithCount(dir).second
+    }
+
+    private fun clearDirectoryWithCount(dir: File?): Pair<Int, Long> {
+        if (dir == null || !dir.exists() || !dir.isDirectory) return Pair(0, 0L)
+        var deletedCount = 0
+        var freedBytes = 0L
+        val files = dir.listFiles() ?: return Pair(0, 0L)
+        for (f in files) {
+            if (f.isDirectory) {
+                val sub = clearDirectoryWithCount(f)
+                deletedCount += sub.first
+                freedBytes += sub.second
+                f.delete()
+            } else {
+                val len = f.length()
+                if (f.delete()) {
+                    deletedCount++
+                    freedBytes += len
+                }
+            }
+        }
+        return Pair(deletedCount, freedBytes)
+    }
+
+    private fun isProtectedCorePackage(pkg: String): Boolean {
+        if (PROTECTED_CORE_PACKAGES.contains(pkg)) return true
+        return pkg.startsWith("com.android.providers.") ||
+            pkg.startsWith("com.android.bluetooth") ||
+            pkg.startsWith("com.android.wifi") ||
+            pkg.startsWith("com.android.networkstack") ||
+            pkg.startsWith("com.google.android.gms") ||
+            pkg.startsWith("com.google.android.gsf") ||
+            pkg.startsWith("com.android.vending")
+    }
+
+    private fun isRecommendedBloatPackage(pkg: String): Boolean {
+        val lower = pkg.lowercase()
+        return STOCK_TV_LAUNCHERS.contains(pkg) ||
+            lower.contains("tcl.channel") ||
+            lower.contains("tcl.home") ||
+            lower.contains("tcl.browser") ||
+            lower.contains("tcl.partner") ||
+            lower.contains("tcl.live") ||
+            lower.contains("tcl.tcast") ||
+            lower.contains("tcl.guard") ||
+            lower.contains("google.android.videos") ||
+            lower.contains("google.android.music") ||
+            lower.contains("play.games") ||
+            lower.contains("tvrecommendations") ||
+            lower.contains("android.backdrop") ||
+            lower.contains("amazon.avod") ||
+            lower.contains("rakuten") ||
+            lower.contains("tubi") ||
+            lower.contains("pluto") ||
+            lower.contains("facebook") ||
+            lower.contains("netflix.ninja")
+    }
+
     private fun guessCategory(appInfo: ApplicationInfo?, pkg: String): String {
         val lower = pkg.lowercase()
-        if (lower.contains("spotify") || lower.contains("music") || lower.contains("tidal") || lower.contains("radio")) {
+        if (lower.contains("spotify") || lower.contains("music") || lower.contains("tidal") || lower.contains("radio") || lower.contains("deezer")) {
             return "hudba"
         }
         if (lower.contains("youtube") || lower.contains("netflix") || lower.contains("plex") ||
             lower.contains("kodi") || lower.contains("disney") || lower.contains("video") ||
             lower.contains("tv") || lower.contains("stremio") || lower.contains("voyo") ||
-            lower.contains("jellyfin")
+            lower.contains("jellyfin") || lower.contains("magio") || lower.contains("smarttube") ||
+            lower.contains("skylink") || lower.contains("antik") || lower.contains("telly") ||
+            lower.contains("hbo") || lower.contains("wbd.stream") || lower.contains("prime") ||
+            lower.contains("amazon.avod") || lower.contains("canal") || lower.contains("joj") ||
+            lower.contains("rtvs") || lower.contains("markiza") || lower.contains("twitch") ||
+            lower.contains("vlc") || lower.contains("mxtech") || lower.contains("sledovani")
         ) {
             return "video"
         }
@@ -959,7 +1478,7 @@ class MarseAndroidBridge(
     private fun encodeDrawableToDataUrl(drawable: Drawable?): String? {
         if (drawable == null) return null
         return try {
-            val size = 64
+            val size = 96
             val bitmap = if (drawable is BitmapDrawable && drawable.bitmap != null) {
                 Bitmap.createScaledBitmap(drawable.bitmap, size, size, true)
             } else {
@@ -970,11 +1489,46 @@ class MarseAndroidBridge(
                 bmp
             }
             val stream = ByteArrayOutputStream()
-            bitmap.compress(Bitmap.CompressFormat.PNG, 80, stream)
+            bitmap.compress(Bitmap.CompressFormat.PNG, 85, stream)
             val b64 = Base64.encodeToString(stream.toByteArray(), Base64.NO_WRAP)
             "data:image/png;base64,$b64"
         } catch (e: Exception) {
             null
         }
+    }
+
+    companion object {
+        private val PACKAGE_REGEX = Regex("^[a-zA-Z0-9._]+$")
+
+        private val STOCK_TV_LAUNCHERS = setOf(
+            "com.google.android.apps.tv.launcherx",
+            "com.google.android.tvlauncher",
+            "com.google.android.leanbacklauncher",
+            "com.tcl.tv.launcher",
+            "com.tcl.home",
+            "com.tcl.cyberui",
+            "com.tcl.launcher",
+            "com.xiaomi.tv.mitvlauncher",
+            "com.mitv.tvhome"
+        )
+
+        private val PROTECTED_CORE_PACKAGES = setOf(
+            "android",
+            "com.android.systemui",
+            "com.android.settings",
+            "com.android.tv.settings",
+            "com.android.packageinstaller",
+            "com.google.android.packageinstaller",
+            "com.android.permissioncontroller",
+            "com.google.android.permissioncontroller",
+            "com.android.webview",
+            "com.google.android.webview",
+            "com.android.inputmethod.latin",
+            "com.google.android.inputmethod.latin",
+            "com.android.shell",
+            "com.android.keychain",
+            "com.android.externalstorage",
+            "com.android.documentsui"
+        )
     }
 }

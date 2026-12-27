@@ -37,7 +37,7 @@ export function AppBrandIcon({
   size = 'md',
 }: AppBrandIconProps) {
   const iconClass =
-    size === 'sm' ? 'w-5 h-5' : size === 'lg' ? 'w-8 h-8' : 'w-6 h-6';
+    size === 'sm' ? 'w-5 h-5' : size === 'lg' ? 'w-9 h-9' : 'w-7 h-7';
 
   if (iconDataUrl) {
     return (
@@ -45,7 +45,7 @@ export function AppBrandIcon({
         src={iconDataUrl}
         alt=""
         referrerPolicy="no-referrer"
-        className={`${iconClass} object-contain rounded-md`}
+        className="w-full h-full object-cover rounded-[inherit]"
       />
     );
   }

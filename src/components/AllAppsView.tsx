@@ -2,6 +2,7 @@ import { useMemo, useState } from 'react';
 import { Pin, PinOff, Play, Search, Trash2 } from 'lucide-react';
 import { CATEGORY_LABELS } from '../data/catalog';
 import { filterCatalogApps } from '../logic/launcherState';
+import { getDisplaySubtitle } from '../logic/systemTools';
 import { AppCategory, AppItem } from '../types/launcher';
 import { AppBrandIcon } from './AppBrandIcon';
 
@@ -128,16 +129,17 @@ export function AllAppsView({
         >
           {filtered.map((app) => {
             const pinned = favoriteAppIds.includes(app.id);
+            const cleanSubtitle = getDisplaySubtitle(app.subtitle);
             return (
               <article
                 key={app.id}
                 data-testid={`catalog-app-${app.id}`}
-                className="rounded-2xl p-4 bg-[#101218]/90 border border-white/[0.09] flex flex-col justify-between gap-4"
+                className="marse-glass rounded-3xl p-4 border border-white/[0.10] flex flex-col justify-between gap-4"
               >
                 <div className="flex items-start justify-between gap-3">
                   <div className="flex items-center gap-3.5 min-w-0">
                     <div
-                      className="w-12 h-12 rounded-xl border border-white/10 flex items-center justify-center shrink-0"
+                      className="w-13 h-13 rounded-2xl border border-white/14 flex items-center justify-center shrink-0 overflow-hidden shadow-md"
                       style={{ backgroundColor: app.surfaceHex }}
                     >
                       <AppBrandIcon
@@ -152,7 +154,9 @@ export function AllAppsView({
                         {app.name}
                       </h2>
                       <p className="text-xs text-zinc-400 truncate mt-0.5">
-                        {CATEGORY_LABELS[app.category]} · {app.subtitle}
+                        {cleanSubtitle
+                          ? `${CATEGORY_LABELS[app.category]} · ${cleanSubtitle}`
+                          : CATEGORY_LABELS[app.category]}
                       </p>
                     </div>
                   </div>

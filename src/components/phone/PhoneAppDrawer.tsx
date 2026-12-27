@@ -1,5 +1,6 @@
 import { useMemo, useRef, useState } from 'react';
 import { ArrowLeft, Plus, Search, Star, Trash2, X } from 'lucide-react';
+import { getDisplaySubtitle } from '../../logic/systemTools';
 import { AppItem } from '../../types/launcher';
 import { AppBrandIcon } from '../AppBrandIcon';
 
@@ -174,6 +175,7 @@ export function PhoneAppDrawer({
                 <div className="divide-y divide-white/[0.05]">
                   {apps.map((app) => {
                     const isPinned = favoriteSet.has(app.id);
+                    const cleanSubtitle = getDisplaySubtitle(app.subtitle);
                     return (
                       <div
                         key={app.id}
@@ -187,7 +189,7 @@ export function PhoneAppDrawer({
                           }`}
                         >
                           <span
-                            className={`rounded-2xl flex items-center justify-center shrink-0 border border-white/10 ${
+                            className={`rounded-2xl flex items-center justify-center shrink-0 border border-white/14 overflow-hidden ${
                               seniorMode ? 'w-12 h-12' : 'w-10 h-10'
                             }`}
                             style={{ backgroundColor: app.surfaceHex }}
@@ -207,9 +209,11 @@ export function PhoneAppDrawer({
                             >
                               {app.name}
                             </span>
-                            <span className="block text-xs text-zinc-400 truncate">
-                              {app.subtitle}
-                            </span>
+                            {cleanSubtitle && (
+                              <span className="block text-xs text-zinc-400 truncate">
+                                {cleanSubtitle}
+                              </span>
+                            )}
                           </span>
                         </button>
 

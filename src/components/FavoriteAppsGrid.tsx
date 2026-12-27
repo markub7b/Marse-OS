@@ -1,6 +1,5 @@
 import { memo } from 'react';
 import { ChevronLeft, ChevronRight, Plus, Trash2 } from 'lucide-react';
-import { CATEGORY_LABELS } from '../data/catalog';
 import { AppItem, TileSize } from '../types/launcher';
 import { AppBrandIcon } from './AppBrandIcon';
 
@@ -38,15 +37,15 @@ export const FavoriteAppsGrid = memo(function FavoriteAppsGrid({
 
   const cardHeightClass =
     effectiveTileSize === 'compact'
-      ? 'min-h-[116px] p-4'
+      ? 'min-h-[118px] p-4'
       : effectiveTileSize === 'large'
-        ? 'min-h-[164px] p-6'
-        : 'min-h-[132px] p-5';
+        ? 'min-h-[162px] p-6'
+        : 'min-h-[136px] p-5';
 
   return (
     <section aria-labelledby="favorites-heading" className="space-y-4">
       <div className="flex items-center justify-between gap-4">
-        <div className="flex items-center gap-3">
+        <div className="flex items-baseline gap-2.5">
           <h2 id="favorites-heading" className="font-display text-lg font-medium text-zinc-100">
             Obľúbené aplikácie
           </h2>
@@ -57,9 +56,9 @@ export const FavoriteAppsGrid = memo(function FavoriteAppsGrid({
           type="button"
           data-tv-id="add-app-btn"
           onClick={onOpenAddApp}
-          className={`tv-focusable inline-flex items-center gap-1.5 font-medium text-zinc-100 hover:text-white bg-white/[0.08] hover:bg-white/[0.15] border rounded-lg whitespace-nowrap shrink-0 ${
+          className={`tv-focusable inline-flex items-center gap-1.5 font-medium text-zinc-100 hover:text-white bg-white/[0.08] hover:bg-white/[0.16] border rounded-xl whitespace-nowrap shrink-0 ${
             highContrast ? 'border-white/30' : 'border-white/12'
-          } ${seniorMode ? 'px-4 py-2 text-sm' : 'px-3 py-1.5 text-xs'}`}
+          } ${seniorMode ? 'px-4 py-2 text-sm' : 'px-3.5 py-1.5 text-xs'}`}
         >
           <Plus className="w-4 h-4" aria-hidden="true" />
           <span>Pridať aplikáciu</span>
@@ -67,7 +66,7 @@ export const FavoriteAppsGrid = memo(function FavoriteAppsGrid({
       </div>
 
       {apps.length === 0 ? (
-        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 p-7 rounded-2xl bg-zinc-950/60 border border-dashed border-white/15">
+        <div className="marse-glass flex flex-col sm:flex-row sm:items-center justify-between gap-4 p-7 rounded-3xl border border-dashed border-white/18">
           <div>
             <p className="text-sm font-medium text-zinc-200">
               Na domovskej obrazovke nemáte žiadne obľúbené aplikácie
@@ -80,7 +79,7 @@ export const FavoriteAppsGrid = memo(function FavoriteAppsGrid({
             type="button"
             data-tv-id="empty-add-app-btn"
             onClick={onOpenAddApp}
-            className="tv-focusable px-4 py-2 text-xs font-medium rounded-lg bg-white text-zinc-950 hover:bg-zinc-200 whitespace-nowrap shrink-0"
+            className="tv-focusable px-4 py-2.5 text-xs font-semibold rounded-xl bg-white text-zinc-950 hover:bg-zinc-200 whitespace-nowrap shrink-0"
           >
             Pridať obľúbenú aplikáciu
           </button>
@@ -91,13 +90,13 @@ export const FavoriteAppsGrid = memo(function FavoriteAppsGrid({
             <div key={app.id} className="relative group" data-testid={`fav-tile-${app.id}`}>
               {editMode ? (
                 <div
-                  className={`${cardHeightClass} rounded-2xl border border-white/30 flex flex-col justify-between bg-[#12151C]/95`}
+                  className={`${cardHeightClass} marse-app-tile rounded-3xl border border-white/30 flex flex-col justify-between overflow-hidden`}
                   style={{
-                    backgroundImage: `linear-gradient(155deg, ${app.surfaceHex}DD 0%, rgba(12,14,18,0.94) 100%)`,
+                    backgroundImage: `radial-gradient(circle at 18% 18%, ${app.accentHex}24 0%, transparent 62%), linear-gradient(160deg, ${app.surfaceHex}E6 0%, rgba(10,12,18,0.95) 100%)`,
                   }}
                 >
                   <div className="flex items-start justify-between gap-2">
-                    <div className="w-11 h-11 rounded-xl bg-white/[0.08] border border-white/15 flex items-center justify-center shrink-0">
+                    <div className="w-12 h-12 rounded-2xl bg-white/[0.08] border border-white/15 flex items-center justify-center overflow-hidden shrink-0 shadow-lg">
                       <AppBrandIcon
                         icon={app.icon}
                         accentHex={app.accentHex}
@@ -112,7 +111,7 @@ export const FavoriteAppsGrid = memo(function FavoriteAppsGrid({
                         disabled={index === 0}
                         onClick={() => onMoveApp(app.id, 'left')}
                         aria-label={`Posunúť aplikáciu ${app.name} doľava`}
-                        className="tv-focusable min-h-[34px] min-w-[34px] inline-flex items-center justify-center rounded-lg bg-white/[0.12] text-zinc-100 hover:bg-white/[0.22] disabled:opacity-30"
+                        className="tv-focusable min-h-[34px] min-w-[34px] inline-flex items-center justify-center rounded-xl bg-white/[0.12] text-zinc-100 hover:bg-white/[0.22] disabled:opacity-30"
                       >
                         <ChevronLeft className="w-4 h-4" aria-hidden="true" />
                       </button>
@@ -122,7 +121,7 @@ export const FavoriteAppsGrid = memo(function FavoriteAppsGrid({
                         disabled={index === apps.length - 1}
                         onClick={() => onMoveApp(app.id, 'right')}
                         aria-label={`Posunúť aplikáciu ${app.name} doprava`}
-                        className="tv-focusable min-h-[34px] min-w-[34px] inline-flex items-center justify-center rounded-lg bg-white/[0.12] text-zinc-100 hover:bg-white/[0.22] disabled:opacity-30"
+                        className="tv-focusable min-h-[34px] min-w-[34px] inline-flex items-center justify-center rounded-xl bg-white/[0.12] text-zinc-100 hover:bg-white/[0.22] disabled:opacity-30"
                       >
                         <ChevronRight className="w-4 h-4" aria-hidden="true" />
                       </button>
@@ -131,7 +130,7 @@ export const FavoriteAppsGrid = memo(function FavoriteAppsGrid({
                         data-tv-id={`fav-remove-${app.id}`}
                         onClick={() => onRemoveApp(app.id)}
                         aria-label={`Odopnúť aplikáciu ${app.name}`}
-                        className="tv-focusable min-h-[34px] inline-flex items-center gap-1 px-2 rounded-lg bg-red-500/20 text-red-200 hover:bg-red-500/35 border border-red-400/25 text-xs font-medium"
+                        className="tv-focusable min-h-[34px] inline-flex items-center gap-1 px-2.5 rounded-xl bg-red-500/20 text-red-200 hover:bg-red-500/35 border border-red-400/25 text-xs font-medium"
                       >
                         <Trash2 className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
                         <span className="hidden sm:inline">Odopnúť</span>
@@ -140,11 +139,8 @@ export const FavoriteAppsGrid = memo(function FavoriteAppsGrid({
                   </div>
 
                   <div className="mt-4 min-w-0">
-                    <p className="font-display text-base font-medium text-white truncate">
+                    <p className="font-display text-lg font-medium text-white truncate">
                       {app.name}
-                    </p>
-                    <p className="text-xs text-zinc-400 truncate mt-0.5">
-                      {CATEGORY_LABELS[app.category]}
                     </p>
                   </div>
                 </div>
@@ -154,21 +150,25 @@ export const FavoriteAppsGrid = memo(function FavoriteAppsGrid({
                   data-tv-id={`fav-app-${app.id}`}
                   onClick={() => onLaunchApp(app)}
                   aria-label={`Spustiť aplikáciu ${app.name}`}
-                  className={`tv-focusable tv-tile w-full text-left ${cardHeightClass} rounded-2xl border flex flex-col justify-between ${
+                  className={`tv-focusable tv-tile marse-app-tile relative w-full text-left ${cardHeightClass} rounded-3xl border flex flex-col justify-between overflow-hidden ${
                     highContrast
-                      ? 'border-white/25 hover:border-white bg-[#0C0E13]/96'
-                      : 'border-white/[0.09] hover:border-white/25 bg-[#101218]/90'
+                      ? 'border-white/30 hover:border-white bg-[#0A0C12]'
+                      : 'border-white/[0.11] hover:border-white/30'
                   }`}
                   style={{
                     backgroundImage: highContrast
                       ? undefined
-                      : `linear-gradient(155deg, ${app.surfaceHex}CC 0%, rgba(12,14,18,0.88) 100%)`,
+                      : `radial-gradient(circle at 18% 18%, ${app.accentHex}28 0%, transparent 58%), linear-gradient(158deg, ${app.surfaceHex}D9 0%, rgba(10,12,18,0.92) 100%)`,
                   }}
                 >
                   <div className="flex items-center justify-between gap-2">
                     <div
-                      className={`rounded-xl bg-white/[0.07] border border-white/10 flex items-center justify-center shrink-0 ${
-                        seniorMode ? 'w-14 h-14' : 'w-11 h-11'
+                      className={`rounded-2xl bg-white/[0.08] border border-white/15 flex items-center justify-center overflow-hidden shrink-0 shadow-[0_8px_20px_-6px_rgba(0,0,0,0.75)] ${
+                        seniorMode
+                          ? 'w-16 h-16'
+                          : effectiveTileSize === 'compact'
+                            ? 'w-12 h-12'
+                            : 'w-14 h-14'
                       }`}
                     >
                       <AppBrandIcon
@@ -178,31 +178,20 @@ export const FavoriteAppsGrid = memo(function FavoriteAppsGrid({
                         size={effectiveTileSize === 'large' ? 'lg' : 'md'}
                       />
                     </div>
-                    <span
-                      className={`whitespace-nowrap ${
-                        seniorMode
-                          ? 'text-xs font-semibold text-zinc-200'
-                          : 'text-[11px] text-zinc-400'
-                      }`}
-                    >
-                      {seniorMode ? 'Otvoriť' : CATEGORY_LABELS[app.category]}
-                    </span>
+                    {seniorMode && (
+                      <span className="text-xs font-semibold text-zinc-200 whitespace-nowrap">
+                        Otvoriť
+                      </span>
+                    )}
                   </div>
 
                   <div className="mt-4 min-w-0">
                     <p
-                      className={`font-display font-medium text-white truncate ${
-                        seniorMode ? 'text-xl' : 'text-base'
+                      className={`font-display font-medium tracking-tight text-white truncate ${
+                        seniorMode ? 'text-xl' : 'text-[17px]'
                       }`}
                     >
                       {app.name}
-                    </p>
-                    <p
-                      className={`truncate mt-0.5 ${
-                        seniorMode ? 'text-sm text-zinc-300' : 'text-xs text-zinc-400'
-                      }`}
-                    >
-                      {app.subtitle}
                     </p>
                   </div>
                 </button>
@@ -217,10 +206,10 @@ export const FavoriteAppsGrid = memo(function FavoriteAppsGrid({
               data-tv-id="fav-tile-add"
               onClick={onOpenAddApp}
               aria-label="Pridať obľúbenú aplikáciu na plochu"
-              className={`tv-focusable tv-tile ${cardHeightClass} rounded-2xl border border-dashed flex flex-col items-center justify-center gap-2 text-zinc-300 hover:text-white ${
+              className={`tv-focusable tv-tile ${cardHeightClass} rounded-3xl border border-dashed flex flex-col items-center justify-center gap-2 text-zinc-300 hover:text-white ${
                 highContrast
                   ? 'border-white/35 bg-white/[0.04] hover:bg-white/[0.09]'
-                  : 'border-white/15 hover:border-white/35 bg-white/[0.02] hover:bg-white/[0.05]'
+                  : 'border-white/18 hover:border-white/40 bg-black/25 hover:bg-white/[0.06] backdrop-blur-sm'
               }`}
             >
               <Plus className={seniorMode ? 'w-6 h-6' : 'w-5 h-5'} aria-hidden="true" />

@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
-import { Download, Eye, Power } from 'lucide-react';
+import { Download, Eye, Power, Zap } from 'lucide-react';
 import { WALLPAPER_ASSETS } from './data/catalog';
 import {
   getNativeBridge,
@@ -49,6 +49,7 @@ import { AppearanceView } from './components/AppearanceView';
 import { AppLaunchOverlay } from './components/AppLaunchOverlay';
 import { CustomAppModal } from './components/CustomAppModal';
 import { FavoriteAppsGrid } from './components/FavoriteAppsGrid';
+import { SystemOptimizerView } from './components/SystemOptimizerView';
 import { TopBar } from './components/TopBar';
 import { WidgetDeck } from './components/WidgetDeck';
 import { PhoneShell, PhoneView } from './components/phone/PhoneShell';
@@ -505,9 +506,9 @@ export default function App() {
               src={activeWallpaperUrl}
               alt=""
               referrerPolicy="no-referrer"
-              className="w-full h-full object-cover opacity-55 transition-opacity duration-300"
+              className="w-full h-full object-cover opacity-50 transition-opacity duration-300"
             />
-            <div className="absolute inset-0 bg-gradient-to-b from-[#08090C]/75 via-[#08090C]/62 to-[#060709]/95" />
+            <div className="absolute inset-0 bg-gradient-to-b from-[#05060A]/82 via-[#070910]/68 to-[#050609]/96" />
           </>
         ) : (
           <div className="w-full h-full bg-[#050608]" />
@@ -593,12 +594,12 @@ export default function App() {
                       <p className="text-xs sm:text-sm font-medium text-zinc-400">
                         {greeting} · {dateString}
                       </p>
-                      <h1 className="font-display text-4xl sm:text-5xl font-medium tracking-tight text-white tabular-nums mt-1 leading-none">
+                      <h1 className="font-display text-5xl sm:text-6xl font-light tracking-[-0.04em] text-white tabular-nums mt-1 leading-none">
                         {timeString}
                       </h1>
                     </div>
 
-                    <div className="flex flex-wrap items-center gap-3">
+                    <div className="flex flex-wrap items-center gap-2.5">
                       {editMode ? (
                         <p className="text-xs sm:text-sm text-zinc-200 max-w-md sm:text-right">
                           Režim úprav: šípkami zvoľte posun alebo tlačidlo Odstrániť · Esc ukončí úpravy.
@@ -616,6 +617,15 @@ export default function App() {
                               <span>Aktualizácia v{availableRelease.version}</span>
                             </button>
                           )}
+                          <button
+                            type="button"
+                            data-tv-id="home-optimize-btn"
+                            onClick={() => handleTabChange('optimize')}
+                            className="tv-focusable inline-flex items-center gap-2 px-3.5 py-2 text-xs sm:text-sm font-medium rounded-xl border border-white/12 bg-white/[0.06] text-zinc-100 hover:bg-white/[0.12] whitespace-nowrap"
+                          >
+                            <Zap className="w-4 h-4 shrink-0 text-emerald-300" aria-hidden="true" />
+                            <span>Zrýchliť TV</span>
+                          </button>
                           <button
                             type="button"
                             role="switch"
@@ -687,6 +697,10 @@ export default function App() {
                 onDeleteCustomApp={(id) => setState((prev) => deleteCustomApp(prev, id))}
                 onOpenCustomApp={() => setCustomModalOpen(true)}
               />
+            )}
+
+            {activeTab === 'optimize' && (
+              <SystemOptimizerView onShowToast={showToast} />
             )}
 
             {activeTab === 'appearance' && (

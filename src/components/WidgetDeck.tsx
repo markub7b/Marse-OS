@@ -514,7 +514,7 @@ export const WidgetDeck = memo(function WidgetDeck({
       </div>
 
       {widgets.length === 0 ? (
-        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 p-6 rounded-2xl bg-zinc-950/60 border border-dashed border-white/15">
+        <div className="marse-glass flex flex-col sm:flex-row sm:items-center justify-between gap-4 p-6 rounded-3xl border border-dashed border-white/15">
           <div className="flex items-center gap-3">
             <Clock className="w-5 h-5 text-zinc-400 shrink-0" aria-hidden="true" />
             <div>
@@ -528,7 +528,7 @@ export const WidgetDeck = memo(function WidgetDeck({
             type="button"
             data-tv-id="empty-add-widget-btn"
             onClick={onOpenAddWidget}
-            className="tv-focusable px-4 py-2 text-xs font-medium rounded-lg bg-white text-zinc-950 hover:bg-zinc-200 whitespace-nowrap shrink-0"
+            className="tv-focusable px-4 py-2 text-xs font-medium rounded-xl bg-white text-zinc-950 hover:bg-zinc-200 whitespace-nowrap shrink-0"
           >
             Pridať prvý widget
           </button>
@@ -548,12 +548,12 @@ export const WidgetDeck = memo(function WidgetDeck({
               <article
                 key={widget.id}
                 data-testid={`widget-card-${widget.type}`}
-                className={`relative rounded-2xl p-5 border transition-colors min-h-[210px] flex flex-col ${
+                className={`relative rounded-3xl p-5 border transition-colors min-h-[210px] flex flex-col ${
                   highContrast
                     ? 'bg-[#0C0E13]/96 border-white/25'
                     : editMode
                       ? 'bg-[#12151C]/95 border-white/30'
-                      : 'bg-[#101218]/90 border-white/[0.09]'
+                      : 'marse-glass border-white/[0.10]'
                 }`}
               >
                 {editMode && (
