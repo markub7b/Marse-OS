@@ -37,6 +37,11 @@ export interface NativeAndroidBridge {
   runQuickOptimize?(includeDownloads: boolean, host: string, port: number, requestId: string): void;
   cleanDownloadsOnly?(host: string, port: number, requestId: string): void;
   connectLocalAdb?(host: string, port: number, requestId: string): void;
+  ensureLocalAdbConnected?(host: string, port: number, requestId: string): void;
+  getAdbConnectionStateJson?(): string;
+  getLastActiveAppPackage?(): string;
+  forceDefaultLauncherViaAdb?(disableStockLauncher: boolean, host: string, port: number, requestId: string): void;
+  restoreStockLauncherViaAdb?(host: string, port: number, requestId: string): void;
   setStockLauncherDisabled?(disable: boolean, host: string, port: number, requestId: string): void;
   setTvAnimationsFast?(fast: boolean, host: string, port: number, requestId: string): void;
   setPackageEnabledViaAdb?(packageId: string, enabled: boolean, host: string, port: number, requestId: string): void;
@@ -53,6 +58,8 @@ export interface DefaultLauncherStatus {
   homeOverrideEnabled: boolean;
   isTv: boolean;
   currentHomePackage: string;
+  hasStockLaunchers: boolean;
+  anyStockLauncherEnabled: boolean;
 }
 
 export type DefaultLauncherRequestResult =
@@ -193,6 +200,8 @@ export function parseDefaultLauncherStatusJson(rawJson: string): DefaultLauncher
     homeOverrideEnabled: true,
     isTv: false,
     currentHomePackage: '',
+    hasStockLaunchers: false,
+    anyStockLauncherEnabled: true,
   };
   if (!rawJson) return fallback;
   try {
@@ -206,6 +215,9 @@ export function parseDefaultLauncherStatusJson(rawJson: string): DefaultLauncher
       isTv: Boolean(parsed.isTv),
       currentHomePackage:
         typeof parsed.currentHomePackage === 'string' ? parsed.currentHomePackage.trim() : '',
+      hasStockLaunchers: Boolean(parsed.hasStockLaunchers),
+      anyStockLauncherEnabled:
+        typeof parsed.anyStockLauncherEnabled === 'boolean' ? parsed.anyStockLauncherEnabled : true,
     };
   } catch {
     return fallback;
@@ -222,6 +234,8 @@ export function getDefaultLauncherStatus(): DefaultLauncherStatus {
       homeOverrideEnabled: true,
       isTv: getNativeDeviceType() === 'tv',
       currentHomePackage: '',
+      hasStockLaunchers: true,
+      anyStockLauncherEnabled: true,
     };
   }
   try {
@@ -234,6 +248,8 @@ export function getDefaultLauncherStatus(): DefaultLauncherStatus {
       homeOverrideEnabled: true,
       isTv: getNativeDeviceType() === 'tv',
       currentHomePackage: '',
+      hasStockLaunchers: true,
+      anyStockLauncherEnabled: true,
     };
   }
 }
@@ -281,5 +297,17 @@ export function setHomeOverrideEnabled(enabled: boolean): boolean {
     return Boolean(bridge.setHomeOverrideEnabled(enabled));
   } catch {
     return false;
+  }
+}
+
+export function getLastActiveAppPackage(): string {
+  const bridge = getNativeBridge();
+  if (!bridge || typeof bridge.getLastActiveAppPackage !== 'function') {
+    return '';
+  }
+  try {
+    return bridge.getLastActiveAppPackage()?.trim() || '';
+  } catch {
+    return '';
   }
 }

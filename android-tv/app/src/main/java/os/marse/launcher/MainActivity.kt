@@ -118,6 +118,9 @@ class MainActivity : AppCompatActivity() {
 
         bridge = MarseAndroidBridge(this, webView, isTvHardware)
         bridge.warmInstalledAppsCache()
+        if (isTvHardware) {
+            bridge.autoConnectAdbInBackground(force = true)
+        }
         webView.addJavascriptInterface(bridge, "MarseAndroidBridge")
 
         if (!isTvHardware) {
@@ -148,6 +151,9 @@ class MainActivity : AppCompatActivity() {
         configureSystemBars()
         if (::bridge.isInitialized) {
             bridge.warmInstalledAppsCache()
+            if (isTvHardware) {
+                bridge.autoConnectAdbInBackground(force = false)
+            }
         }
         if (::webView.isInitialized) {
             injectSafeAreaInsets()
@@ -260,7 +266,67 @@ class MarseAndroidBridge(
     private var sleepTargetElapsedMs: Long = 0L
     @Volatile
     private var sleepScheduledAction: String = "sleep"
+    @Volatile
+    private var adbConnected: Boolean = false
+    @Volatile
+    private var lastAdbAutoCheckElapsedMs: Long = 0L
+    @Volatile
+    private var lastLaunchedPackage: String = ""
     private var torchEnabled: Boolean = false
+
+    fun autoConnectAdbInBackground(force: Boolean = false) {
+        val now = SystemClock.elapsedRealtime()
+        if (!force && now - lastAdbAutoCheckElapsedMs < 20_000L) {
+            return
+        }
+        lastAdbAutoCheckElapsedMs = now
+
+        val prefs = context.getSharedPreferences(
+            MarseHomeAccessibilityService.PREFS_NAME,
+            Context.MODE_PRIVATE
+        )
+        val savedHost = prefs.getString(KEY_ADB_HOST, "127.0.0.1")?.trim().orEmpty().ifEmpty { "127.0.0.1" }
+        val savedPort = prefs.getInt(KEY_ADB_PORT, 5555).coerceIn(1, 65535)
+
+        adbExecutor.execute {
+            val res = adbClient.runShell(
+                savedHost,
+                savedPort,
+                "echo marse_adb_ok",
+                connectTimeoutMs = 1800,
+                authTimeoutMs = 3500
+            )
+            val connected = res.ok && res.output.contains("marse_adb_ok")
+            adbConnected = connected
+            emitAdbStatusEvent(connected, savedHost, savedPort)
+        }
+    }
+
+    private fun saveAdbEndpoint(host: String, port: Int) {
+        val cleanHost = host.trim().ifEmpty { "127.0.0.1" }
+        val cleanPort = port.coerceIn(1, 65535)
+        try {
+            val prefs = context.getSharedPreferences(
+                MarseHomeAccessibilityService.PREFS_NAME,
+                Context.MODE_PRIVATE
+            )
+            prefs.edit()
+                .putString(KEY_ADB_HOST, cleanHost)
+                .putInt(KEY_ADB_PORT, cleanPort)
+                .apply()
+        } catch (e: Exception) {
+            // Ignore preference write failure
+        }
+    }
+
+    private fun emitAdbStatusEvent(connected: Boolean, host: String, port: Int) {
+        val payload = JSONObject().apply {
+            put("connected", connected)
+            put("host", host)
+            put("port", port)
+        }
+        emitNativeEvent("marse-adb-status", payload)
+    }
 
     fun warmInstalledAppsCache() {
         appCacheExecutor.execute {
@@ -378,11 +444,16 @@ class MarseAndroidBridge(
             true
         )
 
+        val stockLaunchers = detectInstalledStockLaunchers()
+        val anyStockEnabled = stockLaunchers.any { isPackageEnabled(it) }
+
         obj.put("isDefaultHome", isDefaultHome)
         obj.put("isAccessibilityEnabled", isAccessibilityEnabled)
         obj.put("homeOverrideEnabled", homeOverrideEnabled)
         obj.put("isTv", isTvHardware)
         obj.put("currentHomePackage", currentHomePkg)
+        obj.put("hasStockLaunchers", stockLaunchers.isNotEmpty())
+        obj.put("anyStockLauncherEnabled", anyStockEnabled)
         return obj.toString()
     }
 
@@ -902,10 +973,38 @@ class MarseAndroidBridge(
         intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
         return try {
             context.startActivity(intent)
+            if (packageId != context.packageName) {
+                lastLaunchedPackage = packageId
+                MarseHomeAccessibilityService.lastForegroundAppPackage = packageId
+            }
             true
         } catch (e: Exception) {
             false
         }
+    }
+
+    @JavascriptInterface
+    fun getLastActiveAppPackage(): String {
+        val fromService = MarseHomeAccessibilityService.lastForegroundAppPackage.trim()
+        if (fromService.isNotEmpty() && fromService != context.packageName) {
+            return fromService
+        }
+        return lastLaunchedPackage
+    }
+
+    @JavascriptInterface
+    fun getAdbConnectionStateJson(): String {
+        val prefs = context.getSharedPreferences(
+            MarseHomeAccessibilityService.PREFS_NAME,
+            Context.MODE_PRIVATE
+        )
+        val savedHost = prefs.getString(KEY_ADB_HOST, "127.0.0.1")?.trim().orEmpty().ifEmpty { "127.0.0.1" }
+        val savedPort = prefs.getInt(KEY_ADB_PORT, 5555).coerceIn(1, 65535)
+        return JSONObject().apply {
+            put("connected", adbConnected)
+            put("host", savedHost)
+            put("port", savedPort)
+        }.toString()
     }
 
     @JavascriptInterface
@@ -1214,8 +1313,13 @@ class MarseAndroidBridge(
 
     @JavascriptInterface
     fun connectLocalAdb(host: String, port: Int, requestId: String) {
+        val cleanHost = host.trim().ifEmpty { "127.0.0.1" }
+        val cleanPort = port.coerceIn(1, 65535)
+        saveAdbEndpoint(cleanHost, cleanPort)
         adbExecutor.execute {
-            val res = adbClient.testConnection(host, port)
+            val res = adbClient.testConnection(cleanHost, cleanPort)
+            adbConnected = res.ok
+            emitAdbStatusEvent(res.ok, cleanHost, cleanPort)
             val payload = JSONObject().apply {
                 put("requestId", requestId)
                 put("ok", res.ok)
@@ -1227,17 +1331,339 @@ class MarseAndroidBridge(
     }
 
     @JavascriptInterface
+    fun ensureLocalAdbConnected(host: String, port: Int, requestId: String) {
+        val cleanHost = host.trim().ifEmpty { "127.0.0.1" }
+        val cleanPort = port.coerceIn(1, 65535)
+        saveAdbEndpoint(cleanHost, cleanPort)
+        adbExecutor.execute {
+            val res = adbClient.runShell(
+                cleanHost,
+                cleanPort,
+                "echo marse_adb_ok",
+                connectTimeoutMs = 1800,
+                authTimeoutMs = 4000
+            )
+            val ok = res.ok && res.output.contains("marse_adb_ok")
+            adbConnected = ok
+            emitAdbStatusEvent(ok, cleanHost, cleanPort)
+            val payload = JSONObject().apply {
+                put("requestId", requestId)
+                put("ok", ok)
+                put("message", if (ok) "Lokálne ADB je automaticky pripojené ($cleanHost:$cleanPort)." else res.error)
+                put("error", if (ok) "" else res.error)
+            }
+            emitNativeEvent("marse-adb-action", payload)
+        }
+    }
+
+    @JavascriptInterface
+    fun forceDefaultLauncherViaAdb(disableStockLauncher: Boolean, host: String, port: Int, requestId: String) {
+        val cleanHost = host.trim().ifEmpty { "127.0.0.1" }
+        val cleanPort = port.coerceIn(1, 65535)
+
+        adbExecutor.execute {
+            if (!canResolveSelfAsHome()) {
+                emitDefaultLauncherAdbResult(
+                    requestId = requestId,
+                    ok = false,
+                    isDefaultHome = false,
+                    stockDisabled = false,
+                    needsStockDisable = false,
+                    currentHomePackage = resolveCurrentHomePackage(),
+                    message = "Marse OS nebol rozpoznaný ako systémová domovská obrazovka. Pre istotu neboli vykonané žiadne zmeny."
+                )
+                return@execute
+            }
+
+            val selfComponent = "${context.packageName}/${MainActivity::class.java.name}"
+            val assignCmd =
+                "cmd role set-bypassing-role-qualification true 2>/dev/null; " +
+                    "cmd role add-role-holder --user 0 android.app.role.HOME ${context.packageName} 0 2>/dev/null; " +
+                    "cmd role add-role-holder --user 0 android.app.role.HOME ${context.packageName} 2>/dev/null; " +
+                    "cmd package set-home-activity --user 0 $selfComponent 2>/dev/null; " +
+                    "cmd package set-home-activity $selfComponent 2>/dev/null; " +
+                    "echo marse_home_done"
+
+            val roleRes = adbClient.runShell(cleanHost, cleanPort, assignCmd)
+            if (!roleRes.ok) {
+                emitDefaultLauncherAdbResult(
+                    requestId = requestId,
+                    ok = false,
+                    isDefaultHome = resolveCurrentHomePackage() == context.packageName,
+                    stockDisabled = false,
+                    needsStockDisable = false,
+                    currentHomePackage = resolveCurrentHomePackage(),
+                    message = roleRes.error
+                )
+                return@execute
+            }
+
+            try {
+                Thread.sleep(350L)
+            } catch (e: InterruptedException) {
+                // Ignore
+            }
+
+            val resolvedAfterRole = resolveCurrentHomePackage()
+            if (!disableStockLauncher) {
+                notifyLauncherStatusChanged()
+                if (resolvedAfterRole == context.packageName) {
+                    emitDefaultLauncherAdbResult(
+                        requestId = requestId,
+                        ok = true,
+                        isDefaultHome = true,
+                        stockDisabled = false,
+                        needsStockDisable = false,
+                        currentHomePackage = resolvedAfterRole,
+                        message = "Hotovo! Marse OS je teraz natívny predvolený launcher cez ADB. Pôvodný Google TV launcher zostal pre istotu zapnutý."
+                    )
+                } else {
+                    emitDefaultLauncherAdbResult(
+                        requestId = requestId,
+                        ok = true,
+                        isDefaultHome = false,
+                        stockDisabled = false,
+                        needsStockDisable = true,
+                        currentHomePackage = resolvedAfterRole,
+                        message = "Tento televízor (Google TV / TCL) si pri zapnutom Google launcheri vždy vynúti návrat späť. Použite bezpečné uspanie Google TV launchera nižšie — pred vypnutím overíme Marse OS, pri chybe sa Google TV sám vráti a nastavenia TV na ovládači fungujú vždy."
+                    )
+                }
+                return@execute
+            }
+
+            // Mode B: Safe disable with pre-checks and automatic rollback failsafe
+            if (!canResolveSystemSettings()) {
+                emitDefaultLauncherAdbResult(
+                    requestId = requestId,
+                    ok = false,
+                    isDefaultHome = resolvedAfterRole == context.packageName,
+                    stockDisabled = false,
+                    needsStockDisable = false,
+                    currentHomePackage = resolvedAfterRole,
+                    message = "Bezpečnostná kontrola neoverila systémové nastavenia TV. Pôvodný launcher zostal zapnutý."
+                )
+                return@execute
+            }
+
+            val targets = detectInstalledStockLaunchers().filter { pkg ->
+                PACKAGE_REGEX.matches(pkg) && pkg != context.packageName && !isProtectedCorePackage(pkg)
+            }
+            if (targets.isEmpty()) {
+                notifyLauncherStatusChanged()
+                emitDefaultLauncherAdbResult(
+                    requestId = requestId,
+                    ok = resolvedAfterRole == context.packageName,
+                    isDefaultHome = resolvedAfterRole == context.packageName,
+                    stockDisabled = false,
+                    needsStockDisable = false,
+                    currentHomePackage = resolvedAfterRole,
+                    message = if (resolvedAfterRole == context.packageName) {
+                        "Marse OS už je nastavený ako predvolený launcher."
+                    } else {
+                        "V zariadení sa nenašiel žiadny podporovaný pôvodný TV launcher na bezpečné vypnutie."
+                    }
+                )
+                return@execute
+            }
+
+            val disableCmd = StringBuilder()
+            for (pkg in targets) {
+                disableCmd.append("pm disable-user --user 0 ").append(pkg).append("; ")
+            }
+            disableCmd.append(assignCmd)
+
+            val disableRes = adbClient.runShell(cleanHost, cleanPort, disableCmd.toString())
+            if (!disableRes.ok) {
+                emitDefaultLauncherAdbResult(
+                    requestId = requestId,
+                    ok = false,
+                    isDefaultHome = resolveCurrentHomePackage() == context.packageName,
+                    stockDisabled = false,
+                    needsStockDisable = true,
+                    currentHomePackage = resolveCurrentHomePackage(),
+                    message = disableRes.error
+                )
+                return@execute
+            }
+
+            try {
+                Thread.sleep(450L)
+            } catch (e: InterruptedException) {
+                // Ignore
+            }
+
+            val resolvedAfterDisable = resolveCurrentHomePackage()
+            if (resolvedAfterDisable != context.packageName) {
+                // Automatic rollback failsafe: never leave the TV without a verified Home launcher
+                val rollbackCmd = StringBuilder()
+                for (pkg in targets) {
+                    rollbackCmd.append("pm enable ").append(pkg).append("; ")
+                }
+                rollbackCmd.append("echo rollback_done")
+                adbClient.runShell(cleanHost, cleanPort, rollbackCmd.toString())
+                notifyLauncherStatusChanged()
+                emitDefaultLauncherAdbResult(
+                    requestId = requestId,
+                    ok = false,
+                    isDefaultHome = false,
+                    stockDisabled = false,
+                    needsStockDisable = false,
+                    currentHomePackage = resolveCurrentHomePackage(),
+                    message = "Automatická ochrana obnovila pôvodný launcher, pretože Android nepotvrdil Marse OS ako domovskú obrazovku. Televízor je v bezpečí."
+                )
+                return@execute
+            }
+
+            warmInstalledAppsCache()
+            notifyLauncherStatusChanged()
+            emitDefaultLauncherAdbResult(
+                requestId = requestId,
+                ok = true,
+                isDefaultHome = true,
+                stockDisabled = true,
+                needsStockDisable = false,
+                currentHomePackage = resolvedAfterDisable,
+                message = "Hotovo! Marse OS je teraz jediný aktívny predvolený launcher a tlačidlo Domov už neprepne do Google TV. Pôvodný launcher môžete kedykoľvek obnoviť jedným klikom."
+            )
+        }
+    }
+
+    @JavascriptInterface
+    fun restoreStockLauncherViaAdb(host: String, port: Int, requestId: String) {
+        val cleanHost = host.trim().ifEmpty { "127.0.0.1" }
+        val cleanPort = port.coerceIn(1, 65535)
+
+        adbExecutor.execute {
+            val targets = detectInstalledStockLaunchers().filter { PACKAGE_REGEX.matches(it) }
+            if (targets.isEmpty()) {
+                emitDefaultLauncherAdbResult(
+                    requestId = requestId,
+                    ok = false,
+                    isDefaultHome = resolveCurrentHomePackage() == context.packageName,
+                    stockDisabled = false,
+                    needsStockDisable = false,
+                    currentHomePackage = resolveCurrentHomePackage(),
+                    message = "V zariadení sa nenašiel žiadny pôvodný TV launcher na obnovenie."
+                )
+                return@execute
+            }
+
+            val cmd = StringBuilder()
+            for (pkg in targets) {
+                cmd.append("pm enable ").append(pkg).append("; ")
+            }
+            cmd.append("echo restored")
+
+            val res = adbClient.runShell(cleanHost, cleanPort, cmd.toString())
+            if (res.ok) {
+                try {
+                    Thread.sleep(300L)
+                } catch (e: InterruptedException) {
+                    // Ignore
+                }
+                warmInstalledAppsCache()
+                notifyLauncherStatusChanged()
+                val resolved = resolveCurrentHomePackage()
+                emitDefaultLauncherAdbResult(
+                    requestId = requestId,
+                    ok = true,
+                    isDefaultHome = resolved == context.packageName,
+                    stockDisabled = false,
+                    needsStockDisable = false,
+                    currentHomePackage = resolved,
+                    message = "Pôvodný Google TV launcher bol bezpečne znova zapnutý."
+                )
+            } else {
+                emitDefaultLauncherAdbResult(
+                    requestId = requestId,
+                    ok = false,
+                    isDefaultHome = resolveCurrentHomePackage() == context.packageName,
+                    stockDisabled = false,
+                    needsStockDisable = false,
+                    currentHomePackage = resolveCurrentHomePackage(),
+                    message = res.error
+                )
+            }
+        }
+    }
+
+    private fun canResolveSelfAsHome(): Boolean {
+        return try {
+            val intent = Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_HOME)
+            val matches = context.packageManager.queryIntentActivities(intent, PackageManager.MATCH_ALL)
+            matches.any { it.activityInfo?.packageName == context.packageName }
+        } catch (e: Exception) {
+            false
+        }
+    }
+
+    private fun canResolveSystemSettings(): Boolean {
+        return try {
+            val intent = Intent(Settings.ACTION_SETTINGS)
+            context.packageManager.resolveActivity(intent, PackageManager.MATCH_DEFAULT_ONLY) != null
+        } catch (e: Exception) {
+            false
+        }
+    }
+
+    private fun notifyLauncherStatusChanged() {
+        activity.runOnUiThread {
+            webView.evaluateJavascript(
+                "window.dispatchEvent(new CustomEvent('marse-launcher-status-changed'));",
+                null
+            )
+        }
+    }
+
+    private fun emitDefaultLauncherAdbResult(
+        requestId: String,
+        ok: Boolean,
+        isDefaultHome: Boolean,
+        stockDisabled: Boolean,
+        needsStockDisable: Boolean,
+        currentHomePackage: String,
+        message: String
+    ) {
+        val payload = JSONObject().apply {
+            put("requestId", requestId)
+            put("ok", ok)
+            put("isDefaultHome", isDefaultHome)
+            put("stockDisabled", stockDisabled)
+            put("needsStockDisable", needsStockDisable)
+            put("currentHomePackage", currentHomePackage)
+            put("message", message)
+            put("error", if (ok) "" else message)
+        }
+        emitNativeEvent("marse-default-launcher-adb", payload)
+    }
+
+    @JavascriptInterface
     fun setStockLauncherDisabled(disable: Boolean, host: String, port: Int, requestId: String) {
         adbExecutor.execute {
-            val targets = detectInstalledStockLaunchers()
+            val targets = detectInstalledStockLaunchers().filter { pkg ->
+                PACKAGE_REGEX.matches(pkg) && pkg != context.packageName && !isProtectedCorePackage(pkg)
+            }
             if (targets.isEmpty()) {
                 emitAdbError(requestId, "V tomto zariadení sa nenašiel žiadny pôvodný TV launcher na prepnutie.")
                 return@execute
             }
 
+            if (disable && (!canResolveSelfAsHome() || !canResolveSystemSettings())) {
+                emitAdbError(
+                    requestId,
+                    "Bezpečnostná kontrola neoverila Marse OS alebo systémové nastavenia TV. Pôvodný launcher zostal zapnutý."
+                )
+                return@execute
+            }
+
+            val selfComponent = "${context.packageName}/${MainActivity::class.java.name}"
             val cmdBuilder = StringBuilder()
+            if (disable) {
+                cmdBuilder.append("cmd role set-bypassing-role-qualification true 2>/dev/null; ")
+                cmdBuilder.append("cmd role add-role-holder --user 0 android.app.role.HOME ${context.packageName} 0 2>/dev/null; ")
+                cmdBuilder.append("cmd role add-role-holder --user 0 android.app.role.HOME ${context.packageName} 2>/dev/null; ")
+            }
             for (pkg in targets) {
-                if (!PACKAGE_REGEX.matches(pkg)) continue
                 if (disable) {
                     cmdBuilder.append("pm disable-user --user 0 ").append(pkg).append("; ")
                 } else {
@@ -1245,18 +1671,39 @@ class MarseAndroidBridge(
                 }
             }
             if (disable) {
-                cmdBuilder.append("cmd package set-home-activity os.marse.launcher/.MainActivity; ")
+                cmdBuilder.append("cmd package set-home-activity --user 0 $selfComponent 2>/dev/null; ")
+                cmdBuilder.append("cmd package set-home-activity $selfComponent 2>/dev/null; ")
             }
             cmdBuilder.append("echo done")
 
             val res = adbClient.runShell(host, port, cmdBuilder.toString())
             if (res.ok) {
+                try {
+                    Thread.sleep(400L)
+                } catch (e: InterruptedException) {
+                    // Ignore
+                }
+                if (disable && resolveCurrentHomePackage() != context.packageName) {
+                    val rollback = StringBuilder()
+                    for (pkg in targets) {
+                        rollback.append("pm enable ").append(pkg).append("; ")
+                    }
+                    rollback.append("echo rollback")
+                    adbClient.runShell(host, port, rollback.toString())
+                    notifyLauncherStatusChanged()
+                    emitAdbError(
+                        requestId,
+                        "Automatická ochrana vrátila pôvodný launcher, pretože Android nepotvrdil Marse OS ako domovskú plochu."
+                    )
+                    return@execute
+                }
                 warmInstalledAppsCache()
+                notifyLauncherStatusChanged()
                 val payload = JSONObject().apply {
                     put("requestId", requestId)
                     put("ok", true)
                     put("message", if (disable) {
-                        "Pôvodný TV launcher bol úplne vypnutý a Marse OS je nastavený ako hlavná plocha."
+                        "Pôvodný TV launcher bol bezpečne vypnutý a Marse OS je overený ako hlavná plocha (obnoviť ho môžete kedykoľvek jedným klikom)."
                     } else {
                         "Pôvodný TV launcher bol znova zapnutý."
                     })
@@ -1683,6 +2130,8 @@ class MarseAndroidBridge(
     }
 
     companion object {
+        private const val KEY_ADB_HOST = "marse_adb_host"
+        private const val KEY_ADB_PORT = "marse_adb_port"
         private val PACKAGE_REGEX = Regex("^[a-zA-Z0-9._]+$")
 
         private val STOCK_TV_LAUNCHERS = setOf(

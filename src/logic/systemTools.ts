@@ -492,3 +492,192 @@ export async function triggerNativeTvStandbyNow(
   };
 }
 
+export interface AdbDefaultLauncherResult {
+  ok: boolean;
+  isDefaultHome: boolean;
+  stockDisabled: boolean;
+  needsStockDisable: boolean;
+  currentHomePackage: string;
+  isPreview: boolean;
+  message: string;
+  error?: string;
+}
+
+export function parseDefaultLauncherAdbResult(
+  raw: Partial<AdbDefaultLauncherResult> | null | undefined
+): AdbDefaultLauncherResult {
+  if (!raw || typeof raw !== 'object') {
+    return {
+      ok: false,
+      isDefaultHome: false,
+      stockDisabled: false,
+      needsStockDisable: false,
+      currentHomePackage: '',
+      isPreview: false,
+      message: 'Lokálne ADB neodpovedalo v časovom limite.',
+      error: 'Lokálne ADB neodpovedalo v časovom limite.',
+    };
+  }
+
+  const ok = Boolean(raw.ok);
+  const message =
+    typeof raw.message === 'string' && raw.message.trim()
+      ? raw.message.trim()
+      : typeof raw.error === 'string' && raw.error.trim()
+        ? raw.error.trim()
+        : ok
+          ? 'Nastavenie predvoleného launchera cez ADB bolo úspešné.'
+          : 'Nastavenie predvoleného launchera cez ADB zlyhalo.';
+
+  return {
+    ok,
+    isDefaultHome: Boolean(raw.isDefaultHome),
+    stockDisabled: Boolean(raw.stockDisabled),
+    needsStockDisable: Boolean(raw.needsStockDisable),
+    currentHomePackage:
+      typeof raw.currentHomePackage === 'string' ? raw.currentHomePackage.trim() : '',
+    isPreview: Boolean(raw.isPreview),
+    message,
+    error: ok ? undefined : typeof raw.error === 'string' && raw.error.trim() ? raw.error.trim() : message,
+  };
+}
+
+export async function forceDefaultLauncherViaAdb(
+  disableStockLauncher: boolean
+): Promise<AdbDefaultLauncherResult> {
+  const bridge = getNativeBridge();
+  if (!bridge || typeof bridge.forceDefaultLauncherViaAdb !== 'function') {
+    if (!disableStockLauncher) {
+      return {
+        ok: true,
+        isDefaultHome: false,
+        stockDisabled: false,
+        needsStockDisable: true,
+        currentHomePackage: 'com.google.android.apps.tv.launcherx',
+        isPreview: true,
+        message:
+          'Ukážkový režim: na TV najprv skúsi Marse OS vynútiť rolu Domov bez vypnutia Google TV. Ak to Google TV / TCL zablokuje, ponúkne bezpečné uspanie Google TV launchera s automatickou ochranou.',
+      };
+    }
+    return {
+      ok: true,
+      isDefaultHome: true,
+      stockDisabled: true,
+      needsStockDisable: false,
+      currentHomePackage: 'os.marse.launcher',
+      isPreview: true,
+      message:
+        'Ukážkový režim: Marse OS je nastavený ako hlavný launcher a Google TV launcher bol bezpečne uspaný (kedykoľvek ho obnovíte jedným klikom).',
+    };
+  }
+
+  const { host, port } = readSavedAdbEndpoint();
+  const reqId = `home-adb-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`;
+  const detail = await awaitNativeEvent<Partial<AdbDefaultLauncherResult> & { requestId?: string }>(
+    'marse-default-launcher-adb',
+    reqId,
+    () => bridge.forceDefaultLauncherViaAdb?.(disableStockLauncher, host, port, reqId),
+    26000
+  );
+  return parseDefaultLauncherAdbResult(detail);
+}
+
+export async function restoreStockLauncherViaAdb(): Promise<AdbDefaultLauncherResult> {
+  const bridge = getNativeBridge();
+  if (!bridge || typeof bridge.restoreStockLauncherViaAdb !== 'function') {
+    return {
+      ok: true,
+      isDefaultHome: false,
+      stockDisabled: false,
+      needsStockDisable: false,
+      currentHomePackage: 'com.google.android.apps.tv.launcherx',
+      isPreview: true,
+      message: 'Ukážkový režim: pôvodný Google TV launcher bol bezpečne znova zapnutý.',
+    };
+  }
+
+  const { host, port } = readSavedAdbEndpoint();
+  const reqId = `restore-home-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`;
+  const detail = await awaitNativeEvent<Partial<AdbDefaultLauncherResult> & { requestId?: string }>(
+    'marse-default-launcher-adb',
+    reqId,
+    () => bridge.restoreStockLauncherViaAdb?.(host, port, reqId),
+    22000
+  );
+  return parseDefaultLauncherAdbResult(detail);
+}
+
+export interface AdbConnectionState {
+  connected: boolean;
+  host: string;
+  port: number;
+}
+
+export function parseAdbConnectionStateJson(rawJson: string): AdbConnectionState {
+  const fallback: AdbConnectionState = { connected: false, host: '127.0.0.1', port: 5555 };
+  if (!rawJson) return fallback;
+  try {
+    const parsed = JSON.parse(rawJson) as Partial<AdbConnectionState>;
+    return {
+      connected: Boolean(parsed.connected),
+      host:
+        typeof parsed.host === 'string' && parsed.host.trim()
+          ? parsed.host.trim()
+          : '127.0.0.1',
+      port:
+        typeof parsed.port === 'number' && Number.isFinite(parsed.port)
+          ? Math.max(1, Math.min(65535, Math.round(parsed.port)))
+          : 5555,
+    };
+  } catch {
+    return fallback;
+  }
+}
+
+export function readNativeAdbConnectionState(): AdbConnectionState {
+  const bridge = getNativeBridge();
+  const saved = readSavedAdbEndpoint();
+  if (!bridge || typeof bridge.getAdbConnectionStateJson !== 'function') {
+    return { connected: false, host: saved.host, port: saved.port };
+  }
+  try {
+    return parseAdbConnectionStateJson(bridge.getAdbConnectionStateJson());
+  } catch {
+    return { connected: false, host: saved.host, port: saved.port };
+  }
+}
+
+export async function ensureNativeAdbConnected(
+  host: string,
+  port: number
+): Promise<AdbActionResult> {
+  const bridge = getNativeBridge();
+  if (!bridge || typeof bridge.ensureLocalAdbConnected !== 'function') {
+    return {
+      ok: true,
+      message: `Lokálne ADB pripravené pre ${host}:${port} (automatické pripojenie aktívne v Android TV aplikácii).`,
+    };
+  }
+  const reqId = `adb-auto-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`;
+  const detail = await awaitNativeEvent<AdbActionResult & { requestId?: string }>(
+    'marse-adb-action',
+    reqId,
+    () => bridge.ensureLocalAdbConnected?.(host, port, reqId),
+    10000
+  );
+  if (!detail) {
+    return {
+      ok: false,
+      message: 'Lokálne ADB neodpovedalo pri automatickom pripojení.',
+      error: 'Lokálne ADB neodpovedalo pri automatickom pripojení.',
+    };
+  }
+  return {
+    ok: Boolean(detail.ok),
+    message: detail.message || detail.error || '',
+    error: detail.error,
+  };
+}
+
+
+

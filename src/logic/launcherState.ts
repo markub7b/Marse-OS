@@ -34,7 +34,7 @@ export function createDefaultWidgets(): WidgetInstance[] {
     {
       id: 'w-weather',
       type: 'weather',
-      config: { cityId: 'bratislava' },
+      config: { cityId: 'auto' },
     },
   ];
 }
@@ -61,7 +61,7 @@ export function createDefaultSettings(): LauncherSettings {
     updateRepo: '',
     deviceModePreference: 'auto',
     phoneLayout: 'list',
-    phoneWeatherCityId: 'bratislava',
+    phoneWeatherCityId: 'auto',
   };
 }
 
@@ -370,7 +370,7 @@ export function deleteCustomApp(state: LauncherState, appId: string): LauncherSt
 export function createDefaultWidgetConfig(type: WidgetType): WidgetConfig {
   switch (type) {
     case 'weather':
-      return { cityId: 'bratislava' };
+      return { cityId: 'auto' };
     case 'media':
       return { trackIndex: 0, isPlaying: false };
     case 'sleepTimer':

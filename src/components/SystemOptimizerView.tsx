@@ -1,4 +1,4 @@
-import { useCallback, useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useState } from 'react';
 import {
   CheckCircle2,
   Cpu,
@@ -18,9 +18,13 @@ import {
 } from 'lucide-react';
 import { getNativeBridge } from '../logic/androidBridge';
 import {
+  ADB_HOST_STORAGE_KEY,
+  ensureNativeAdbConnected,
   formatBytesSk,
   ManageablePackage,
   readManageablePackages,
+  readNativeAdbConnectionState,
+  readSavedAdbEndpoint,
   readSystemHealth,
   runNativeAdbAction,
   runNativeQuickOptimize,
@@ -30,31 +34,13 @@ import { TvTextInput } from './TvTextInput';
 
 type DebloatFilter = 'recommended' | 'system' | 'disabled' | 'all';
 
-const ADB_HOST_STORAGE_KEY = 'marse-os.adb.endpoint.v1';
-
-function readSavedAdbEndpoint(): { host: string; port: number } {
-  try {
-    const raw = window.localStorage.getItem(ADB_HOST_STORAGE_KEY);
-    if (!raw) return { host: '127.0.0.1', port: 5555 };
-    const parsed = JSON.parse(raw) as { host?: string; port?: number };
-    return {
-      host: typeof parsed.host === 'string' && parsed.host.trim() ? parsed.host.trim() : '127.0.0.1',
-      port:
-        typeof parsed.port === 'number' && Number.isFinite(parsed.port)
-          ? Math.max(1, Math.min(65535, Math.round(parsed.port)))
-          : 5555,
-    };
-  } catch {
-    return { host: '127.0.0.1', port: 5555 };
-  }
-}
-
 interface SystemOptimizerViewProps {
   onShowToast?: (message: string) => void;
 }
 
 export function SystemOptimizerView({ onShowToast }: SystemOptimizerViewProps) {
   const initialEndpoint = useMemo(() => readSavedAdbEndpoint(), []);
+  const initialAdbState = useMemo(() => readNativeAdbConnectionState(), []);
   const [health, setHealth] = useState<SystemHealthSnapshot>(() => readSystemHealth());
   const [packages, setPackages] = useState<ManageablePackage[]>(() => readManageablePackages());
 
@@ -62,9 +48,10 @@ export function SystemOptimizerView({ onShowToast }: SystemOptimizerViewProps) {
   const [optimizing, setOptimizing] = useState(false);
   const [lastCleanSummary, setLastCleanSummary] = useState<string | null>(null);
 
-  const [adbHost, setAdbHost] = useState(initialEndpoint.host);
-  const [adbPort, setAdbPort] = useState(String(initialEndpoint.port));
-  const [adbConnected, setAdbConnected] = useState(false);
+  const [adbHost, setAdbHost] = useState(initialEndpoint.host || initialAdbState.host);
+  const [adbPort, setAdbPort] = useState(String(initialEndpoint.port || initialAdbState.port));
+  const [adbConnected, setAdbConnected] = useState(initialAdbState.connected);
+  const [adbAutoConnecting, setAdbAutoConnecting] = useState(false);
   const [adbBusy, setAdbBusy] = useState<string | null>(null);
   const [adbMessage, setAdbMessage] = useState<{ ok: boolean; text: string } | null>(null);
   const [fastAnimationsActive, setFastAnimationsActive] = useState(false);
@@ -74,6 +61,33 @@ export function SystemOptimizerView({ onShowToast }: SystemOptimizerViewProps) {
 
   const parsedPort = Math.max(1, Math.min(65535, parseInt(adbPort, 10) || 5555));
   const cleanHost = adbHost.trim() || '127.0.0.1';
+
+  // Auto-reconnect Local ADB silently when opening Maintenance or returning from sleep/apps
+  useEffect(() => {
+    const onAdbStatus = (event: Event) => {
+      const detail = (event as CustomEvent<{ connected?: boolean }>).detail;
+      if (detail && typeof detail.connected === 'boolean') {
+        setAdbConnected(detail.connected);
+      }
+    };
+    window.addEventListener('marse-adb-status', onAdbStatus);
+
+    const bridge = getNativeBridge();
+    let cancelled = false;
+    if (bridge) {
+      setAdbAutoConnecting(true);
+      void ensureNativeAdbConnected(cleanHost, parsedPort).then((res) => {
+        if (cancelled) return;
+        setAdbAutoConnecting(false);
+        setAdbConnected(res.ok);
+      });
+    }
+
+    return () => {
+      cancelled = true;
+      window.removeEventListener('marse-adb-status', onAdbStatus);
+    };
+  }, [cleanHost, parsedPort]);
 
   const saveEndpoint = useCallback((host: string, port: number) => {
     try {
@@ -92,6 +106,7 @@ export function SystemOptimizerView({ onShowToast }: SystemOptimizerViewProps) {
   }, []);
 
   const handleQuickOptimize = async () => {
+    if (optimizing) return;
     setOptimizing(true);
     setLastCleanSummary(null);
     saveEndpoint(cleanHost, parsedPort);
@@ -127,6 +142,7 @@ export function SystemOptimizerView({ onShowToast }: SystemOptimizerViewProps) {
   };
 
   const handleCleanDownloadsOnly = async () => {
+    if (adbBusy === 'downloads') return;
     setAdbBusy('downloads');
     saveEndpoint(cleanHost, parsedPort);
     const bridge = getNativeBridge();
@@ -147,6 +163,7 @@ export function SystemOptimizerView({ onShowToast }: SystemOptimizerViewProps) {
   };
 
   const handleConnectAdb = async () => {
+    if (adbBusy === 'connect') return;
     setAdbBusy('connect');
     saveEndpoint(cleanHost, parsedPort);
     const bridge = getNativeBridge();
@@ -163,6 +180,7 @@ export function SystemOptimizerView({ onShowToast }: SystemOptimizerViewProps) {
   };
 
   const handleToggleStockLauncher = async (disable: boolean) => {
+    if (adbBusy === 'stock-launcher' || (disable && !health.anyStockLauncherEnabled)) return;
     setAdbBusy('stock-launcher');
     saveEndpoint(cleanHost, parsedPort);
     const bridge = getNativeBridge();
@@ -193,6 +211,7 @@ export function SystemOptimizerView({ onShowToast }: SystemOptimizerViewProps) {
   };
 
   const handleToggleFastAnimations = async (fast: boolean) => {
+    if (adbBusy === 'animations') return;
     setAdbBusy('animations');
     saveEndpoint(cleanHost, parsedPort);
     const bridge = getNativeBridge();
@@ -212,6 +231,7 @@ export function SystemOptimizerView({ onShowToast }: SystemOptimizerViewProps) {
   };
 
   const handleTogglePackage = async (pkg: ManageablePackage) => {
+    if (adbBusy === pkg.packageId) return;
     const nextEnabled = !pkg.isEnabled;
     setAdbBusy(pkg.packageId);
     saveEndpoint(cleanHost, parsedPort);
@@ -403,9 +423,11 @@ export function SystemOptimizerView({ onShowToast }: SystemOptimizerViewProps) {
             <button
               type="button"
               data-tv-id="opt-quick-clean-btn"
-              disabled={optimizing}
+              aria-disabled={optimizing}
               onClick={handleQuickOptimize}
-              className="tv-focusable inline-flex items-center justify-center gap-2.5 px-6 py-3.5 min-h-[52px] text-sm font-semibold rounded-2xl bg-white text-zinc-950 hover:bg-zinc-200 disabled:opacity-60 whitespace-nowrap"
+              className={`tv-focusable inline-flex items-center justify-center gap-2.5 px-6 py-3.5 min-h-[52px] text-sm font-semibold rounded-2xl bg-white text-zinc-950 hover:bg-zinc-200 whitespace-nowrap ${
+                optimizing ? 'opacity-65' : ''
+              }`}
             >
               <Zap className={`w-4 h-4 shrink-0 ${optimizing ? 'animate-pulse' : ''}`} aria-hidden="true" />
               <span>{optimizing ? 'Čistím a optimalizujem TV...' : 'Vyčistiť a zrýchliť TV'}</span>
@@ -414,9 +436,11 @@ export function SystemOptimizerView({ onShowToast }: SystemOptimizerViewProps) {
             <button
               type="button"
               data-tv-id="opt-clean-downloads-btn"
-              disabled={adbBusy === 'downloads'}
+              aria-disabled={adbBusy === 'downloads'}
               onClick={handleCleanDownloadsOnly}
-              className="tv-focusable inline-flex items-center justify-center gap-2 px-4 py-3 min-h-[52px] text-sm font-medium rounded-2xl bg-white/[0.08] text-zinc-100 hover:bg-white/[0.15] border border-white/12 whitespace-nowrap"
+              className={`tv-focusable inline-flex items-center justify-center gap-2 px-4 py-3 min-h-[52px] text-sm font-medium rounded-2xl bg-white/[0.08] text-zinc-100 hover:bg-white/[0.15] border border-white/12 whitespace-nowrap ${
+                adbBusy === 'downloads' ? 'opacity-60' : ''
+              }`}
             >
               <Trash2 className="w-4 h-4 shrink-0" aria-hidden="true" />
               <span>{adbBusy === 'downloads' ? 'Mažem Download...' : 'Vyprázdniť Download'}</span>
@@ -480,16 +504,21 @@ export function SystemOptimizerView({ onShowToast }: SystemOptimizerViewProps) {
               </h2>
             </div>
             <span
+              data-testid="adb-connection-badge"
               className={`text-xs font-medium ${
                 adbConnected ? 'text-emerald-300' : 'text-zinc-400'
               }`}
             >
-              {adbConnected ? 'Pripojené' : 'Nepripojené'}
+              {adbConnected
+                ? 'Pripojené (automaticky)'
+                : adbAutoConnecting
+                  ? 'Overujem ADB...'
+                  : 'Nepripojené (auto-pokus pri štarte)'}
             </span>
           </div>
 
           <p className="text-sm text-zinc-300 leading-relaxed">
-            Lokálne ADB umožní Marse OS priamo v televízore hĺbkovo mazať vyrovnávaciu pamäť všetkých aplikácií, vypnúť pôvodný launcher a zakázať predinštalované aplikácie — bez potreby počítača.
+            Marse OS sa pri štarte a po prebudení TV automaticky pripája k lokálnemu ADB (a pri výpadku sa sám znovu pripojí). Umožňuje hĺbkové čistenie cache, uspanie pôvodného launchera, reálne uspanie TV aj debloat bez počítača.
           </p>
 
           <div className="grid grid-cols-3 gap-2.5">
@@ -527,12 +556,20 @@ export function SystemOptimizerView({ onShowToast }: SystemOptimizerViewProps) {
             <button
               type="button"
               data-tv-id="opt-connect-adb-btn"
-              disabled={adbBusy === 'connect'}
+              aria-disabled={adbBusy === 'connect'}
               onClick={handleConnectAdb}
-              className="tv-focusable inline-flex items-center gap-2 px-4 py-2.5 min-h-[44px] text-xs font-semibold rounded-xl bg-white text-zinc-950 hover:bg-zinc-200 disabled:opacity-60 whitespace-nowrap"
+              className={`tv-focusable inline-flex items-center gap-2 px-4 py-2.5 min-h-[44px] text-xs font-semibold rounded-xl bg-white text-zinc-950 hover:bg-zinc-200 whitespace-nowrap ${
+                adbBusy === 'connect' ? 'opacity-65' : ''
+              }`}
             >
               <Terminal className="w-4 h-4 shrink-0" aria-hidden="true" />
-              <span>{adbBusy === 'connect' ? 'Pripájam...' : 'Pripojiť lokálne ADB'}</span>
+              <span>
+                {adbBusy === 'connect'
+                  ? 'Pripájam...'
+                  : adbConnected
+                    ? 'Overiť pripojenie ADB'
+                    : 'Pripojiť lokálne ADB'}
+              </span>
             </button>
 
             <button
@@ -574,16 +611,18 @@ export function SystemOptimizerView({ onShowToast }: SystemOptimizerViewProps) {
             </div>
 
             <p className="text-sm text-zinc-300 leading-relaxed">
-              Pôvodný Google TV / TCL launcher na pozadí stále načítava reklamy a zaberá stovky MB pamäte RAM. Cez lokálne ADB ho môžete bezpečne vypnúť — Marse OS zostane jediným launcherom a kedykoľvek ho viete jedným klikom znova zapnúť.
+              Pôvodný Google TV / TCL launcher na pozadí zaberá stovky MB pamäte RAM a vracia vás späť z tlačidla Domov. Cez lokálne ADB ho môžete bezpečne uspať — Marse OS najprv overí domovskú plochu aj nastavenia TV, pri chybe ho automaticky sám obnoví a kedykoľvek ho vrátite jedným klikom.
             </p>
 
             <div className="flex flex-wrap items-center gap-2.5">
               <button
                 type="button"
                 data-tv-id="opt-disable-stock-launcher-btn"
-                disabled={adbBusy === 'stock-launcher' || !health.anyStockLauncherEnabled}
+                aria-disabled={adbBusy === 'stock-launcher' || !health.anyStockLauncherEnabled}
                 onClick={() => handleToggleStockLauncher(true)}
-                className="tv-focusable inline-flex items-center gap-2 px-4 py-2.5 min-h-[44px] text-xs font-semibold rounded-xl bg-white text-zinc-950 hover:bg-zinc-200 disabled:opacity-45 whitespace-nowrap"
+                className={`tv-focusable inline-flex items-center gap-2 px-4 py-2.5 min-h-[44px] text-xs font-semibold rounded-xl bg-white text-zinc-950 hover:bg-zinc-200 whitespace-nowrap ${
+                  adbBusy === 'stock-launcher' || !health.anyStockLauncherEnabled ? 'opacity-45' : ''
+                }`}
               >
                 <PowerOff className="w-4 h-4 shrink-0" aria-hidden="true" />
                 <span>
@@ -596,9 +635,11 @@ export function SystemOptimizerView({ onShowToast }: SystemOptimizerViewProps) {
               <button
                 type="button"
                 data-tv-id="opt-enable-stock-launcher-btn"
-                disabled={adbBusy === 'stock-launcher'}
+                aria-disabled={adbBusy === 'stock-launcher'}
                 onClick={() => handleToggleStockLauncher(false)}
-                className="tv-focusable inline-flex items-center gap-2 px-4 py-2.5 min-h-[44px] text-xs font-medium rounded-xl bg-white/[0.08] text-zinc-100 hover:bg-white/[0.15] border border-white/12 whitespace-nowrap"
+                className={`tv-focusable inline-flex items-center gap-2 px-4 py-2.5 min-h-[44px] text-xs font-medium rounded-xl bg-white/[0.08] text-zinc-100 hover:bg-white/[0.15] border border-white/12 whitespace-nowrap ${
+                  adbBusy === 'stock-launcher' ? 'opacity-60' : ''
+                }`}
               >
                 <RotateCcw className="w-4 h-4 shrink-0" aria-hidden="true" />
                 <span>Obnoviť pôvodný</span>
@@ -620,13 +661,13 @@ export function SystemOptimizerView({ onShowToast }: SystemOptimizerViewProps) {
             <button
               type="button"
               data-tv-id="opt-fast-animations-btn"
-              disabled={adbBusy === 'animations'}
+              aria-disabled={adbBusy === 'animations'}
               onClick={() => handleToggleFastAnimations(!fastAnimationsActive)}
               className={`tv-focusable px-4 py-2.5 min-h-[44px] text-xs font-semibold rounded-xl whitespace-nowrap shrink-0 border ${
                 fastAnimationsActive
                   ? 'bg-white text-zinc-950 border-white'
                   : 'bg-white/[0.08] text-white border-white/15 hover:bg-white/[0.15]'
-              }`}
+              } ${adbBusy === 'animations' ? 'opacity-60' : ''}`}
             >
               {fastAnimationsActive ? 'Obnoviť 1,0×' : 'Zrýchliť na 0,5×'}
             </button>
@@ -756,13 +797,13 @@ export function SystemOptimizerView({ onShowToast }: SystemOptimizerViewProps) {
                     <button
                       type="button"
                       data-tv-id={`debloat-toggle-${pkg.packageId}`}
-                      disabled={busy}
+                      aria-disabled={busy}
                       onClick={() => handleTogglePackage(pkg)}
                       className={`tv-focusable px-3.5 py-2 min-h-[40px] text-xs font-semibold rounded-xl whitespace-nowrap border ${
                         pkg.isEnabled
                           ? 'bg-red-500/18 text-red-200 border-red-400/25 hover:bg-red-500/30'
                           : 'bg-emerald-500/18 text-emerald-200 border-emerald-400/25 hover:bg-emerald-500/30'
-                      }`}
+                      } ${busy ? 'opacity-60' : ''}`}
                     >
                       {busy
                         ? 'Pracujem...'

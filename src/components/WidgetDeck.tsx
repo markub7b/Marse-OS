@@ -7,6 +7,7 @@ import {
   Cloud,
   Globe2,
   ListChecks,
+  MapPin,
   Pause,
   Play,
   Plus,
@@ -19,9 +20,9 @@ import {
 import {
   AMBIENT_TRACKS,
   TV_INPUT_SOURCES,
-  WEATHER_CITIES,
   WIDGET_CATALOG,
 } from '../data/catalog';
+import { getNextWeatherCityId, LiveWeatherSnapshot } from '../logic/weather';
 import { NoteEntry, SleepEndAction, WidgetConfig, WidgetInstance } from '../types/launcher';
 import {
   NightModeCard,
@@ -37,6 +38,7 @@ interface WidgetDeckProps {
   seniorMode: boolean;
   highContrast: boolean;
   now: Date;
+  liveWeather: LiveWeatherSnapshot;
   onOpenAddWidget: () => void;
   onMoveWidget: (widgetId: string, dir: 'left' | 'right') => void;
   onRemoveWidget: (widgetId: string) => void;
@@ -53,41 +55,40 @@ function formatDuration(sec: number): string {
 
 function WeatherCard({
   widget,
+  liveWeather,
   seniorMode,
   onUpdate,
 }: {
   widget: WidgetInstance;
+  liveWeather: LiveWeatherSnapshot;
   seniorMode: boolean;
   onUpdate: (patch: Partial<WidgetConfig>) => void;
 }) {
-  const cityIndex = Math.max(
-    0,
-    WEATHER_CITIES.findIndex((c) => c.id === widget.config.cityId)
-  );
-  const city = WEATHER_CITIES[cityIndex] ?? WEATHER_CITIES[0];
-
   const handleCycleCity = () => {
-    const next = WEATHER_CITIES[(cityIndex + 1) % WEATHER_CITIES.length];
-    onUpdate({ cityId: next.id });
+    onUpdate({ cityId: getNextWeatherCityId(widget.config.cityId) });
   };
 
   return (
     <div className="flex flex-col justify-between h-full">
       <div className="flex items-start justify-between gap-3">
-        <div>
+        <div className="min-w-0">
           <p className={`${seniorMode ? 'text-sm font-semibold text-zinc-200' : 'text-xs font-medium text-zinc-400'}`}>
-            Počasie
+            Počasie {liveWeather.isAuto ? '· Podľa polohy' : ''}
           </p>
           <button
             type="button"
             data-tv-id={`widget-city-${widget.id}`}
+            data-testid="widget-weather-city"
             onClick={handleCycleCity}
-            aria-label={`Zmeniť mesto počasia, aktuálne ${city.name}`}
-            className={`tv-focusable mt-0.5 font-semibold text-white hover:text-zinc-200 rounded-sm text-left ${
+            aria-label={`Zmeniť mesto počasia, aktuálne ${liveWeather.name}`}
+            className={`tv-focusable mt-0.5 inline-flex items-center gap-1.5 font-semibold text-white hover:text-zinc-200 rounded-sm text-left max-w-full ${
               seniorMode ? 'text-lg underline decoration-white/30 underline-offset-4' : 'text-base'
             }`}
           >
-            {city.name}
+            {liveWeather.isAuto && (
+              <MapPin className="w-3.5 h-3.5 text-emerald-300 shrink-0" aria-hidden="true" />
+            )}
+            <span className="truncate">{liveWeather.name}</span>
           </button>
         </div>
         <Cloud className="w-5 h-5 text-zinc-300 shrink-0" aria-hidden="true" />
@@ -99,18 +100,18 @@ function WeatherCard({
             seniorMode ? 'text-5xl' : 'text-4xl'
           }`}
         >
-          {city.tempC}°
+          {liveWeather.tempC}°
         </span>
         <div className="text-right text-xs text-zinc-300">
-          <p className="text-white font-medium">{city.condition}</p>
+          <p className="text-white font-medium">{liveWeather.condition}</p>
           <p className="mt-0.5 text-zinc-400 tabular-nums">
-            Pocitovo {city.feelsLikeC}° · {city.windKmh} km/h
+            Pocitovo {liveWeather.feelsLikeC}° · {liveWeather.windKmh} km/h
           </p>
         </div>
       </div>
 
       <div className="grid grid-cols-3 gap-2 pt-3 border-t border-white/[0.08]">
-        {city.forecast.map((slot) => (
+        {liveWeather.forecast.map((slot) => (
           <div key={slot.time} className="text-center">
             <p className="text-xs text-zinc-400 tabular-nums">{slot.time}</p>
             <p className="mt-0.5 text-sm font-medium text-zinc-100 tabular-nums">
@@ -484,6 +485,7 @@ export const WidgetDeck = memo(function WidgetDeck({
   seniorMode,
   highContrast,
   now,
+  liveWeather,
   onOpenAddWidget,
   onMoveWidget,
   onRemoveWidget,
@@ -640,6 +642,7 @@ export const WidgetDeck = memo(function WidgetDeck({
                   {widget.type === 'weather' && (
                     <WeatherCard
                       widget={widget}
+                      liveWeather={liveWeather}
                       seniorMode={seniorMode}
                       onUpdate={(patch) => onUpdateWidgetConfig(widget.id, patch)}
                     />

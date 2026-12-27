@@ -19,13 +19,14 @@ export interface SpatialRect {
 export function findNextSpatialFocus(
   currentId: string | null,
   candidates: SpatialRect[],
-  direction: DpadDirection
+  direction: DpadDirection,
+  fallbackOrigin?: SpatialRect | null
 ): string | null {
   const visible = candidates.filter((c) => c.width > 0 && c.height > 0);
   if (visible.length === 0) return null;
-  if (!currentId) return visible[0].id;
 
-  const current = visible.find((c) => c.id === currentId);
+  const matchedCurrent = currentId ? visible.find((c) => c.id === currentId) : undefined;
+  const current = matchedCurrent ?? (fallbackOrigin && fallbackOrigin.width > 0 && fallbackOrigin.height > 0 ? fallbackOrigin : undefined);
   if (!current) return visible[0].id;
 
   const cLeft = current.left;
@@ -54,7 +55,9 @@ export function findNextSpatialFocus(
             return direction === 'ArrowDown' ? iy > cy + 6 : iy < cy - 6;
           });
 
-    if (pool.length === 0) return current.id;
+    if (pool.length === 0) {
+      return matchedCurrent ? matchedCurrent.id : visible[0].id;
+    }
 
     let bestId: string | null = null;
     let bestScore = Number.POSITIVE_INFINITY;
@@ -65,13 +68,11 @@ export function findNextSpatialFocus(
       const iTop = item.top;
       const iBottom = item.top + item.height;
       const ix = iLeft + item.width / 2;
-      const iy = iTop + item.height / 2;
 
       const vGap =
         direction === 'ArrowDown'
           ? Math.max(0, iTop - cBottom)
           : Math.max(0, cTop - iBottom);
-      const dy = Math.abs(iy - cy);
       const dx = Math.abs(ix - cx);
 
       const hOverlap = Math.min(cRight, iRight) - Math.max(cLeft, iLeft);
@@ -79,14 +80,14 @@ export function findNextSpatialFocus(
 
       let score = 0;
       if (hOverlap > 0) {
-        // Directly aligned in the column: prefer centered items without punishing wide buttons
-        score = vGap * 1.32 + Math.min(dx, 220) * 0.14;
+        // Directly aligned in the column: prefer centered items without skipping closer rows
+        score = vGap * 1.45 + Math.min(dx, 200) * 0.12;
       } else {
-        // Horizontally offset: moderate penalty so immediate lower/upper rows are never skipped
+        // Horizontally offset: gentle penalty so the immediately adjacent upper/lower row is never vaulted over
         score =
-          vGap * 1.45 +
-          Math.min(hGap, 240) * 0.62 +
-          Math.max(0, hGap - 240) * 0.42;
+          vGap * 1.6 +
+          Math.min(hGap, 240) * 0.72 +
+          Math.max(0, hGap - 240) * 0.25;
       }
 
       if (score < bestScore) {
@@ -95,7 +96,7 @@ export function findNextSpatialFocus(
       }
     }
 
-    return bestId ?? current.id;
+    return bestId ?? (matchedCurrent ? matchedCurrent.id : visible[0].id);
   }
 
   // Horizontal navigation (ArrowLeft / ArrowRight)

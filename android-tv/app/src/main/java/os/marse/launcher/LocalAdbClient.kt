@@ -50,8 +50,37 @@ class LocalAdbClient(private val context: Context) {
         connectTimeoutMs: Int = 3000,
         authTimeoutMs: Int = 18000
     ): AdbShellResult {
-        val safeHost = host.trim().ifEmpty { "127.0.0.1" }
+        val primaryHost = host.trim().ifEmpty { "127.0.0.1" }
         val safePort = port.coerceIn(1, 65535)
+
+        val first = runShellOnce(primaryHost, safePort, command, connectTimeoutMs, authTimeoutMs)
+        if (first.ok) return first
+
+        // Auto-recover from transient socket reset after TV sleep or adbd restart
+        try {
+            Thread.sleep(240L)
+        } catch (e: InterruptedException) {
+            // Ignore
+        }
+        val retry = runShellOnce(primaryHost, safePort, command, connectTimeoutMs, authTimeoutMs)
+        if (retry.ok) return retry
+
+        // If user saved a stale LAN IP that changed via DHCP, try local TV loopback automatically
+        if (primaryHost != "127.0.0.1") {
+            val loopback = runShellOnce("127.0.0.1", safePort, command, 1800, authTimeoutMs)
+            if (loopback.ok) return loopback
+        }
+
+        return retry
+    }
+
+    private fun runShellOnce(
+        safeHost: String,
+        safePort: Int,
+        command: String,
+        connectTimeoutMs: Int,
+        authTimeoutMs: Int
+    ): AdbShellResult {
         var socket: Socket? = null
         return try {
             val keyPair = loadOrCreateKeyPair()

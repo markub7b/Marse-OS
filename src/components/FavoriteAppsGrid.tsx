@@ -90,7 +90,7 @@ export const FavoriteAppsGrid = memo(function FavoriteAppsGrid({
             <div
               key={app.id}
               className="marse-stagger-item relative group"
-              style={{ animationDelay: `${Math.min(index * 24, 170)}ms` }}
+              style={{ animationDelay: `${Math.min(index * 16, 110)}ms` }}
               data-testid={`fav-tile-${app.id}`}
             >
               {editMode ? (
@@ -167,25 +167,13 @@ export const FavoriteAppsGrid = memo(function FavoriteAppsGrid({
                       : `linear-gradient(156deg, ${app.surfaceHex}EA 0%, rgba(9,11,18,0.96) 100%)`,
                   }}
                 >
-                  {/* Layered Brand Aura Bloom (brightens dramatically on focus) */}
+                  {/* Layered Brand Aura Bloom (brightens cleanly on focus) */}
                   {!highContrast && (
                     <span
                       aria-hidden="true"
                       className="tv-tile-bloom pointer-events-none absolute inset-0"
                       style={{
-                        background: `radial-gradient(circle at 20% 18%, ${app.accentHex}4A 0%, ${app.accentHex}16 38%, transparent 70%)`,
-                      }}
-                    />
-                  )}
-
-                  {/* Diagonal Specular Glass Sheen Sweep on Focus */}
-                  {!highContrast && (
-                    <span
-                      aria-hidden="true"
-                      className="tv-tile-sheen pointer-events-none absolute inset-y-0 left-0 w-1/2"
-                      style={{
-                        background:
-                          'linear-gradient(90deg, transparent 0%, rgba(255,255,255,0.22) 50%, transparent 100%)',
+                        background: `radial-gradient(circle at 20% 18%, ${app.accentHex}46 0%, ${app.accentHex}14 38%, transparent 70%)`,
                       }}
                     />
                   )}

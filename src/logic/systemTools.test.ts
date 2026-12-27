@@ -1,12 +1,16 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {
+  forceDefaultLauncherViaAdb,
   formatBytesSk,
   getDisplaySubtitle,
   isTechnicalPackageId,
+  parseAdbConnectionStateJson,
+  parseDefaultLauncherAdbResult,
   parseManageablePackagesJson,
   parseNativeSleepTimerStateJson,
   parseSystemHealthJson,
+  restoreStockLauncherViaAdb,
   triggerNativeTvStandbyNow,
 } from './systemTools';
 
@@ -102,3 +106,63 @@ test('triggerNativeTvStandbyNow returns clean preview fallback outside Android T
   assert.ok(res.message.includes('pohotovostného režimu'));
 });
 
+test('parseDefaultLauncherAdbResult handles native role success, strict Google TV lock, and timeout errors', () => {
+  const roleOnly = parseDefaultLauncherAdbResult({
+    ok: true,
+    isDefaultHome: true,
+    stockDisabled: false,
+    needsStockDisable: false,
+    currentHomePackage: 'os.marse.launcher',
+    message: 'Hotovo cez ADB',
+  });
+  assert.equal(roleOnly.ok, true);
+  assert.equal(roleOnly.isDefaultHome, true);
+  assert.equal(roleOnly.stockDisabled, false);
+  assert.equal(roleOnly.needsStockDisable, false);
+
+  const locked = parseDefaultLauncherAdbResult({
+    ok: true,
+    isDefaultHome: false,
+    stockDisabled: false,
+    needsStockDisable: true,
+    currentHomePackage: 'com.google.android.apps.tv.launcherx',
+    message: 'Google TV blokuje zmenu',
+  });
+  assert.equal(locked.ok, true);
+  assert.equal(locked.needsStockDisable, true);
+  assert.equal(locked.isDefaultHome, false);
+
+  const timeout = parseDefaultLauncherAdbResult(null);
+  assert.equal(timeout.ok, false);
+  assert.ok(timeout.error && timeout.error.includes('ADB'));
+});
+
+test('forceDefaultLauncherViaAdb and restoreStockLauncherViaAdb provide clean preview transitions', async () => {
+  const step1 = await forceDefaultLauncherViaAdb(false);
+  assert.equal(step1.ok, true);
+  assert.equal(step1.isPreview, true);
+  assert.equal(step1.needsStockDisable, true);
+
+  const step2 = await forceDefaultLauncherViaAdb(true);
+  assert.equal(step2.ok, true);
+  assert.equal(step2.isDefaultHome, true);
+  assert.equal(step2.stockDisabled, true);
+
+  const restored = await restoreStockLauncherViaAdb();
+  assert.equal(restored.ok, true);
+  assert.equal(restored.stockDisabled, false);
+});
+
+test('parseAdbConnectionStateJson parses live native ADB state and safely falls back on bad input', () => {
+  const connected = parseAdbConnectionStateJson(
+    JSON.stringify({ connected: true, host: '127.0.0.1', port: 5555 })
+  );
+  assert.equal(connected.connected, true);
+  assert.equal(connected.host, '127.0.0.1');
+  assert.equal(connected.port, 5555);
+
+  const fallback = parseAdbConnectionStateJson('{invalid');
+  assert.equal(fallback.connected, false);
+  assert.equal(fallback.host, '127.0.0.1');
+  assert.equal(fallback.port, 5555);
+});

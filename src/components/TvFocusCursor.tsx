@@ -13,27 +13,28 @@ interface CursorRect {
 
 interface TvFocusCursorProps {
   highContrast: boolean;
-  onAccentChange?: (accentHex: string | null) => void;
-  onFocusedIdChange?: (tvId: string | null) => void;
 }
 
 const DEFAULT_ACCENT = '#E2E8F0';
 
+function syncAmbilightDom(accentHex: string | null, highContrast: boolean) {
+  const layer = document.querySelector<HTMLElement>('[data-testid="tv-ambilight-layer"]');
+  if (!layer) return;
+  if (highContrast || !accentHex) {
+    layer.style.opacity = '0';
+    return;
+  }
+  layer.style.background = `radial-gradient(ellipse 80% 56% at 50% -4%, ${accentHex}40 0%, ${accentHex}14 38%, transparent 72%)`;
+  layer.style.opacity = '1';
+}
+
 /**
- * Flagship GPU-composited floating focus frame for Android TV.
+ * Lightweight 60fps GPU-composited floating focus frame for Android TV.
+ * - Updates Living Ambilight directly on its DOM node so D-pad moves trigger ZERO App re-renders.
  * - Sits at z-[70] so it renders cleanly ABOVE modals (z-50) as well as the Home Stage.
- * - Tracks inner scrollable containers via capture-phase scroll listeners so scrolling
- *   inside picker modals keeps the luminous frame locked to the focused row in real time.
- * - Computes concentric outer border-radius (r_outer = r_inner + pad) and emits focused
- *   app accent + tvId to power the Living Ambilight & Cinema Hero Spotlight.
- * - Zero yellow outlines anywhere — pure pearl-white + app accent aura (or Arctic White +
- *   Ice-Sky double rim in Senior/High-Contrast mode).
+ * - Avoids animated box-shadow / border-radius repaints on Mali TV GPUs.
  */
-export function TvFocusCursor({
-  highContrast,
-  onAccentChange,
-  onFocusedIdChange,
-}: TvFocusCursorProps) {
+export function TvFocusCursor({ highContrast }: TvFocusCursorProps) {
   const [rect, setRect] = useState<CursorRect>({
     left: 0,
     top: 0,
@@ -47,17 +48,23 @@ export function TvFocusCursor({
   const rafRef = useRef<number | null>(null);
   const settleTimerRef = useRef<number | null>(null);
   const activeElRef = useRef<HTMLElement | null>(null);
-  const onAccentChangeRef = useRef(onAccentChange);
-  const onFocusedIdChangeRef = useRef(onFocusedIdChange);
-  onAccentChangeRef.current = onAccentChange;
-  onFocusedIdChangeRef.current = onFocusedIdChange;
+  const lastAccentRef = useRef<string | null>(null);
 
   useEffect(() => {
+    if (highContrast) {
+      lastAccentRef.current = null;
+      syncAmbilightDom(null, true);
+    }
+
+    const applyAccent = (accent: string | null) => {
+      if (lastAccentRef.current === accent) return;
+      lastAccentRef.current = accent;
+      syncAmbilightDom(accent, highContrast);
+    };
+
     const measureAndApply = (el: HTMLElement | null) => {
       if (!el || !el.isConnected || !el.hasAttribute('data-tv-id')) {
         setRect((prev) => (prev.visible ? { ...prev, visible: false } : prev));
-        onAccentChangeRef.current?.(null);
-        onFocusedIdChangeRef.current?.(null);
         return;
       }
       const box = el.getBoundingClientRect();
@@ -66,7 +73,6 @@ export function TvFocusCursor({
         return;
       }
 
-      // If element lives inside a scrollable modal container, clip visibility gracefully
       const scrollHost = el.closest<HTMLElement>('[data-tv-scroll-container="true"]');
       if (scrollHost) {
         const hostBox = scrollHost.getBoundingClientRect();
@@ -84,18 +90,37 @@ export function TvFocusCursor({
         ? `${Math.min(rawRadius + pad, 999)}px`
         : '16px';
 
-      setRect({
-        left: Math.round(box.left - pad),
-        top: Math.round(box.top - pad),
-        width: Math.round(box.width + pad * 2),
-        height: Math.round(box.height + pad * 2),
-        radius: concentricRadius,
-        accent,
-        isTile,
-        visible: true,
+      const nextLeft = Math.round(box.left - pad);
+      const nextTop = Math.round(box.top - pad);
+      const nextWidth = Math.round(box.width + pad * 2);
+      const nextHeight = Math.round(box.height + pad * 2);
+
+      setRect((prev) => {
+        if (
+          prev.visible &&
+          prev.left === nextLeft &&
+          prev.top === nextTop &&
+          prev.width === nextWidth &&
+          prev.height === nextHeight &&
+          prev.radius === concentricRadius &&
+          prev.accent === accent &&
+          prev.isTile === isTile
+        ) {
+          return prev;
+        }
+        return {
+          left: nextLeft,
+          top: nextTop,
+          width: nextWidth,
+          height: nextHeight,
+          radius: concentricRadius,
+          accent,
+          isTile,
+          visible: true,
+        };
       });
-      onAccentChangeRef.current?.(el.dataset.tvAccent || null);
-      onFocusedIdChangeRef.current?.(el.dataset.tvId || null);
+
+      applyAccent(el.dataset.tvAccent || null);
     };
 
     const resizeObserver =
@@ -128,12 +153,11 @@ export function TvFocusCursor({
         rafRef.current = null;
         measureAndApply(el);
         if (scheduleSettle && el) {
-          // Re-sync cleanly once tile parallax lift or smooth scroll settles
           settleTimerRef.current = window.setTimeout(() => {
             if (activeElRef.current === el) {
               measureAndApply(el);
             }
-          }, 220);
+          }, 180);
         }
       });
     };
@@ -160,7 +184,6 @@ export function TvFocusCursor({
       syncToElement(tvEl, true);
     };
 
-    // Fast RAF sync during scroll (both window and inner modal containers via capture)
     const handleScroll = () => {
       if (rafRef.current !== null) return;
       rafRef.current = window.requestAnimationFrame(() => {
@@ -205,10 +228,10 @@ export function TvFocusCursor({
   if (!rect.visible) return null;
 
   const boxShadow = highContrast
-    ? '0 0 0 2px rgba(125, 211, 252, 0.78), 0 0 32px rgba(186, 230, 253, 0.36)'
+    ? '0 0 0 2px rgba(125, 211, 252, 0.80)'
     : rect.isTile
-      ? `0 0 0 1px rgba(255, 255, 255, 0.30), 0 0 42px ${rect.accent}68, 0 10px 28px -8px ${rect.accent}42`
-      : '0 0 0 1px rgba(255, 255, 255, 0.20), 0 0 24px rgba(255, 255, 255, 0.24)';
+      ? `0 0 24px -2px ${rect.accent}52`
+      : '0 0 18px -2px rgba(255, 255, 255, 0.22)';
 
   return (
     <div

@@ -355,5 +355,21 @@ test('findNextModalListIndex scrolls deterministically across 2-column app grids
   assert.deepEqual(findNextModalListIndex(0, 9, 1, 'ArrowUp'), { kind: 'exit-top' });
 });
 
+test('spatial D-pad ArrowUp from bottom UpdatePanel button moves 1 row up and fallbackOrigin prevents jump to top', () => {
+  const settingsPage: SpatialRect[] = [
+    { id: 'nav-brand', left: 56, top: 18, width: 120, height: 36 },
+    { id: 'toggle-hints', left: 900, top: 720, width: 52, height: 28 },
+    { id: 'check-updates-btn', left: 80, top: 820, width: 220, height: 44 },
+    { id: 'update-repo-input', left: 80, top: 890, width: 320, height: 42 },
+  ];
+
+  // Pressing ArrowUp from check-updates-btn moves to the immediately adjacent toggle row, NEVER nav-brand
+  assert.equal(findNextSpatialFocus('check-updates-btn', settingsPage, 'ArrowUp'), 'toggle-hints');
+
+  // Even if focus was lost (currentId=null), fallbackOrigin anchored at check-updates-btn still moves 1 row up
+  const lastRect: SpatialRect = { id: 'check-updates-btn', left: 80, top: 820, width: 220, height: 44 };
+  assert.equal(findNextSpatialFocus(null, settingsPage, 'ArrowUp', lastRect), 'toggle-hints');
+});
+
 
 

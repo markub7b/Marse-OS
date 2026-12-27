@@ -1,19 +1,26 @@
-import { useCallback, useEffect, useMemo, useState } from 'react';
-import { Download, Eye, Power, Zap } from 'lucide-react';
-import { CATEGORY_LABELS, WALLPAPER_ASSETS, WEATHER_CITIES } from './data/catalog';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { Download, Eye, Power, RotateCcw, Zap } from 'lucide-react';
+import { WALLPAPER_ASSETS } from './data/catalog';
 import {
+  getLastActiveAppPackage,
   getNativeBridge,
   getNativeDeviceType,
   launchNativeAppIfAvailable,
   parseNativeAppsJson,
 } from './logic/androidBridge';
 import { resolveDeviceMode } from './logic/deviceMode';
-import { getDisplaySubtitle, triggerNativeTvStandbyNow } from './logic/systemTools';
+import { triggerNativeTvStandbyNow } from './logic/systemTools';
 import {
   fetchLatestGithubRelease,
   isNewerVersion,
   ReleaseInfo,
 } from './logic/updater';
+import {
+  createFallbackWeather,
+  fetchLiveWeather,
+  LiveWeatherSnapshot,
+  readCachedWeather,
+} from './logic/weather';
 import { DpadDirection, findNextSpatialFocus, SpatialRect } from './logic/dpadNavigation';
 import {
   addCustomApp,
@@ -107,13 +114,43 @@ function readInstalledNativeApps(): AppItem[] {
   }
 }
 
+const WEATHER_AUTO_MIGRATED_KEY = 'marse_os_weather_auto_migrated_v1';
+
+function migrateLegacyWeatherDefault(state: LauncherState): LauncherState {
+  try {
+    if (typeof window === 'undefined' || window.localStorage.getItem(WEATHER_AUTO_MIGRATED_KEY)) {
+      return state;
+    }
+    window.localStorage.setItem(WEATHER_AUTO_MIGRATED_KEY, '1');
+    const upgradedWidgets = state.widgets.map((w) =>
+      w.type === 'weather' && w.config.cityId === 'bratislava'
+        ? { ...w, config: { ...w.config, cityId: 'auto' } }
+        : w
+    );
+    const upgradedPhoneCity =
+      state.settings.phoneWeatherCityId === 'bratislava'
+        ? 'auto'
+        : state.settings.phoneWeatherCityId;
+    return {
+      ...state,
+      widgets: upgradedWidgets,
+      settings: {
+        ...state.settings,
+        phoneWeatherCityId: upgradedPhoneCity,
+      },
+    };
+  } catch {
+    return state;
+  }
+}
+
 export default function App() {
   const nativeApps = useMemo(() => readInstalledNativeApps(), []);
 
   const [state, setState] = useState<LauncherState>(() => {
     try {
       const restored = deserializeState(window.localStorage.getItem(STORAGE_KEY));
-      return reconcileNativeFavorites(restored, nativeApps);
+      return migrateLegacyWeatherDefault(reconcileNativeFavorites(restored, nativeApps));
     } catch {
       return reconcileNativeFavorites(createInitialState(), nativeApps);
     }
@@ -129,9 +166,11 @@ export default function App() {
   const [screenOffReason, setScreenOffReason] = useState<string | null>(null);
   const [availableRelease, setAvailableRelease] = useState<ReleaseInfo | null>(null);
   const [toastMessage, setToastMessage] = useState<string | null>(null);
-  const [activeAmbientHex, setActiveAmbientHex] = useState<string | null>(null);
-  const [focusedTvId, setFocusedTvId] = useState<string | null>(null);
+  const [lastNativeAppPkg, setLastNativeAppPkg] = useState<string | null>(() =>
+    getLastActiveAppPackage()
+  );
   const [now, setNow] = useState(() => new Date());
+  const lastFocusedTvRef = useRef<{ id: string; rect: SpatialRect } | null>(null);
 
   const showToast = useCallback((message: string) => {
     setToastMessage(message);
@@ -222,11 +261,99 @@ export default function App() {
     return () => window.clearInterval(id);
   }, [deviceMode, state.settings.showSeconds, state.widgets]);
 
+  // Live automatic geolocation + Open-Meteo weather (refreshes on city switch and every 25 min)
+  const tvWeatherCityId = useMemo(() => {
+    const w = state.widgets.find((item) => item.type === 'weather');
+    return w?.config.cityId || 'auto';
+  }, [state.widgets]);
+
+  const activeWeatherCityId =
+    deviceMode === 'phone' ? state.settings.phoneWeatherCityId || 'auto' : tvWeatherCityId;
+
+  const [liveWeather, setLiveWeather] = useState<LiveWeatherSnapshot>(
+    () => readCachedWeather(activeWeatherCityId) ?? createFallbackWeather(activeWeatherCityId)
+  );
+
+  useEffect(() => {
+    let cancelled = false;
+    const cached = readCachedWeather(activeWeatherCityId);
+    if (cached) {
+      setLiveWeather(cached);
+    } else {
+      setLiveWeather(createFallbackWeather(activeWeatherCityId));
+    }
+
+    const refresh = () => {
+      void fetchLiveWeather(activeWeatherCityId).then((snapshot) => {
+        if (!cancelled) {
+          setLiveWeather(snapshot);
+        }
+      });
+    };
+
+    refresh();
+    const timer = window.setInterval(refresh, 25 * 60 * 1000);
+    return () => {
+      cancelled = true;
+      window.clearInterval(timer);
+    };
+  }, [activeWeatherCityId]);
+
+  // Keep track of the currently running / last-used native Android app when returning Home
+  useEffect(() => {
+    const syncLastApp = () => {
+      const pkg = getLastActiveAppPackage();
+      if (pkg) {
+        setLastNativeAppPkg(pkg);
+      }
+    };
+    const onVisibility = () => {
+      if (document.visibilityState === 'visible') {
+        syncLastApp();
+      }
+    };
+    window.addEventListener('focus', syncLastApp);
+    window.addEventListener('marse-launcher-status-changed', syncLastApp);
+    document.addEventListener('visibilitychange', onVisibility);
+    return () => {
+      window.removeEventListener('focus', syncLastApp);
+      window.removeEventListener('marse-launcher-status-changed', syncLastApp);
+      document.removeEventListener('visibilitychange', onVisibility);
+    };
+  }, []);
+
+  // Remember the last focused TV element & rect so D-pad never jumps back to the top if focus blurs
+  useEffect(() => {
+    if (deviceMode !== 'tv') return;
+    const onFocusIn = (e: FocusEvent) => {
+      const target = e.target as HTMLElement | null;
+      const tvEl = target?.closest<HTMLElement>('[data-tv-id]');
+      if (!tvEl || !tvEl.dataset.tvId) return;
+      const r = tvEl.getBoundingClientRect();
+      if (r.width > 0 && r.height > 0) {
+        lastFocusedTvRef.current = {
+          id: tvEl.dataset.tvId,
+          rect: {
+            id: tvEl.dataset.tvId,
+            left: r.left,
+            top: r.top,
+            width: r.width,
+            height: r.height,
+          },
+        };
+      }
+    };
+    document.addEventListener('focusin', onFocusIn, true);
+    return () => document.removeEventListener('focusin', onFocusIn, true);
+  }, [deviceMode]);
+
   const handleTabChange = useCallback((tab: NavTab) => {
+    lastFocusedTvRef.current = null;
     setActiveTab(tab);
     if (tab !== 'home') {
       setEditMode(false);
     }
+    window.scrollTo({ top: 0, behavior: 'auto' });
   }, []);
 
   // Spatial Android TV D-Pad (Arrow keys), Android Back (Escape), & wake from screen-off
@@ -332,13 +459,25 @@ export default function App() {
           activeEl && (!activeModal || activeModal.contains(activeEl))
         );
         const currentId = activeInsideScope ? (activeEl?.dataset?.tvId ?? null) : null;
-        const nextId = findNextSpatialFocus(currentId, candidates, e.key as DpadDirection);
+        const remembered = !activeModal ? lastFocusedTvRef.current : null;
+        const effectiveCurrentId =
+          currentId ??
+          (remembered && candidates.some((c) => c.id === remembered.id) ? remembered.id : null);
+        const fallbackOrigin =
+          !effectiveCurrentId && remembered ? remembered.rect : null;
+        const nextId = findNextSpatialFocus(
+          effectiveCurrentId,
+          candidates,
+          e.key as DpadDirection,
+          fallbackOrigin
+        );
 
         if (nextId) {
           const nextEl = nodes.find((el) => el.dataset.tvId === nextId);
           if (nextEl) {
             e.preventDefault();
             nextEl.focus({ preventScroll: true });
+            const scrollBehavior: ScrollBehavior = e.repeat ? 'auto' : 'smooth';
 
             if (activeModal) {
               const scrollContainer = nextEl.closest<HTMLElement>(
@@ -353,7 +492,7 @@ export default function App() {
                     0,
                     relativeTop - scrollContainer.clientHeight / 2 + eRect.height / 2
                   );
-                  scrollContainer.scrollTo({ top: targetTop, behavior: 'smooth' });
+                  scrollContainer.scrollTo({ top: targetTop, behavior: scrollBehavior });
                 }
               }
             } else {
@@ -365,7 +504,7 @@ export default function App() {
                   0,
                   window.scrollY + rect.top - window.innerHeight * 0.36
                 );
-                window.scrollTo({ top: targetY, behavior: 'smooth' });
+                window.scrollTo({ top: targetY, behavior: scrollBehavior });
               }
             }
             window.dispatchEvent(new CustomEvent('marse-tv-focus-refresh'));
@@ -454,6 +593,7 @@ export default function App() {
 
   const handleLaunchApp = useCallback((app: AppItem) => {
     setState((prev) => recordAppLaunch(prev, app.id));
+    setLastNativeAppPkg(app.packageId);
     if (launchNativeAppIfAvailable(app.packageId)) {
       return;
     }
@@ -598,16 +738,20 @@ export default function App() {
   const dateString = formatSlovakDate(now);
   const greeting = getGreeting(now.getHours());
 
-  const spotlightApp = useMemo(() => {
-    if (focusedTvId?.startsWith('fav-app-')) {
-      const id = focusedTvId.slice('fav-app-'.length);
-      const match = tvFavoriteApps.find((a) => a.id === id);
-      if (match) return match;
+  const resumeApp = useMemo(() => {
+    if (lastNativeAppPkg) {
+      const nativeMatch = tvAllApps.find((a) => a.packageId === lastNativeAppPkg);
+      if (nativeMatch) return nativeMatch;
     }
-    return tvFavoriteApps[0] ?? null;
-  }, [focusedTvId, tvFavoriteApps]);
+    const recentId = state.recentAppIds[0];
+    if (recentId) {
+      const recentMatch = tvAllApps.find((a) => a.id === recentId);
+      if (recentMatch) return recentMatch;
+    }
+    return null;
+  }, [lastNativeAppPkg, state.recentAppIds, tvAllApps]);
 
-  const effectiveAmbientHex = activeAmbientHex ?? spotlightApp?.accentHex ?? null;
+  const initialAmbientHex = tvFavoriteApps[0]?.accentHex ?? null;
 
   return (
     <div
@@ -632,15 +776,15 @@ export default function App() {
           <div className="w-full h-full bg-[#040508]" />
         )}
 
-        {/* Living Dual-Layer Ambilight Cinema Aura (GPU-only radiance synced to focused app) */}
+        {/* Living Ambilight Cinema Aura (updated directly by TvFocusCursor without App re-renders) */}
         {deviceMode === 'tv' && !state.settings.highContrast && (
           <div
             data-testid="tv-ambilight-layer"
             className="marse-ambilight absolute inset-0"
             style={{
-              opacity: effectiveAmbientHex ? 1 : 0,
-              background: effectiveAmbientHex
-                ? `radial-gradient(ellipse 80% 56% at 50% -4%, ${effectiveAmbientHex}44 0%, ${effectiveAmbientHex}16 38%, transparent 72%), radial-gradient(circle at 82% 20%, ${effectiveAmbientHex}2B 0%, transparent 52%)`
+              opacity: initialAmbientHex ? 1 : 0,
+              background: initialAmbientHex
+                ? `radial-gradient(ellipse 80% 56% at 50% -4%, ${initialAmbientHex}40 0%, ${initialAmbientHex}14 38%, transparent 72%)`
                 : 'none',
             }}
           />
@@ -675,6 +819,7 @@ export default function App() {
           availableRelease={availableRelease}
           onReleaseDetected={setAvailableRelease}
           now={now}
+          liveWeather={liveWeather}
           timeString={timeString}
           dateString={dateString}
           greeting={greeting}
@@ -702,11 +847,7 @@ export default function App() {
         />
       ) : (
         <>
-          <TvFocusCursor
-            highContrast={state.settings.highContrast}
-            onAccentChange={setActiveAmbientHex}
-            onFocusedIdChange={setFocusedTvId}
-          />
+          <TvFocusCursor highContrast={state.settings.highContrast} />
           <TopBar
             activeTab={activeTab}
             onTabChange={handleTabChange}
@@ -728,20 +869,23 @@ export default function App() {
           >
             {activeTab === 'home' && (
               <>
-                {/* Living-room Cinema Hero Stage: Monumental Clock + Focused App Spotlight */}
+                {/* Living-room Cinema Hero Stage: Monumental Clock + Quick Return to Active App */}
                 {state.settings.showClockHero && (
                   <section
-                    aria-label="Aktuálny čas a prehľad vybranej aplikácie"
+                    aria-label="Aktuálny čas, počasie a návrat do aplikácie"
                     className="grid grid-cols-1 lg:grid-cols-12 gap-5 items-end"
                   >
                     <div className="lg:col-span-7 space-y-4">
                       <div>
-                        <p className="text-xs sm:text-sm font-medium text-zinc-300">
+                        <p
+                          data-testid="tv-hero-weather"
+                          className="text-xs sm:text-sm font-medium text-zinc-300"
+                        >
                           {greeting} · {dateString} ·{' '}
                           <span className="text-zinc-200 tabular-nums">
-                            {WEATHER_CITIES[0].tempC}° {WEATHER_CITIES[0].name}
+                            {liveWeather.tempC}° {liveWeather.name}
                           </span>
-                          <span className="text-zinc-400"> · {WEATHER_CITIES[0].condition}</span>
+                          <span className="text-zinc-400"> · {liveWeather.condition}</span>
                         </p>
                         <h1 className="font-display text-5xl sm:text-[72px] font-light tracking-[-0.045em] text-white tabular-nums mt-1.5 leading-none">
                           {timeString}
@@ -803,48 +947,56 @@ export default function App() {
                       </div>
                     </div>
 
-                    {/* Dynamic Focused-App Cinema Spotlight (morphs live as you browse tiles) */}
-                    {!editMode && spotlightApp && (
-                      <div
-                        key={spotlightApp.id}
-                        data-testid="tv-hero-spotlight"
-                        className="marse-spotlight-enter lg:col-span-5 relative overflow-hidden rounded-3xl border border-white/[0.12] p-5 flex items-center gap-4"
+                    {/* Interactive Quick-Return Card for Currently Running / Last Opened App */}
+                    {!editMode && resumeApp && (
+                      <button
+                        type="button"
+                        data-tv-id="hero-resume-app-btn"
+                        data-tv-accent={resumeApp.accentHex}
+                        data-testid="tv-hero-resume-app"
+                        onClick={() => handleLaunchApp(resumeApp)}
+                        aria-label={`Vrátiť sa do aplikácie ${resumeApp.name}`}
+                        className="tv-focusable lg:col-span-5 relative overflow-hidden rounded-3xl border border-white/[0.12] p-5 flex items-center gap-4 text-left hover:border-white/25"
                         style={{
                           background: state.settings.highContrast
                             ? '#0B0E15'
-                            : `radial-gradient(circle at 14% 25%, ${spotlightApp.accentHex}34 0%, transparent 62%), linear-gradient(150deg, rgba(22, 27, 40, 0.88) 0%, rgba(10, 12, 19, 0.94) 100%)`,
+                            : `radial-gradient(circle at 14% 25%, ${resumeApp.accentHex}30 0%, transparent 62%), linear-gradient(150deg, rgba(22, 27, 40, 0.88) 0%, rgba(10, 12, 19, 0.94) 100%)`,
                           boxShadow: state.settings.highContrast
                             ? undefined
-                            : `inset 0 1px 0 rgba(255,255,255,0.12), 0 18px 40px -22px ${spotlightApp.accentHex}50`,
+                            : `inset 0 1px 0 rgba(255,255,255,0.12), 0 16px 34px -22px ${resumeApp.accentHex}46`,
                         }}
                       >
-                        <div
-                          className="w-16 h-16 rounded-2xl border border-white/18 bg-white/[0.09] flex items-center justify-center shrink-0 overflow-hidden"
-                          style={{
-                            boxShadow: state.settings.highContrast
-                              ? undefined
-                              : `0 12px 26px -8px rgba(0,0,0,0.85), 0 0 26px -6px ${spotlightApp.accentHex}66`,
-                          }}
-                        >
+                        <div className="w-14 h-14 rounded-2xl border border-white/18 bg-white/[0.09] flex items-center justify-center shrink-0 overflow-hidden">
                           <AppBrandIcon
-                            icon={spotlightApp.icon}
-                            accentHex={spotlightApp.accentHex}
-                            iconDataUrl={spotlightApp.iconDataUrl}
-                            size="lg"
+                            icon={resumeApp.icon}
+                            accentHex={resumeApp.accentHex}
+                            iconDataUrl={resumeApp.iconDataUrl}
+                            size="md"
                           />
                         </div>
                         <div className="min-w-0 flex-1">
-                          <p className="text-xs text-zinc-400">
-                            {CATEGORY_LABELS[spotlightApp.category]} · Pripravené na spustenie
+                          <p className="inline-flex items-center gap-1.5 text-xs text-zinc-300">
+                            <span
+                              aria-hidden="true"
+                              className="w-2 h-2 rounded-full bg-emerald-400 shrink-0"
+                            />
+                            <span>
+                              {lastNativeAppPkg === resumeApp.packageId
+                                ? 'Aktuálne spustené na pozadí'
+                                : 'Naposledy spustené'}
+                            </span>
                           </p>
-                          <p className="font-display text-2xl font-medium tracking-tight text-white truncate mt-0.5">
-                            {spotlightApp.name}
+                          <p className="font-display text-xl font-medium tracking-tight text-white truncate mt-0.5">
+                            {resumeApp.name}
                           </p>
-                          <p className="text-xs sm:text-sm text-zinc-300 truncate mt-1">
-                            {getDisplaySubtitle(spotlightApp.subtitle) || 'Stlačte Enter pre otvorenie'}
+                          <p className="text-xs text-zinc-400 truncate mt-0.5">
+                            Vrátiť sa do aplikácie
                           </p>
                         </div>
-                      </div>
+                        <span className="shrink-0 w-10 h-10 rounded-xl bg-white/[0.10] border border-white/15 flex items-center justify-center text-white">
+                          <RotateCcw className="w-4 h-4" aria-hidden="true" />
+                        </span>
+                      </button>
                     )}
                   </section>
                 )}
@@ -870,6 +1022,7 @@ export default function App() {
                     seniorMode={state.settings.seniorMode}
                     highContrast={state.settings.highContrast}
                     now={now}
+                    liveWeather={liveWeather}
                     onOpenAddWidget={handleOpenAddWidget}
                     onMoveWidget={handleMoveTvWidget}
                     onRemoveWidget={handleRemoveTvWidget}

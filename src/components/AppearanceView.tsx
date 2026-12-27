@@ -77,7 +77,7 @@ export function AppearanceView({
       desc:
         deviceMode === 'phone'
           ? 'Výraznejšie okraje kariet a silnejší kontrast textu na slnku'
-          : 'Výraznejšie okraje kariet a žltý rámček pri výbere ovládačom',
+          : 'Výraznejšie okraje kariet a biely dvojitý rámček pri výbere ovládačom',
     },
     {
       key: 'showClockHero' as const,

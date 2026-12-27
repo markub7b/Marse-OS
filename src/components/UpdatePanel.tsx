@@ -61,6 +61,7 @@ export function UpdatePanel({
 
   const handleCheckUpdates = async (e?: React.FormEvent) => {
     if (e) e.preventDefault();
+    if (checking) return;
     setErrorMessage(null);
     setStatusMessage(null);
 
@@ -96,7 +97,7 @@ export function UpdatePanel({
   };
 
   const handleInstallUpdate = () => {
-    if (!availableRelease?.apkUrl) return;
+    if (downloadState.status === 'downloading' || !availableRelease?.apkUrl) return;
     if (bridge?.downloadAndInstallUpdate) {
       setDownloadState({ status: 'downloading', percent: 1, error: '' });
       bridge.downloadAndInstallUpdate(availableRelease.apkUrl);
@@ -126,9 +127,11 @@ export function UpdatePanel({
         <button
           type="button"
           data-tv-id="check-updates-btn"
-          disabled={checking}
+          aria-disabled={checking}
           onClick={() => handleCheckUpdates()}
-          className="tv-focusable inline-flex items-center justify-center gap-2 px-4 py-2.5 text-sm font-medium rounded-xl bg-white text-zinc-950 hover:bg-zinc-200 disabled:opacity-60 whitespace-nowrap shrink-0"
+          className={`tv-focusable inline-flex items-center justify-center gap-2 px-4 py-2.5 text-sm font-medium rounded-xl bg-white text-zinc-950 hover:bg-zinc-200 whitespace-nowrap shrink-0 ${
+            checking ? 'opacity-65' : ''
+          }`}
         >
           <RefreshCw
             className={`w-4 h-4 ${checking ? 'animate-spin' : ''}`}
@@ -207,9 +210,11 @@ export function UpdatePanel({
                 <button
                   type="button"
                   data-tv-id="install-update-btn"
-                  disabled={downloadState.status === 'downloading'}
+                  aria-disabled={downloadState.status === 'downloading'}
                   onClick={handleInstallUpdate}
-                  className="tv-focusable inline-flex items-center justify-center gap-2 px-4 py-2.5 text-xs font-semibold rounded-lg bg-white text-zinc-950 hover:bg-zinc-200 disabled:opacity-60 whitespace-nowrap shrink-0"
+                  className={`tv-focusable inline-flex items-center justify-center gap-2 px-4 py-2.5 text-xs font-semibold rounded-lg bg-white text-zinc-950 hover:bg-zinc-200 whitespace-nowrap shrink-0 ${
+                    downloadState.status === 'downloading' ? 'opacity-65' : ''
+                  }`}
                 >
                   <Download className="w-4 h-4" aria-hidden="true" />
                   <span>

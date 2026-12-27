@@ -27,7 +27,6 @@ import {
   Trash2,
   X,
 } from 'lucide-react';
-import { WEATHER_CITIES } from '../../data/catalog';
 import {
   BatteryStatus,
   getNativeBatteryStatus,
@@ -35,6 +34,7 @@ import {
 } from '../../logic/androidBridge';
 import { getDisplaySubtitle } from '../../logic/systemTools';
 import { ReleaseInfo } from '../../logic/updater';
+import { getNextWeatherCityId, LiveWeatherSnapshot } from '../../logic/weather';
 import {
   AppItem,
   LauncherSettings,
@@ -58,6 +58,7 @@ interface PhoneShellProps {
   availableRelease: ReleaseInfo | null;
   onReleaseDetected: (release: ReleaseInfo | null) => void;
   now: Date;
+  liveWeather: LiveWeatherSnapshot;
   timeString: string;
   dateString: string;
   greeting: string;
@@ -95,6 +96,7 @@ export function PhoneShell({
   nativeDeviceType,
   availableRelease,
   onReleaseDetected,
+  liveWeather,
   timeString,
   dateString,
   greeting,
@@ -153,16 +155,10 @@ export function PhoneShell({
     return () => window.clearInterval(id);
   }, [focusRunning]);
 
-  const weatherCity = useMemo(() => {
-    return (
-      WEATHER_CITIES.find((c) => c.id === settings.phoneWeatherCityId) ?? WEATHER_CITIES[0]
-    );
-  }, [settings.phoneWeatherCityId]);
-
   const cycleWeatherCity = () => {
-    const idx = WEATHER_CITIES.findIndex((c) => c.id === weatherCity.id);
-    const next = WEATHER_CITIES[(idx + 1) % WEATHER_CITIES.length];
-    onUpdateSettings({ phoneWeatherCityId: next.id });
+    onUpdateSettings({
+      phoneWeatherCityId: getNextWeatherCityId(settings.phoneWeatherCityId),
+    });
   };
 
   const handleToggleFlashlight = () => {
@@ -316,10 +312,10 @@ export function PhoneShell({
                   <button
                     type="button"
                     onClick={cycleWeatherCity}
-                    aria-label={`Počasie ${weatherCity.name} ${weatherCity.tempC} stupňov, kliknutím zmeníte mesto`}
+                    aria-label={`Počasie ${liveWeather.name} ${liveWeather.tempC} stupňov, kliknutím zmeníte mesto`}
                     className="text-zinc-200 hover:text-white underline-offset-4 hover:underline tabular-nums"
                   >
-                    {weatherCity.tempC}° {weatherCity.name}
+                    {liveWeather.tempC}° {liveWeather.name}
                   </button>
                 </div>
 
