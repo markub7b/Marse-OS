@@ -232,7 +232,10 @@ class MarseAndroidBridge(
     }
 
     @JavascriptInterface
-    fun openCamera(): Boolean = startSafeIntent(Intent(MediaStore.ACTION_STILL_IMAGE_CAMERA))
+    fun openCamera(): Boolean {
+        if (startSafeIntent(Intent(MediaStore.INTENT_ACTION_STILL_IMAGE_CAMERA))) return true
+        return startSafeIntent(Intent(MediaStore.ACTION_IMAGE_CAPTURE))
+    }
 
     @JavascriptInterface
     fun openBrowser(): Boolean {
