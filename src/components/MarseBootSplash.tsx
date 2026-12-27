@@ -43,7 +43,7 @@ export function MarseBootSplash({ onDone }: MarseBootSplashProps) {
     attemptPlay(videoRef.current);
 
     // Hard safety fallback in case a device blocks or stalls video decoding
-    const safetyTimer = window.setTimeout(finish, videoFailed ? 2100 : 3500);
+    const safetyTimer = window.setTimeout(finish, videoFailed ? 2100 : 4900);
     const onKey = (e: KeyboardEvent) => {
       if (e.key === 'Enter' || e.key === ' ' || e.key === 'Escape') {
         e.preventDefault();

@@ -22,6 +22,7 @@ import android.graphics.drawable.BitmapDrawable
 import android.graphics.drawable.Drawable
 import android.hardware.camera2.CameraCharacteristics
 import android.hardware.camera2.CameraManager
+import android.media.AudioAttributes
 import android.media.AudioManager
 import android.media.MediaPlayer
 import android.net.Uri
@@ -399,7 +400,7 @@ class MainActivity : AppCompatActivity() {
         if (!isTvHardware || !::rootContainer.isInitialized) return
         val nowMs = SystemClock.elapsedRealtime()
         // Prevent double-triggering from back-to-back wake + onResume events
-        if (introPlaying || (lastIntroStartedAtMs > 0L && nowMs - lastIntroStartedAtMs < 4500L)) {
+        if (introPlaying || (lastIntroStartedAtMs > 0L && nowMs - lastIntroStartedAtMs < 6000L)) {
             return
         }
         lastIntroStartedAtMs = nowMs
@@ -437,7 +438,7 @@ class MainActivity : AppCompatActivity() {
         // Hard safety auto-dismiss in case hardware decoder stalls
         val safety = Runnable { dismissNativeTvIntroVideo(immediate = false) }
         introDismissRunnable = safety
-        splashHandler.postDelayed(safety, 3800L)
+        splashHandler.postDelayed(safety, 5200L)
 
         textureView.surfaceTextureListener = object : TextureView.SurfaceTextureListener {
             override fun onSurfaceTextureAvailable(surfaceTexture: SurfaceTexture, width: Int, height: Int) {
@@ -456,7 +457,14 @@ class MainActivity : AppCompatActivity() {
                         )
                     }
                     player.setSurface(surface)
-                    player.setVolume(0f, 0f)
+                    player.setAudioAttributes(
+                        AudioAttributes.Builder()
+                            .setUsage(AudioAttributes.USAGE_MEDIA)
+                            .setContentType(AudioAttributes.CONTENT_TYPE_SONIFICATION)
+                            .build()
+                    )
+                    // Gentle, non-intrusive volume following the TV's current media level
+                    player.setVolume(0.75f, 0.75f)
                     player.isLooping = false
                     player.setOnVideoSizeChangedListener { _, vw, vh ->
                         runOnUiThread {

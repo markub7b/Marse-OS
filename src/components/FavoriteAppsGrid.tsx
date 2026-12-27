@@ -94,7 +94,7 @@ export const FavoriteAppsGrid = memo(function FavoriteAppsGrid({
           {apps.map((app, index) => (
             <div
               key={app.id}
-              className="marse-stagger-item relative group"
+              className="marse-stagger-item relative group focus-within:z-30 hover:z-20"
               style={{ animationDelay: `${Math.min(index * 16, 110)}ms` }}
               data-testid={`fav-tile-${app.id}`}
             >

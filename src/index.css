@@ -192,19 +192,55 @@
     opacity 120ms ease;
 }
 
-/* Instant zero-lag GPU micro-feedback & native outline focus ring for Android TV */
+/* High-visibility Apple tvOS GPU focus feedback for Android TV */
 .tv-focusable {
   transition-property: transform, opacity, background-color, border-color, color;
-  transition-duration: 110ms;
+  transition-duration: 120ms;
   transition-timing-function: cubic-bezier(0.2, 0.8, 0.2, 1);
 }
 
 .tv-focusable:focus,
 .tv-focusable:focus-visible,
 .tv-focusable[data-tv-focused="true"] {
-  outline: 2px solid rgba(255, 255, 255, 0.94) !important;
-  outline-offset: 2px;
-  transform: translate3d(0, 0, 0) scale(1.022);
+  position: relative;
+  outline: 3px solid #ffffff !important;
+  outline-offset: 3px;
+  box-shadow:
+    0 0 0 6px rgba(125, 195, 255, 0.36),
+    0 14px 30px -10px rgba(0, 0, 0, 0.88);
+  transform: translate3d(0, -2px, 0) scale(1.075);
+  z-index: 25;
+}
+
+/* Make TopBar tabs, gear, and pill action buttons invert unmistakably to solid Apple white when focused on TV */
+[data-device-mode="tv"] [data-tv-id^="nav-"]:is(:focus, :focus-visible, [data-tv-focused="true"]),
+[data-device-mode="tv"] [data-tv-id="add-app-btn"]:is(:focus, :focus-visible, [data-tv-focused="true"]),
+[data-device-mode="tv"] [data-tv-id="home-optimize-btn"]:is(:focus, :focus-visible, [data-tv-focused="true"]),
+[data-device-mode="tv"] [data-tv-id="home-update-btn"]:is(:focus, :focus-visible, [data-tv-focused="true"]),
+[data-device-mode="tv"] [data-tv-id="senior-mode-home-toggle"]:is(:focus, :focus-visible, [data-tv-focused="true"]),
+[data-device-mode="tv"] [data-tv-id="hero-resume-app-btn"]:is(:focus, :focus-visible, [data-tv-focused="true"]),
+[data-device-mode="tv"] [data-tv-id^="add-widget-"]:is(:focus, :focus-visible, [data-tv-focused="true"]),
+[data-device-mode="tv"] [data-tv-id^="fav-move-"]:is(:focus, :focus-visible, [data-tv-focused="true"]) {
+  background: rgba(255, 255, 255, 0.96) !important;
+  color: #07090e !important;
+  border-color: #ffffff !important;
+  transform: translate3d(0, -2px, 0) scale(1.10);
+}
+
+[data-device-mode="tv"] [data-tv-id^="nav-"]:is(:focus, :focus-visible, [data-tv-focused="true"]) :is(svg, span),
+[data-device-mode="tv"] [data-tv-id="add-app-btn"]:is(:focus, :focus-visible, [data-tv-focused="true"]) :is(svg, span),
+[data-device-mode="tv"] [data-tv-id="home-optimize-btn"]:is(:focus, :focus-visible, [data-tv-focused="true"]) :is(svg, span),
+[data-device-mode="tv"] [data-tv-id="home-update-btn"]:is(:focus, :focus-visible, [data-tv-focused="true"]) :is(svg, span),
+[data-device-mode="tv"] [data-tv-id="senior-mode-home-toggle"]:is(:focus, :focus-visible, [data-tv-focused="true"]) :is(svg, span),
+[data-device-mode="tv"] [data-tv-id="hero-resume-app-btn"]:is(:focus, :focus-visible, [data-tv-focused="true"]) :is(svg, span),
+[data-device-mode="tv"] [data-tv-id^="add-widget-"]:is(:focus, :focus-visible, [data-tv-focused="true"]) :is(svg, span),
+[data-device-mode="tv"] [data-tv-id^="fav-move-"]:is(:focus, :focus-visible, [data-tv-focused="true"]) :is(svg, span) {
+  color: #07090e !important;
+}
+
+/* Also brighten border on all other focused TV buttons so muted outlines pop unmistakably */
+[data-device-mode="tv"] .tv-focusable:not(.tv-tile):is(:focus, :focus-visible, [data-tv-focused="true"]) {
+  border-color: rgba(255, 255, 255, 0.92);
 }
 
 .tv-focusable:active {
@@ -214,19 +250,22 @@
 /* Phone uses focus-visible only (zero stuck outline after tap) */
 [data-device-mode="phone"] .tv-focusable:focus:not(:focus-visible) {
   outline: none !important;
+  box-shadow: none !important;
   transform: none;
 }
 
 [data-device-mode="phone"] .tv-focusable:focus-visible {
   outline: 2px solid rgba(255, 255, 255, 0.88) !important;
   outline-offset: 2px;
+  box-shadow: none;
+  transform: none;
 }
 
 /* High-contrast / Senior mode ultra-clear focus frame */
 .marse-high-contrast .tv-focusable:focus,
 .marse-high-contrast .tv-focusable:focus-visible,
 .marse-high-contrast .tv-focusable[data-tv-focused="true"] {
-  outline: 3px solid #ffffff !important;
+  outline: 4px solid #ffffff !important;
   outline-offset: 3px;
 }
 
@@ -248,11 +287,11 @@
   border-color: rgba(255, 255, 255, 0.34) !important;
 }
 
-/* Widescreen Apple tvOS 26 Liquid Glass App Tiles — instant crisp snap + elevation */
+/* Widescreen Apple tvOS 26 Liquid Glass App Tiles — unmistakable scale-up & luminous focus halo */
 .tv-tile {
   contain: layout style paint;
   transform: translate3d(0, 0, 0) scale(1);
-  transition: transform 115ms cubic-bezier(0.2, 0.8, 0.2, 1);
+  transition: transform 130ms cubic-bezier(0.16, 1, 0.3, 1);
 }
 
 .tv-tile::after {
@@ -264,12 +303,12 @@
   opacity: 0;
   background: linear-gradient(
     142deg,
-    rgba(255, 255, 255, 0.24) 0%,
-    rgba(210, 228, 255, 0.08) 28%,
-    rgba(255, 255, 255, 0.02) 48%,
-    transparent 68%
+    rgba(255, 255, 255, 0.30) 0%,
+    rgba(195, 224, 255, 0.14) 30%,
+    rgba(255, 255, 255, 0.04) 52%,
+    transparent 72%
   );
-  transition: opacity 115ms cubic-bezier(0.2, 0.8, 0.2, 1);
+  transition: opacity 130ms cubic-bezier(0.16, 1, 0.3, 1);
 }
 
 .tv-tile:hover::after,
@@ -282,10 +321,14 @@
 .tv-tile:focus,
 .tv-tile:focus-visible,
 .tv-tile[data-tv-focused="true"] {
-  outline: 2px solid rgba(255, 255, 255, 0.96) !important;
-  outline-offset: 2px;
-  transform: translate3d(0, -5px, 0) scale(1.042);
-  z-index: 8;
+  outline: 3.5px solid #ffffff !important;
+  outline-offset: 3px;
+  border-color: rgba(255, 255, 255, 0.95) !important;
+  box-shadow:
+    0 0 0 8px rgba(125, 195, 255, 0.38),
+    0 26px 52px -12px rgba(0, 0, 0, 0.94);
+  transform: translate3d(0, -10px, 0) scale(1.11);
+  z-index: 30;
 }
 
 .tv-tile:active {
@@ -294,7 +337,7 @@
 
 .tv-tile-bloom {
   opacity: 0.56;
-  transition: opacity 220ms cubic-bezier(0.16, 1, 0.3, 1);
+  transition: opacity 200ms cubic-bezier(0.16, 1, 0.3, 1);
 }
 
 .tv-tile:hover .tv-tile-bloom,
@@ -306,7 +349,7 @@
 
 .tv-tile-icon {
   transform: translate3d(0, 0, 0) scale(1);
-  transition: transform 185ms cubic-bezier(0.16, 1, 0.3, 1);
+  transition: transform 170ms cubic-bezier(0.16, 1, 0.3, 1);
 }
 
 .tv-tile:hover .tv-tile-icon,
@@ -314,7 +357,7 @@
 .tv-tile:focus-visible .tv-tile-icon,
 .tv-tile[data-tv-focused="true"] .tv-tile-icon {
   will-change: transform;
-  transform: translate3d(0, -2px, 0) scale(1.08);
+  transform: translate3d(0, -3px, 0) scale(1.14);
 }
 
 .tv-tile-whisper {
