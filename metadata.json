@@ -1,0 +1,6 @@
+{
+  "name": "Vela TV — Minimalistický Android TV Launcher",
+  "description": "Rýchly, čistý a prispôsobiteľný minimalistický launcher pre Android TV s obľúbenými aplikáciami, interaktívnymi widgetmi a plynulým ovládaním cez ovládač.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

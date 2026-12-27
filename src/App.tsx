@@ -1,0 +1,519 @@
+import { useCallback, useEffect, useMemo, useState } from 'react';
+import { Eye, Power } from 'lucide-react';
+import { WALLPAPER_ASSETS } from './data/catalog';
+import {
+  getNativeBridge,
+  launchNativeAppIfAvailable,
+  parseNativeAppsJson,
+} from './logic/androidBridge';
+import { DpadDirection, findNextSpatialFocus, SpatialRect } from './logic/dpadNavigation';
+import {
+  addCustomApp,
+  addWidget,
+  createInitialState,
+  deleteCustomApp,
+  deserializeState,
+  getAllApps,
+  getFavoriteApps,
+  moveFavoriteApp,
+  moveWidget,
+  recordAppLaunch,
+  removeFavoriteApp,
+  removeWidget,
+  serializeState,
+  setSeniorMode,
+  STORAGE_KEY,
+  toggleFavoriteApp,
+  updateSettings,
+  updateWidgetConfig,
+} from './logic/launcherState';
+import { AppItem, CustomAppDraft, LauncherState, NavTab } from './types/launcher';
+import { AddPickerModal } from './components/AddPickerModal';
+import { AllAppsView } from './components/AllAppsView';
+import { AppearanceView } from './components/AppearanceView';
+import { AppLaunchOverlay } from './components/AppLaunchOverlay';
+import { CustomAppModal } from './components/CustomAppModal';
+import { FavoriteAppsGrid } from './components/FavoriteAppsGrid';
+import { TopBar } from './components/TopBar';
+import { WidgetDeck } from './components/WidgetDeck';
+
+function formatSlovakDate(date: Date): string {
+  const formatted = new Intl.DateTimeFormat('sk-SK', {
+    weekday: 'long',
+    day: 'numeric',
+    month: 'long',
+  }).format(date);
+  return formatted.charAt(0).toUpperCase() + formatted.slice(1);
+}
+
+function formatClock(date: Date, clock24h: boolean, showSeconds: boolean): string {
+  return new Intl.DateTimeFormat('sk-SK', {
+    hour: '2-digit',
+    minute: '2-digit',
+    ...(showSeconds ? { second: '2-digit' } : {}),
+    hour12: !clock24h,
+  }).format(date);
+}
+
+function getGreeting(hour: number): string {
+  if (hour >= 5 && hour < 11) return 'Dobré ráno';
+  if (hour >= 11 && hour < 18) return 'Dobrý deň';
+  return 'Dobrý večer';
+}
+
+export default function App() {
+  const [state, setState] = useState<LauncherState>(() => {
+    try {
+      return deserializeState(window.localStorage.getItem(STORAGE_KEY));
+    } catch {
+      return createInitialState();
+    }
+  });
+
+  const [activeTab, setActiveTab] = useState<NavTab>('home');
+  const [editMode, setEditMode] = useState(false);
+  const [pickerMode, setPickerMode] = useState<'apps' | 'widgets' | null>(null);
+  const [customModalOpen, setCustomModalOpen] = useState(false);
+  const [launchedApp, setLaunchedApp] = useState<AppItem | null>(null);
+  const [screenOffReason, setScreenOffReason] = useState<string | null>(null);
+  const [now, setNow] = useState(() => new Date());
+
+  // Persist launcher layout and preferences immediately to localStorage
+  useEffect(() => {
+    try {
+      window.localStorage.setItem(STORAGE_KEY, serializeState(state));
+    } catch {
+      // Ignore storage quota errors in restricted environments
+    }
+  }, [state]);
+
+  // Apply root font scaling cleanly on <html> so rem units scale uniformly across Marse OS
+  useEffect(() => {
+    const root = document.documentElement;
+    root.classList.remove('marse-text-large', 'marse-text-xlarge', 'marse-high-contrast');
+    if (state.settings.fontScale === 'large') {
+      root.classList.add('marse-text-large');
+    } else if (state.settings.fontScale === 'xlarge') {
+      root.classList.add('marse-text-xlarge');
+    }
+    if (state.settings.highContrast) {
+      root.classList.add('marse-high-contrast');
+    }
+  }, [state.settings.fontScale, state.settings.highContrast]);
+
+  // Live clock tick
+  useEffect(() => {
+    const needsFineTick =
+      state.settings.showSeconds || state.widgets.some((w) => w.type === 'worldClock');
+    const intervalMs = needsFineTick ? 1000 : 15000;
+    const id = window.setInterval(() => setNow(new Date()), intervalMs);
+    return () => window.clearInterval(id);
+  }, [state.settings.showSeconds, state.widgets]);
+
+  const handleTabChange = useCallback((tab: NavTab) => {
+    setActiveTab(tab);
+    if (tab !== 'home') {
+      setEditMode(false);
+    }
+  }, []);
+
+  // Spatial Android TV D-Pad (Arrow keys), wake from screen-off, & Escape navigation
+  useEffect(() => {
+    const handleKeyDown = (e: KeyboardEvent) => {
+      if (screenOffReason) {
+        e.preventDefault();
+        setScreenOffReason(null);
+        return;
+      }
+
+      const target = e.target as HTMLElement | null;
+      const isTextInput =
+        target &&
+        (target.tagName === 'INPUT' ||
+          target.tagName === 'TEXTAREA' ||
+          target.isContentEditable);
+
+      if (e.key === 'Escape') {
+        if (launchedApp) {
+          e.preventDefault();
+          setLaunchedApp(null);
+          return;
+        }
+        if (customModalOpen) {
+          e.preventDefault();
+          setCustomModalOpen(false);
+          return;
+        }
+        if (pickerMode) {
+          e.preventDefault();
+          setPickerMode(null);
+          return;
+        }
+        if (editMode) {
+          e.preventDefault();
+          setEditMode(false);
+          return;
+        }
+        if (activeTab !== 'home') {
+          e.preventDefault();
+          setActiveTab('home');
+        }
+        return;
+      }
+
+      if (e.key === 'Backspace' && launchedApp && !isTextInput) {
+        e.preventDefault();
+        setLaunchedApp(null);
+        return;
+      }
+
+      if (isTextInput || pickerMode || customModalOpen || launchedApp) {
+        return;
+      }
+
+      if (
+        e.key === 'ArrowUp' ||
+        e.key === 'ArrowDown' ||
+        e.key === 'ArrowLeft' ||
+        e.key === 'ArrowRight'
+      ) {
+        const nodes = Array.from(
+          document.querySelectorAll<HTMLElement>('[data-tv-id]:not([disabled])')
+        );
+        if (nodes.length === 0) return;
+
+        const candidates: SpatialRect[] = nodes.map((el) => {
+          const r = el.getBoundingClientRect();
+          return {
+            id: el.dataset.tvId ?? '',
+            left: r.left,
+            top: r.top,
+            width: r.width,
+            height: r.height,
+          };
+        });
+
+        const activeEl = document.activeElement as HTMLElement | null;
+        const currentId = activeEl?.dataset?.tvId ?? null;
+        const nextId = findNextSpatialFocus(currentId, candidates, e.key as DpadDirection);
+
+        if (nextId) {
+          const nextEl = nodes.find((el) => el.dataset.tvId === nextId);
+          if (nextEl) {
+            e.preventDefault();
+            nextEl.focus({ preventScroll: false });
+            nextEl.scrollIntoView({ block: 'nearest', inline: 'nearest', behavior: 'smooth' });
+          }
+        }
+      }
+    };
+
+    window.addEventListener('keydown', handleKeyDown);
+    return () => window.removeEventListener('keydown', handleKeyDown);
+  }, [activeTab, customModalOpen, editMode, launchedApp, pickerMode, screenOffReason]);
+
+  const nativeApps = useMemo(() => {
+    const bridge = getNativeBridge();
+    if (!bridge) return [];
+    try {
+      return parseNativeAppsJson(bridge.getInstalledAppsJson());
+    } catch {
+      return [];
+    }
+  }, []);
+
+  const allApps = useMemo(() => {
+    if (nativeApps.length > 0) {
+      return [...nativeApps, ...state.customApps];
+    }
+    return getAllApps(state);
+  }, [nativeApps, state]);
+
+  const favoriteApps = useMemo(() => {
+    if (nativeApps.length > 0) {
+      const map = new Map(allApps.map((a) => [a.id, a]));
+      const pinned = state.favoriteAppIds
+        .map((id) => map.get(id))
+        .filter((item): item is AppItem => Boolean(item));
+      return pinned.length > 0 ? pinned : nativeApps.slice(0, 8);
+    }
+    return getFavoriteApps(state);
+  }, [allApps, nativeApps, state]);
+
+  // Read active night comfort overlays from the Night Mode widget (if present)
+  const nightWidget = state.widgets.find((w) => w.type === 'nightMode');
+  const warmFilterActive = Boolean(nightWidget?.config.warmFilter);
+  const dimmedScreenActive = Boolean(nightWidget?.config.dimmedScreen);
+
+  const activeWallpaperUrl =
+    state.settings.wallpaper === 'oled'
+      ? undefined
+      : WALLPAPER_ASSETS[state.settings.wallpaper];
+
+  const handleLaunchApp = useCallback((app: AppItem) => {
+    setState((prev) => recordAppLaunch(prev, app.id));
+    if (launchNativeAppIfAvailable(app.packageId)) {
+      return;
+    }
+    setLaunchedApp(app);
+  }, []);
+
+  const handleCreateCustomApp = useCallback(
+    (draft: CustomAppDraft): { ok: true } | { ok: false; error: string } => {
+      const result = addCustomApp(state, draft, true);
+      if (!result.ok) {
+        return { ok: false, error: result.error };
+      }
+      setState(result.state);
+      return { ok: true };
+    },
+    [state]
+  );
+
+  const handleResetAll = useCallback(() => {
+    setState(createInitialState());
+    setEditMode(false);
+  }, []);
+
+  const handleTriggerScreenOff = useCallback((reason: string) => {
+    setScreenOffReason(reason);
+  }, []);
+
+  const timeString = formatClock(now, state.settings.clock24h, state.settings.showSeconds);
+  const dateString = formatSlovakDate(now);
+  const greeting = getGreeting(now.getHours());
+
+  return (
+    <div
+      data-wallpaper={state.settings.wallpaper}
+      data-senior-mode={state.settings.seniorMode ? 'true' : 'false'}
+      className="relative min-h-screen flex flex-col bg-[#060709] text-zinc-100 overflow-x-hidden"
+    >
+      {/* Ambient TV Wallpaper Layer with Calibrated Contrast Scrim */}
+      <div aria-hidden="true" className="fixed inset-0 z-0 pointer-events-none">
+        {activeWallpaperUrl && !state.settings.highContrast ? (
+          <>
+            <img
+              src={activeWallpaperUrl}
+              alt=""
+              referrerPolicy="no-referrer"
+              className="w-full h-full object-cover opacity-55 transition-opacity duration-300"
+            />
+            <div className="absolute inset-0 bg-gradient-to-b from-[#08090C]/72 via-[#08090C]/58 to-[#060709]/95" />
+          </>
+        ) : (
+          <div className="w-full h-full bg-[#050608]" />
+        )}
+      </div>
+
+      {/* Live Evening Comfort Overlays (Warm Filter & Night Dimming) */}
+      {warmFilterActive && (
+        <div
+          aria-hidden="true"
+          data-testid="warm-filter-overlay"
+          className="fixed inset-0 z-40 pointer-events-none bg-amber-500/[0.11]"
+        />
+      )}
+      {dimmedScreenActive && (
+        <div
+          aria-hidden="true"
+          data-testid="dimmed-screen-overlay"
+          className="fixed inset-0 z-40 pointer-events-none bg-black/35"
+        />
+      )}
+
+      <TopBar
+        activeTab={activeTab}
+        onTabChange={handleTabChange}
+        editMode={editMode}
+        onToggleEditMode={() => {
+          if (activeTab !== 'home') {
+            setActiveTab('home');
+            setEditMode(true);
+          } else {
+            setEditMode((v) => !v);
+          }
+        }}
+        onOpenCustomAppModal={() => setCustomModalOpen(true)}
+      />
+
+      <main className="relative z-10 flex-1 w-full max-w-[1360px] mx-auto px-4 sm:px-10 lg:px-14 py-6 sm:py-7 space-y-7">
+        {activeTab === 'home' && (
+          <>
+            {/* Living-room focal anchor: Clock, Date & Senior Mode Quick Toggle */}
+            {state.settings.showClockHero && (
+              <section
+                aria-label="Aktuálny čas a dátum"
+                className="flex flex-col sm:flex-row sm:items-end justify-between gap-4"
+              >
+                <div>
+                  <p className="text-xs sm:text-sm font-medium text-zinc-400">
+                    {greeting} · {dateString}
+                  </p>
+                  <h1 className="font-display text-4xl sm:text-5xl font-medium tracking-tight text-white tabular-nums mt-1 leading-none">
+                    {timeString}
+                  </h1>
+                </div>
+
+                <div className="flex flex-wrap items-center gap-3">
+                  {editMode ? (
+                    <p className="text-xs text-zinc-300 max-w-sm sm:text-right">
+                      Režim úprav: presúvajte alebo odoberajte widgety a obľúbené aplikácie.
+                    </p>
+                  ) : (
+                    <button
+                      type="button"
+                      role="switch"
+                      aria-checked={state.settings.seniorMode}
+                      data-tv-id="senior-mode-home-toggle"
+                      onClick={() =>
+                        setState((prev) => setSeniorMode(prev, !prev.settings.seniorMode))
+                      }
+                      className={`tv-focusable inline-flex items-center gap-2 px-3.5 py-2 text-xs sm:text-sm font-medium rounded-xl border whitespace-nowrap ${
+                        state.settings.seniorMode
+                          ? 'bg-white text-zinc-950 border-white'
+                          : 'bg-white/[0.06] text-zinc-200 border-white/12 hover:bg-white/[0.12]'
+                      }`}
+                    >
+                      <Eye className="w-4 h-4 shrink-0" aria-hidden="true" />
+                      <span>
+                        {state.settings.seniorMode
+                          ? 'Prehľadný režim: Zapnutý'
+                          : 'Prehľadný režim (Pre seniorov)'}
+                      </span>
+                    </button>
+                  )}
+                </div>
+              </section>
+            )}
+
+            {/* Interactive Home Widgets */}
+            {state.settings.showWidgets && (
+              <WidgetDeck
+                widgets={state.widgets}
+                editMode={editMode}
+                seniorMode={state.settings.seniorMode}
+                highContrast={state.settings.highContrast}
+                now={now}
+                onOpenAddWidget={() => setPickerMode('widgets')}
+                onMoveWidget={(id, dir) => setState((prev) => moveWidget(prev, id, dir))}
+                onRemoveWidget={(id) => setState((prev) => removeWidget(prev, id))}
+                onUpdateWidgetConfig={(id, patch) =>
+                  setState((prev) => updateWidgetConfig(prev, id, patch))
+                }
+                onTriggerScreenOff={handleTriggerScreenOff}
+              />
+            )}
+
+            {/* Favorite Apps Primary TV Grid */}
+            <FavoriteAppsGrid
+              apps={favoriteApps}
+              tileSize={state.settings.tileSize}
+              editMode={editMode}
+              seniorMode={state.settings.seniorMode}
+              highContrast={state.settings.highContrast}
+              onLaunchApp={handleLaunchApp}
+              onOpenAddApp={() => setPickerMode('apps')}
+              onMoveApp={(id, dir) => setState((prev) => moveFavoriteApp(prev, id, dir))}
+              onRemoveApp={(id) => setState((prev) => removeFavoriteApp(prev, id))}
+            />
+          </>
+        )}
+
+        {activeTab === 'apps' && (
+          <AllAppsView
+            allApps={allApps}
+            favoriteAppIds={state.favoriteAppIds}
+            onLaunchApp={handleLaunchApp}
+            onToggleFavorite={(id) => setState((prev) => toggleFavoriteApp(prev, id))}
+            onDeleteCustomApp={(id) => setState((prev) => deleteCustomApp(prev, id))}
+            onOpenCustomApp={() => setCustomModalOpen(true)}
+          />
+        )}
+
+        {activeTab === 'appearance' && (
+          <AppearanceView
+            settings={state.settings}
+            onUpdateSettings={(patch) => setState((prev) => updateSettings(prev, patch))}
+            onToggleSeniorMode={(enabled) =>
+              setState((prev) => setSeniorMode(prev, enabled))
+            }
+            onResetAll={handleResetAll}
+          />
+        )}
+      </main>
+
+      {/* Subtle TV Remote Navigation Hint Footer */}
+      {state.settings.showRemoteHints && (
+        <footer className="relative z-10 px-4 sm:px-10 lg:px-14 py-5 border-t border-white/[0.06]">
+          <div className="max-w-[1360px] mx-auto flex flex-wrap items-center justify-between gap-4 text-xs text-zinc-400">
+            <div className="flex flex-wrap items-center gap-4">
+              <span>Šípky · Navigácia</span>
+              <span aria-hidden="true">·</span>
+              <span>Enter · Otvoriť</span>
+              <span aria-hidden="true">·</span>
+              <span>Esc · Späť</span>
+            </div>
+            <span>Marse OS</span>
+          </div>
+        </footer>
+      )}
+
+      {/* Add Favorite Apps / Manage Widgets Modal */}
+      {pickerMode && (
+        <AddPickerModal
+          mode={pickerMode}
+          allApps={allApps}
+          favoriteAppIds={state.favoriteAppIds}
+          widgets={state.widgets}
+          onClose={() => setPickerMode(null)}
+          onToggleFavoriteApp={(id) => setState((prev) => toggleFavoriteApp(prev, id))}
+          onAddWidget={(type) => setState((prev) => addWidget(prev, type))}
+          onRemoveWidget={(id) => setState((prev) => removeWidget(prev, id))}
+          onOpenCustomApp={() => {
+            setPickerMode(null);
+            setCustomModalOpen(true);
+          }}
+        />
+      )}
+
+      {/* Custom App Shortcut Modal */}
+      {customModalOpen && (
+        <CustomAppModal
+          onClose={() => setCustomModalOpen(false)}
+          onSubmit={handleCreateCustomApp}
+        />
+      )}
+
+      {/* App Launch Stage */}
+      {launchedApp && (
+        <AppLaunchOverlay app={launchedApp} onExit={() => setLaunchedApp(null)} />
+      )}
+
+      {/* OLED Screen Blackout / Sleep Mode Overlay */}
+      {screenOffReason && (
+        <div
+          role="dialog"
+          aria-modal="true"
+          aria-label="Zhasnutá obrazovka"
+          onClick={() => setScreenOffReason(null)}
+          className="fixed inset-0 z-50 bg-black flex flex-col items-center justify-center p-6 text-center cursor-pointer"
+        >
+          <Power className="w-10 h-10 text-zinc-600 mb-4" aria-hidden="true" />
+          <p className="font-display text-2xl font-medium text-zinc-300">{screenOffReason}</p>
+          <p className="text-sm text-zinc-500 mt-2">
+            Kliknite kdekoľvek alebo stlačte ľubovoľné tlačidlo pre prebudenie Marse OS
+          </p>
+          <button
+            type="button"
+            autoFocus
+            onClick={() => setScreenOffReason(null)}
+            className="tv-focusable mt-6 px-5 py-2.5 text-sm font-medium rounded-xl bg-white/[0.1] text-zinc-200 hover:bg-white/[0.18]"
+          >
+            Prebudiť obrazovku
+          </button>
+        </div>
+      )}
+    </div>
+  );
+}

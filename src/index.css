@@ -1,0 +1,87 @@
+@import "tailwindcss";
+
+@theme {
+  --font-display: "Outfit", system-ui, -apple-system, sans-serif;
+  --font-sans: "Plus Jakarta Sans", system-ui, -apple-system, sans-serif;
+  --font-mono: "JetBrains Mono", ui-monospace, SFMono-Regular, monospace;
+}
+
+@layer base {
+  html,
+  body {
+    font-family: var(--font-sans);
+    background-color: #090a0d;
+    color: #f4f4f5;
+    overflow-x: hidden;
+  }
+
+  h1,
+  h2,
+  h3,
+  .font-display {
+    font-family: var(--font-display);
+  }
+}
+
+/* Crisp 10-foot Android TV D-Pad & keyboard focus treatment */
+.tv-focusable {
+  transition-property: transform, opacity, background-color, border-color, box-shadow;
+  transition-duration: 150ms;
+  transition-timing-function: cubic-bezier(0.16, 1, 0.3, 1);
+  outline: none;
+}
+
+.tv-focusable:focus-visible,
+.tv-focusable[data-tv-focused="true"] {
+  outline: 2px solid rgba(255, 255, 255, 0.94);
+  outline-offset: 2px;
+  box-shadow: 0 12px 32px -12px rgba(0, 0, 0, 0.78);
+}
+
+/* Enhanced focus clarity and readability for Senior / High Contrast modes */
+.marse-high-contrast .tv-focusable:focus-visible,
+.marse-high-contrast .tv-focusable[data-tv-focused="true"] {
+  outline: 3px solid #facc15;
+  outline-offset: 3px;
+  box-shadow: 0 0 0 6px rgba(250, 204, 21, 0.18);
+}
+
+.marse-text-large {
+  font-size: 110%;
+}
+
+.marse-text-xlarge {
+  font-size: 120%;
+}
+
+.tv-tile:focus-visible,
+.tv-tile[data-tv-focused="true"] {
+  transform: scale(1.035);
+}
+
+/* Restrained scrollbar for overflow drawers */
+::-webkit-scrollbar {
+  width: 6px;
+  height: 6px;
+}
+
+::-webkit-scrollbar-track {
+  background: transparent;
+}
+
+::-webkit-scrollbar-thumb {
+  background: rgba(255, 255, 255, 0.14);
+  border-radius: 999px;
+}
+
+::-webkit-scrollbar-thumb:hover {
+  background: rgba(255, 255, 255, 0.28);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .tv-focusable,
+  .tv-tile {
+    transition-duration: 1ms !important;
+    transform: none !important;
+  }
+}

@@ -1,0 +1,201 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import {
+  addCustomApp,
+  addFavoriteApp,
+  addWidget,
+  createInitialState,
+  deleteCustomApp,
+  deserializeState,
+  filterCatalogApps,
+  getAllApps,
+  moveFavoriteApp,
+  moveWidget,
+  recordAppLaunch,
+  removeFavoriteApp,
+  removeWidget,
+  serializeState,
+  setSeniorMode,
+  updateSettings,
+  updateWidgetConfig,
+} from './launcherState';
+import { parseNativeAppsJson } from './androidBridge';
+import { findNextSpatialFocus, SpatialRect } from './dpadNavigation';
+
+test('favorite apps can be added without duplicates, reordered, and removed', () => {
+  const initial = createInitialState();
+  assert.ok(initial.favoriteAppIds.includes('youtube'));
+  assert.equal(initial.favoriteAppIds.includes('vlc'), false);
+
+  const withVlc = addFavoriteApp(initial, 'vlc');
+  assert.equal(withVlc.favoriteAppIds[withVlc.favoriteAppIds.length - 1], 'vlc');
+
+  // Duplicate add is a no-op
+  const duplicateAdd = addFavoriteApp(withVlc, 'vlc');
+  assert.equal(duplicateAdd.favoriteAppIds.length, withVlc.favoriteAppIds.length);
+
+  // Reorder left
+  const movedLeft = moveFavoriteApp(withVlc, 'vlc', 'left');
+  assert.equal(movedLeft.favoriteAppIds[movedLeft.favoriteAppIds.length - 2], 'vlc');
+
+  // Moving first item left stays unchanged
+  const firstId = movedLeft.favoriteAppIds[0];
+  const boundaryLeft = moveFavoriteApp(movedLeft, firstId, 'left');
+  assert.equal(boundaryLeft.favoriteAppIds[0], firstId);
+
+  // Remove
+  const removed = removeFavoriteApp(movedLeft, 'vlc');
+  assert.equal(removed.favoriteAppIds.includes('vlc'), false);
+});
+
+test('custom app creation validates empty input and pins valid app to home', () => {
+  const initial = createInitialState();
+
+  const invalid = addCustomApp(initial, {
+    name: ' ',
+    packageId: '',
+    category: 'video',
+    accentHex: '#3B82F6',
+    icon: 'tv',
+  });
+  assert.equal(invalid.ok, false);
+
+  const created = addCustomApp(initial, {
+    name: 'Moja IPTV',
+    packageId: 'sk.moja.iptv',
+    category: 'video',
+    accentHex: '#3B82F6',
+    icon: 'tv',
+  });
+  assert.equal(created.ok, true);
+  if (created.ok) {
+    assert.equal(created.app.name, 'Moja IPTV');
+    assert.equal(created.state.favoriteAppIds.includes(created.app.id), true);
+    assert.equal(created.state.customApps.length, 1);
+
+    const deleted = deleteCustomApp(created.state, created.app.id);
+    assert.equal(deleted.customApps.length, 0);
+    assert.equal(deleted.favoriteAppIds.includes(created.app.id), false);
+  }
+});
+
+test('widgets including sleep timer actions, night mode, reminders, and TV controls work properly', () => {
+  const initial = createInitialState();
+  assert.equal(initial.widgets.length, 3);
+
+  // Sleep timer supports extended presets & end actions
+  const updatedSleep = updateWidgetConfig(initial, 'w-sleep', {
+    presetMinutes: 90,
+    endAction: 'screenOff',
+  });
+  const sleep = updatedSleep.widgets.find((w) => w.id === 'w-sleep');
+  assert.equal(sleep?.config.presetMinutes, 90);
+  assert.equal(sleep?.config.endAction, 'screenOff');
+
+  // Add new comfort & senior widgets
+  const withNight = addWidget(updatedSleep, 'nightMode');
+  const withReminders = addWidget(withNight, 'reminders');
+  assert.equal(withReminders.widgets.length, 5);
+
+  const remindersWidget = withReminders.widgets.find((w) => w.type === 'reminders');
+  assert.ok(remindersWidget);
+  assert.ok((remindersWidget.config.reminders?.length ?? 0) >= 3);
+
+  // Move left
+  const moved = moveWidget(withReminders, remindersWidget.id, 'left');
+  assert.equal(moved.widgets[3].id, remindersWidget.id);
+
+  // Remove
+  const removed = removeWidget(moved, remindersWidget.id);
+  assert.equal(removed.widgets.length, 4);
+});
+
+test('senior mode preset enables large text, large tiles, and high contrast without losing favorites', () => {
+  const initial = createInitialState();
+  const favCount = initial.favoriteAppIds.length;
+
+  const seniorOn = setSeniorMode(initial, true);
+  assert.equal(seniorOn.settings.seniorMode, true);
+  assert.equal(seniorOn.settings.highContrast, true);
+  assert.equal(seniorOn.settings.fontScale, 'xlarge');
+  assert.equal(seniorOn.settings.tileSize, 'large');
+  assert.equal(seniorOn.favoriteAppIds.length, favCount);
+
+  const seniorOff = setSeniorMode(seniorOn, false);
+  assert.equal(seniorOff.settings.seniorMode, false);
+  assert.equal(seniorOff.settings.highContrast, false);
+  assert.equal(seniorOff.settings.fontScale, 'normal');
+  assert.equal(seniorOff.settings.tileSize, 'standard');
+});
+
+test('catalog filtering, recent launches, and state serialization roundtrip safely', () => {
+  const initial = createInitialState();
+  const apps = getAllApps(initial);
+
+  const vlcSearch = filterCatalogApps(apps, 'vlc', 'all');
+  assert.equal(vlcSearch.length, 1);
+  assert.equal(vlcSearch[0].id, 'vlc');
+
+  const gamesOnly = filterCatalogApps(apps, '', 'hry');
+  assert.ok(gamesOnly.length >= 3);
+  assert.ok(gamesOnly.every((a) => a.category === 'hry'));
+
+  const launched = recordAppLaunch(
+    updateSettings(initial, { wallpaper: 'oled', tileSize: 'large' }),
+    'vlc'
+  );
+  assert.equal(launched.recentAppIds[0], 'vlc');
+
+  const raw = serializeState(launched);
+  const restored = deserializeState(raw);
+  assert.equal(restored.settings.wallpaper, 'oled');
+  assert.equal(restored.settings.tileSize, 'large');
+  assert.equal(restored.settings.seniorMode, false);
+  assert.equal(restored.recentAppIds[0], 'vlc');
+
+  // Corrupted storage falls back cleanly
+  const fallback = deserializeState('{broken json');
+  assert.equal(fallback.favoriteAppIds.length, initial.favoriteAppIds.length);
+});
+
+test('spatial D-pad navigation moves predictably across a 2D TV grid', () => {
+  const grid: SpatialRect[] = [
+    { id: 'r0c0', left: 0, top: 0, width: 200, height: 120 },
+    { id: 'r0c1', left: 220, top: 0, width: 200, height: 120 },
+    { id: 'r0c2', left: 440, top: 0, width: 200, height: 120 },
+    { id: 'r1c0', left: 0, top: 150, width: 200, height: 120 },
+    { id: 'r1c1', left: 220, top: 150, width: 200, height: 120 },
+    { id: 'r1c2', left: 440, top: 150, width: 200, height: 120 },
+  ];
+
+  assert.equal(findNextSpatialFocus('r0c0', grid, 'ArrowRight'), 'r0c1');
+  assert.equal(findNextSpatialFocus('r0c1', grid, 'ArrowDown'), 'r1c1');
+  assert.equal(findNextSpatialFocus('r1c1', grid, 'ArrowLeft'), 'r1c0');
+  assert.equal(findNextSpatialFocus('r1c0', grid, 'ArrowUp'), 'r0c0');
+  // Edge stays clamped
+  assert.equal(findNextSpatialFocus('r0c0', grid, 'ArrowLeft'), 'r0c0');
+});
+
+test('native Android TV apps parse safely and persist as pinned favorites', () => {
+  const nativeApps = parseNativeAppsJson(
+    JSON.stringify([
+      {
+        packageId: 'com.netflix.ninja',
+        name: 'Netflix',
+        category: 'video',
+        iconDataUrl: 'data:image/png;base64,AAAA',
+      },
+      { packageId: '', name: 'Invalid' },
+    ])
+  );
+  assert.equal(nativeApps.length, 1);
+  assert.equal(nativeApps[0].id, 'android-com.netflix.ninja');
+  assert.equal(nativeApps[0].iconDataUrl, 'data:image/png;base64,AAAA');
+
+  const initial = createInitialState();
+  const pinned = addFavoriteApp(initial, 'android-com.netflix.ninja');
+  assert.ok(pinned.favoriteAppIds.includes('android-com.netflix.ninja'));
+
+  const restored = deserializeState(serializeState(pinned));
+  assert.ok(restored.favoriteAppIds.includes('android-com.netflix.ninja'));
+});
