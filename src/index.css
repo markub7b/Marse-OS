@@ -190,11 +190,30 @@
 [data-device-mode="phone"] .marse-surface {
   background: linear-gradient(
     168deg,
-    rgba(26, 32, 46, 0.60) 0%,
-    rgba(10, 13, 20, 0.78) 100%
+    rgba(26, 32, 46, 0.58) 0%,
+    rgba(10, 13, 20, 0.76) 100%
   );
-  backdrop-filter: blur(22px) saturate(150%);
-  -webkit-backdrop-filter: blur(22px) saturate(150%);
+  backdrop-filter: blur(22px) saturate(155%);
+  -webkit-backdrop-filter: blur(22px) saturate(155%);
+}
+
+[data-device-mode="phone"] .marse-floating-nav {
+  background: linear-gradient(
+    180deg,
+    rgba(30, 36, 52, 0.62) 0%,
+    rgba(12, 15, 24, 0.74) 100%
+  );
+  backdrop-filter: blur(26px) saturate(170%);
+  -webkit-backdrop-filter: blur(26px) saturate(170%);
+}
+
+.no-scrollbar::-webkit-scrollbar {
+  display: none;
+}
+
+.no-scrollbar {
+  -ms-overflow-style: none;
+  scrollbar-width: none;
 }
 
 /* Living Ambilight Cinema Aura — isolated pure GPU opacity shift */
