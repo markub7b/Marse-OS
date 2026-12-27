@@ -1,7 +1,9 @@
 import {
   BUILTIN_APPS,
+  BUILTIN_PHONE_APPS,
   CUSTOM_APP_COLORS,
   DEFAULT_FAVORITE_APP_IDS,
+  DEFAULT_PHONE_FAVORITE_IDS,
 } from '../data/catalog';
 import {
   AppCategory,
@@ -9,6 +11,7 @@ import {
   CustomAppDraft,
   LauncherSettings,
   LauncherState,
+  NoteEntry,
   WidgetConfig,
   WidgetInstance,
   WidgetType,
@@ -36,6 +39,13 @@ export function createDefaultWidgets(): WidgetInstance[] {
   ];
 }
 
+export function createDefaultPhoneNotes(): NoteEntry[] {
+  return [
+    { id: 'pn-1', text: 'Vyzdvihnúť balík cestou domov', done: false },
+    { id: 'pn-2', text: 'Zavolať mame o 18:00', done: false },
+  ];
+}
+
 export function createDefaultSettings(): LauncherSettings {
   return {
     wallpaper: 'horizon',
@@ -49,12 +59,17 @@ export function createDefaultSettings(): LauncherSettings {
     showWidgets: true,
     showRemoteHints: true,
     updateRepo: '',
+    deviceModePreference: 'auto',
+    phoneLayout: 'list',
+    phoneWeatherCityId: 'bratislava',
   };
 }
 
 export function createInitialState(): LauncherState {
   return {
     favoriteAppIds: [...DEFAULT_FAVORITE_APP_IDS],
+    phoneFavoriteAppIds: [...DEFAULT_PHONE_FAVORITE_IDS],
+    phoneNotes: createDefaultPhoneNotes(),
     customApps: [],
     widgets: createDefaultWidgets(),
     recentAppIds: ['youtube', 'netflix', 'spotify'],
@@ -66,9 +81,20 @@ export function getAllApps(state: LauncherState): AppItem[] {
   return [...BUILTIN_APPS, ...state.customApps];
 }
 
+export function getAllPhoneApps(state: LauncherState): AppItem[] {
+  return [...BUILTIN_PHONE_APPS, ...state.customApps];
+}
+
 export function getFavoriteApps(state: LauncherState): AppItem[] {
   const catalogMap = new Map(getAllApps(state).map((app) => [app.id, app]));
   return state.favoriteAppIds
+    .map((id) => catalogMap.get(id))
+    .filter((item): item is AppItem => Boolean(item));
+}
+
+export function getPhoneFavoriteApps(state: LauncherState): AppItem[] {
+  const catalogMap = new Map(getAllPhoneApps(state).map((app) => [app.id, app]));
+  return state.phoneFavoriteAppIds
     .map((id) => catalogMap.get(id))
     .filter((item): item is AppItem => Boolean(item));
 }
@@ -126,6 +152,96 @@ export function moveFavoriteApp(
   };
 }
 
+export function addPhoneFavoriteApp(state: LauncherState, appId: string): LauncherState {
+  if (state.phoneFavoriteAppIds.includes(appId)) {
+    return state;
+  }
+  const exists =
+    appId.startsWith('android-') || getAllPhoneApps(state).some((app) => app.id === appId);
+  if (!exists) {
+    return state;
+  }
+  return {
+    ...state,
+    phoneFavoriteAppIds: [...state.phoneFavoriteAppIds, appId],
+  };
+}
+
+export function removePhoneFavoriteApp(state: LauncherState, appId: string): LauncherState {
+  if (!state.phoneFavoriteAppIds.includes(appId)) {
+    return state;
+  }
+  return {
+    ...state,
+    phoneFavoriteAppIds: state.phoneFavoriteAppIds.filter((id) => id !== appId),
+  };
+}
+
+export function togglePhoneFavoriteApp(state: LauncherState, appId: string): LauncherState {
+  return state.phoneFavoriteAppIds.includes(appId)
+    ? removePhoneFavoriteApp(state, appId)
+    : addPhoneFavoriteApp(state, appId);
+}
+
+export function movePhoneFavoriteApp(
+  state: LauncherState,
+  appId: string,
+  direction: 'up' | 'down'
+): LauncherState {
+  const index = state.phoneFavoriteAppIds.indexOf(appId);
+  if (index === -1) return state;
+
+  const targetIndex = direction === 'up' ? index - 1 : index + 1;
+  if (targetIndex < 0 || targetIndex >= state.phoneFavoriteAppIds.length) {
+    return state;
+  }
+
+  const next = [...state.phoneFavoriteAppIds];
+  [next[index], next[targetIndex]] = [next[targetIndex], next[index]];
+  return {
+    ...state,
+    phoneFavoriteAppIds: next,
+  };
+}
+
+export function addPhoneNote(
+  state: LauncherState,
+  text: string
+): { ok: true; state: LauncherState } | { ok: false; error: string } {
+  const trimmed = text.trim();
+  if (!trimmed) {
+    return { ok: false, error: 'Zadajte text poznámky.' };
+  }
+  const entry: NoteEntry = {
+    id: `pn-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 5)}`,
+    text: trimmed.slice(0, 120),
+    done: false,
+  };
+  return {
+    ok: true,
+    state: {
+      ...state,
+      phoneNotes: [entry, ...state.phoneNotes],
+    },
+  };
+}
+
+export function togglePhoneNote(state: LauncherState, noteId: string): LauncherState {
+  return {
+    ...state,
+    phoneNotes: state.phoneNotes.map((n) =>
+      n.id === noteId ? { ...n, done: !n.done } : n
+    ),
+  };
+}
+
+export function deletePhoneNote(state: LauncherState, noteId: string): LauncherState {
+  return {
+    ...state,
+    phoneNotes: state.phoneNotes.filter((n) => n.id !== noteId),
+  };
+}
+
 export function addCustomApp(
   state: LauncherState,
   draft: CustomAppDraft,
@@ -165,6 +281,7 @@ export function addCustomApp(
     ...state,
     customApps: [...state.customApps, newApp],
     favoriteAppIds: pinToHome ? [...state.favoriteAppIds, newId] : state.favoriteAppIds,
+    phoneFavoriteAppIds: pinToHome ? [...state.phoneFavoriteAppIds, newId] : state.phoneFavoriteAppIds,
   };
 
   return { ok: true, state: nextState, app: newApp };
@@ -177,6 +294,7 @@ export function deleteCustomApp(state: LauncherState, appId: string): LauncherSt
     ...state,
     customApps: state.customApps.filter((a) => a.id !== appId),
     favoriteAppIds: state.favoriteAppIds.filter((id) => id !== appId),
+    phoneFavoriteAppIds: state.phoneFavoriteAppIds.filter((id) => id !== appId),
     recentAppIds: state.recentAppIds.filter((id) => id !== appId),
   };
 }
@@ -351,21 +469,43 @@ export function deserializeState(raw: string | null): LauncherState {
     const defaults = createInitialState();
 
     const customApps = Array.isArray(parsed.customApps) ? parsed.customApps : [];
-    const validIds = new Set([...BUILTIN_APPS.map((a) => a.id), ...customApps.map((a) => a.id)]);
+    const validTvIds = new Set([...BUILTIN_APPS.map((a) => a.id), ...customApps.map((a) => a.id)]);
+    const validPhoneIds = new Set([
+      ...BUILTIN_PHONE_APPS.map((a) => a.id),
+      ...customApps.map((a) => a.id),
+    ]);
 
     const favoriteAppIds = Array.isArray(parsed.favoriteAppIds)
       ? parsed.favoriteAppIds.filter(
           (id): id is string =>
-            typeof id === 'string' && (validIds.has(id) || id.startsWith('android-'))
+            typeof id === 'string' && (validTvIds.has(id) || id.startsWith('android-'))
         )
       : defaults.favoriteAppIds;
+
+    const phoneFavoriteAppIds = Array.isArray(parsed.phoneFavoriteAppIds)
+      ? parsed.phoneFavoriteAppIds.filter(
+          (id): id is string =>
+            typeof id === 'string' && (validPhoneIds.has(id) || id.startsWith('android-'))
+        )
+      : defaults.phoneFavoriteAppIds;
+
+    const phoneNotes = Array.isArray(parsed.phoneNotes)
+      ? parsed.phoneNotes.filter(
+          (n): n is NoteEntry =>
+            Boolean(n) &&
+            typeof n.id === 'string' &&
+            typeof n.text === 'string' &&
+            typeof n.done === 'boolean'
+        )
+      : defaults.phoneNotes;
 
     const widgets = Array.isArray(parsed.widgets) ? parsed.widgets : defaults.widgets;
 
     const recentAppIds = Array.isArray(parsed.recentAppIds)
       ? parsed.recentAppIds.filter(
           (id): id is string =>
-            typeof id === 'string' && (validIds.has(id) || id.startsWith('android-'))
+            typeof id === 'string' &&
+            (validTvIds.has(id) || validPhoneIds.has(id) || id.startsWith('android-'))
         )
       : defaults.recentAppIds;
 
@@ -376,6 +516,8 @@ export function deserializeState(raw: string | null): LauncherState {
 
     return {
       favoriteAppIds,
+      phoneFavoriteAppIds,
+      phoneNotes,
       customApps,
       widgets,
       recentAppIds,

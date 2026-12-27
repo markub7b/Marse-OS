@@ -22,7 +22,19 @@ export type AppIconKey =
   | 'globe'
   | 'tv'
   | 'music'
-  | 'gamepad';
+  | 'gamepad'
+  | 'phone'
+  | 'message'
+  | 'camera'
+  | 'map'
+  | 'calendar'
+  | 'photos'
+  | 'clock'
+  | 'mail';
+
+export type DeviceMode = 'tv' | 'phone';
+export type DeviceModePreference = 'auto' | 'tv' | 'phone';
+export type PhoneLayoutMode = 'list' | 'grid';
 
 export interface AppItem {
   id: string;
@@ -116,10 +128,15 @@ export interface LauncherSettings {
   showWidgets: boolean;
   showRemoteHints: boolean;
   updateRepo: string;
+  deviceModePreference: DeviceModePreference;
+  phoneLayout: PhoneLayoutMode;
+  phoneWeatherCityId: string;
 }
 
 export interface LauncherState {
   favoriteAppIds: string[];
+  phoneFavoriteAppIds: string[];
+  phoneNotes: NoteEntry[];
   customApps: AppItem[];
   widgets: WidgetInstance[];
   recentAppIds: string[];

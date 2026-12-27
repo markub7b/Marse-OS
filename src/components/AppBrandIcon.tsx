@@ -1,11 +1,19 @@
 import {
+  Calendar,
+  Camera,
+  Clock,
   Disc3,
   Film,
   Gamepad2,
   Globe,
   Headphones,
+  Image as ImageIcon,
+  Mail,
+  MapPin,
+  MessageSquare,
   MonitorPlay,
   Music2,
+  Phone,
   Play,
   Radio,
   Settings,
@@ -150,6 +158,22 @@ export function AppBrandIcon({
       return <Music2 className={iconClass} style={{ color: accentHex }} aria-hidden="true" />;
     case 'gamepad':
       return <Gamepad2 className={iconClass} style={{ color: accentHex }} aria-hidden="true" />;
+    case 'phone':
+      return <Phone className={iconClass} style={{ color: accentHex }} aria-hidden="true" />;
+    case 'message':
+      return <MessageSquare className={iconClass} style={{ color: accentHex }} aria-hidden="true" />;
+    case 'camera':
+      return <Camera className={iconClass} style={{ color: accentHex }} aria-hidden="true" />;
+    case 'map':
+      return <MapPin className={iconClass} style={{ color: accentHex }} aria-hidden="true" />;
+    case 'calendar':
+      return <Calendar className={iconClass} style={{ color: accentHex }} aria-hidden="true" />;
+    case 'photos':
+      return <ImageIcon className={iconClass} style={{ color: accentHex }} aria-hidden="true" />;
+    case 'clock':
+      return <Clock className={iconClass} style={{ color: accentHex }} aria-hidden="true" />;
+    case 'mail':
+      return <Mail className={iconClass} style={{ color: accentHex }} aria-hidden="true" />;
     case 'tv':
     default:
       return <Headphones className={iconClass} style={{ color: accentHex }} aria-hidden="true" />;

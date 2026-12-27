@@ -1,7 +1,13 @@
 import { AppCategory, AppItem } from '../types/launcher';
 
+export interface BatteryStatus {
+  level: number;
+  isCharging: boolean;
+}
+
 export interface NativeAndroidBridge {
   isNativeLauncher(): boolean;
+  getDeviceType?(): string;
   getInstalledAppsJson(): string;
   launchApp(packageId: string): boolean;
   openSystemSettings(): boolean;
@@ -12,6 +18,13 @@ export interface NativeAndroidBridge {
   getAppVersionCode?(): number;
   getUpdateRepo?(): string;
   downloadAndInstallUpdate?(apkUrl: string): boolean;
+  getBatteryStatusJson?(): string;
+  toggleFlashlight?(): boolean;
+  openDialer?(): boolean;
+  openMessages?(): boolean;
+  openCamera?(): boolean;
+  openBrowser?(): boolean;
+  openAppInfo?(packageId: string): boolean;
 }
 
 declare global {
@@ -36,6 +49,34 @@ export function getNativeBridge(): NativeAndroidBridge | null {
     return null;
   }
   return bridge;
+}
+
+export function getNativeDeviceType(): 'tv' | 'phone' | null {
+  const bridge = getNativeBridge();
+  if (!bridge || typeof bridge.getDeviceType !== 'function') return null;
+  try {
+    const raw = bridge.getDeviceType()?.trim().toLowerCase();
+    return raw === 'tv' || raw === 'phone' ? raw : null;
+  } catch {
+    return null;
+  }
+}
+
+export function getNativeBatteryStatus(): BatteryStatus | null {
+  const bridge = getNativeBridge();
+  if (!bridge || typeof bridge.getBatteryStatusJson !== 'function') return null;
+  try {
+    const parsed = JSON.parse(bridge.getBatteryStatusJson()) as Partial<BatteryStatus>;
+    if (typeof parsed.level === 'number' && Number.isFinite(parsed.level)) {
+      return {
+        level: Math.max(0, Math.min(100, Math.round(parsed.level))),
+        isCharging: Boolean(parsed.isCharging),
+      };
+    }
+    return null;
+  } catch {
+    return null;
+  }
 }
 
 export function parseNativeAppsJson(rawJson: string): AppItem[] {
@@ -79,8 +120,17 @@ export function parseNativeAppsJson(rawJson: string): AppItem[] {
 export function launchNativeAppIfAvailable(packageId: string): boolean {
   const bridge = getNativeBridge();
   if (!bridge) return false;
-  if (packageId === 'com.android.tv.settings') {
+  if (packageId === 'com.android.tv.settings' || packageId === 'com.android.settings') {
     return bridge.openSystemSettings();
+  }
+  if (packageId === 'com.android.dialer' && typeof bridge.openDialer === 'function') {
+    return bridge.openDialer();
+  }
+  if (packageId === 'com.google.android.apps.messaging' && typeof bridge.openMessages === 'function') {
+    return bridge.openMessages();
+  }
+  if (packageId === 'com.android.camera2' && typeof bridge.openCamera === 'function') {
+    return bridge.openCamera();
   }
   return bridge.launchApp(packageId);
 }

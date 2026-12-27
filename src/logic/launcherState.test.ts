@@ -3,19 +3,24 @@ import assert from 'node:assert/strict';
 import {
   addCustomApp,
   addFavoriteApp,
+  addPhoneNote,
   addWidget,
   createInitialState,
   deleteCustomApp,
+  deletePhoneNote,
   deserializeState,
   filterCatalogApps,
   getAllApps,
   moveFavoriteApp,
+  movePhoneFavoriteApp,
   moveWidget,
   recordAppLaunch,
   removeFavoriteApp,
   removeWidget,
   serializeState,
   setSeniorMode,
+  togglePhoneFavoriteApp,
+  togglePhoneNote,
   updateSettings,
   updateWidgetConfig,
 } from './launcherState';
@@ -198,4 +203,42 @@ test('native Android TV apps parse safely and persist as pinned favorites', () =
 
   const restored = deserializeState(serializeState(pinned));
   assert.ok(restored.favoriteAppIds.includes('android-com.netflix.ninja'));
+});
+
+test('phone favorites and quick notes validate, reorder, toggle, and persist independently from TV', () => {
+  const initial = createInitialState();
+  const tvCount = initial.favoriteAppIds.length;
+
+  // Toggle a phone app onto favorites and move it up
+  const pinnedPhone = togglePhoneFavoriteApp(initial, 'phone-calendar');
+  assert.equal(pinnedPhone.phoneFavoriteAppIds.includes('phone-calendar'), true);
+  assert.equal(pinnedPhone.favoriteAppIds.length, tvCount);
+
+  const movedUp = movePhoneFavoriteApp(pinnedPhone, 'phone-calendar', 'up');
+  assert.equal(
+    movedUp.phoneFavoriteAppIds[movedUp.phoneFavoriteAppIds.length - 2],
+    'phone-calendar'
+  );
+
+  // Quick notes validation & CRUD
+  const emptyRes = addPhoneNote(movedUp, '   ');
+  assert.equal(emptyRes.ok, false);
+
+  const addedRes = addPhoneNote(movedUp, 'Kúpiť kávu');
+  assert.equal(addedRes.ok, true);
+  if (addedRes.ok) {
+    const firstNote = addedRes.state.phoneNotes[0];
+    assert.equal(firstNote.text, 'Kúpiť kávu');
+    assert.equal(firstNote.done, false);
+
+    const toggled = togglePhoneNote(addedRes.state, firstNote.id);
+    assert.equal(toggled.phoneNotes[0].done, true);
+
+    const restored = deserializeState(serializeState(toggled));
+    assert.equal(restored.phoneNotes[0].text, 'Kúpiť kávu');
+    assert.equal(restored.phoneNotes[0].done, true);
+
+    const deleted = deletePhoneNote(restored, firstNote.id);
+    assert.equal(deleted.phoneNotes.some((n) => n.id === firstNote.id), false);
+  }
 });

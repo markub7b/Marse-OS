@@ -1,19 +1,26 @@
 package os.marse.launcher
 
 import android.annotation.SuppressLint
+import android.app.UiModeManager
 import android.content.Context
 import android.content.Intent
+import android.content.IntentFilter
 import android.content.pm.ApplicationInfo
 import android.content.pm.PackageManager
+import android.content.res.Configuration
 import android.graphics.Bitmap
 import android.graphics.Canvas
 import android.graphics.Color
 import android.graphics.drawable.BitmapDrawable
 import android.graphics.drawable.Drawable
+import android.hardware.camera2.CameraCharacteristics
+import android.hardware.camera2.CameraManager
 import android.media.AudioManager
 import android.net.Uri
+import android.os.BatteryManager
 import android.os.Build
 import android.os.Bundle
+import android.provider.MediaStore
 import android.provider.Settings
 import android.util.Base64
 import android.view.KeyEvent
@@ -39,12 +46,14 @@ import java.util.concurrent.Executors
 class MainActivity : AppCompatActivity() {
 
     private lateinit var webView: WebView
+    private var isTvHardware: Boolean = false
 
     @SuppressLint("SetJavaScriptEnabled")
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
 
-        enableFullscreenImmersive()
+        isTvHardware = detectIsAndroidTv(this)
+        configureSystemBars()
 
         val assetLoader = WebViewAssetLoader.Builder()
             .addPathHandler("/", WebViewAssetLoader.AssetsPathHandler(this))
@@ -74,7 +83,10 @@ class MainActivity : AppCompatActivity() {
                 }
             }
 
-            addJavascriptInterface(MarseAndroidBridge(this@MainActivity, this), "MarseAndroidBridge")
+            addJavascriptInterface(
+                MarseAndroidBridge(this@MainActivity, this, isTvHardware),
+                "MarseAndroidBridge"
+            )
             loadUrl("https://appassets.androidplatform.net/index.html")
         }
 
@@ -84,7 +96,7 @@ class MainActivity : AppCompatActivity() {
 
     override fun onResume() {
         super.onResume()
-        enableFullscreenImmersive()
+        configureSystemBars()
         if (::webView.isInitialized) {
             webView.requestFocus()
         }
@@ -101,6 +113,15 @@ class MainActivity : AppCompatActivity() {
         return super.dispatchKeyEvent(event)
     }
 
+    private fun configureSystemBars() {
+        if (isTvHardware) {
+            enableFullscreenImmersive()
+        } else {
+            window.statusBarColor = Color.parseColor("#060709")
+            window.navigationBarColor = Color.parseColor("#060709")
+        }
+    }
+
     @Suppress("DEPRECATION")
     private fun enableFullscreenImmersive() {
         window.decorView.systemUiVisibility = (
@@ -112,17 +133,42 @@ class MainActivity : AppCompatActivity() {
                 or View.SYSTEM_UI_FLAG_LAYOUT_STABLE
             )
     }
+
+    companion object {
+        @Suppress("DEPRECATION")
+        fun detectIsAndroidTv(context: Context): Boolean {
+            val uiModeManager = context.getSystemService(Context.UI_MODE_SERVICE) as? UiModeManager
+            if (uiModeManager?.currentModeType == Configuration.UI_MODE_TYPE_TELEVISION) {
+                return true
+            }
+            val pm = context.packageManager
+            if (pm.hasSystemFeature(PackageManager.FEATURE_LEANBACK) ||
+                pm.hasSystemFeature(PackageManager.FEATURE_TELEVISION)
+            ) {
+                return true
+            }
+            if (!pm.hasSystemFeature(PackageManager.FEATURE_TOUCHSCREEN)) {
+                return true
+            }
+            return false
+        }
+    }
 }
 
 class MarseAndroidBridge(
     private val activity: AppCompatActivity,
-    private val webView: WebView
+    private val webView: WebView,
+    private val isTvHardware: Boolean
 ) {
     private val context: Context = activity.applicationContext
     private val executor = Executors.newSingleThreadExecutor()
+    private var torchEnabled: Boolean = false
 
     @JavascriptInterface
     fun isNativeLauncher(): Boolean = true
+
+    @JavascriptInterface
+    fun getDeviceType(): String = if (isTvHardware) "tv" else "phone"
 
     @JavascriptInterface
     fun getAppVersionName(): String = BuildConfig.VERSION_NAME
@@ -132,6 +178,83 @@ class MarseAndroidBridge(
 
     @JavascriptInterface
     fun getUpdateRepo(): String = BuildConfig.GITHUB_REPO
+
+    @JavascriptInterface
+    fun getBatteryStatusJson(): String {
+        val obj = JSONObject()
+        return try {
+            val intent = context.registerReceiver(null, IntentFilter(Intent.ACTION_BATTERY_CHANGED))
+            val level = intent?.getIntExtra(BatteryManager.EXTRA_LEVEL, -1) ?: -1
+            val scale = intent?.getIntExtra(BatteryManager.EXTRA_SCALE, 100) ?: 100
+            val status = intent?.getIntExtra(BatteryManager.EXTRA_STATUS, -1) ?: -1
+            val pct = if (level >= 0 && scale > 0) ((level * 100f) / scale).toInt() else 100
+            val isCharging = status == BatteryManager.BATTERY_STATUS_CHARGING ||
+                status == BatteryManager.BATTERY_STATUS_FULL
+            obj.put("level", pct.coerceIn(0, 100))
+            obj.put("isCharging", isCharging)
+            obj.toString()
+        } catch (_: Exception) {
+            obj.put("level", 100)
+            obj.put("isCharging", false)
+            obj.toString()
+        }
+    }
+
+    @JavascriptInterface
+    fun toggleFlashlight(): Boolean {
+        return try {
+            val cameraManager = context.getSystemService(Context.CAMERA_SERVICE) as? CameraManager
+                ?: return false
+            val torchCameraId = cameraManager.cameraIdList.firstOrNull { id ->
+                val chars = cameraManager.getCameraCharacteristics(id)
+                chars.get(CameraCharacteristics.FLASH_INFO_AVAILABLE) == true
+            } ?: return false
+            val next = !torchEnabled
+            cameraManager.setTorchMode(torchCameraId, next)
+            torchEnabled = next
+            torchEnabled
+        } catch (_: Exception) {
+            false
+        }
+    }
+
+    @JavascriptInterface
+    fun openDialer(): Boolean = startSafeIntent(Intent(Intent.ACTION_DIAL))
+
+    @JavascriptInterface
+    fun openMessages(): Boolean {
+        val smsIntent = Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_APP_MESSAGING)
+        if (startSafeIntent(smsIntent)) return true
+        return startSafeIntent(Intent(Intent.ACTION_VIEW, Uri.parse("sms:")))
+    }
+
+    @JavascriptInterface
+    fun openCamera(): Boolean = startSafeIntent(Intent(MediaStore.ACTION_STILL_IMAGE_CAMERA))
+
+    @JavascriptInterface
+    fun openBrowser(): Boolean {
+        val browserIntent = Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_APP_BROWSER)
+        if (startSafeIntent(browserIntent)) return true
+        return startSafeIntent(Intent(Intent.ACTION_VIEW, Uri.parse("https://www.google.com")))
+    }
+
+    @JavascriptInterface
+    fun openAppInfo(packageId: String): Boolean {
+        val intent = Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS).apply {
+            data = Uri.parse("package:$packageId")
+        }
+        return startSafeIntent(intent)
+    }
+
+    private fun startSafeIntent(intent: Intent): Boolean {
+        intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+        return try {
+            context.startActivity(intent)
+            true
+        } catch (_: Exception) {
+            false
+        }
+    }
 
     @JavascriptInterface
     fun downloadAndInstallUpdate(apkUrl: String): Boolean {

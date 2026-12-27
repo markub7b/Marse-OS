@@ -1,10 +1,20 @@
-import { Check, Eye, RotateCcw } from 'lucide-react';
+import { Check, Eye, RotateCcw, Smartphone, Tv } from 'lucide-react';
 import { WALLPAPER_OPTIONS } from '../data/catalog';
 import { ReleaseInfo } from '../logic/updater';
-import { FontScale, LauncherSettings, TileSize, WallpaperId } from '../types/launcher';
+import {
+  DeviceMode,
+  DeviceModePreference,
+  FontScale,
+  LauncherSettings,
+  PhoneLayoutMode,
+  TileSize,
+  WallpaperId,
+} from '../types/launcher';
 import { UpdatePanel } from './UpdatePanel';
 
 interface AppearanceViewProps {
+  deviceMode: DeviceMode;
+  nativeDeviceType: 'tv' | 'phone' | null;
   settings: LauncherSettings;
   availableRelease: ReleaseInfo | null;
   onReleaseDetected: (release: ReleaseInfo | null) => void;
@@ -19,13 +29,26 @@ const TILE_SIZES: { id: TileSize; label: string; hint: string }[] = [
   { id: 'large', label: 'Veľké', hint: '3 stĺpce' },
 ];
 
+const PHONE_LAYOUTS: { id: PhoneLayoutMode; label: string; hint: string }[] = [
+  { id: 'list', label: 'Zoznam', hint: 'Jednoručný prehľad' },
+  { id: 'grid', label: 'Mriežka', hint: '4 ikony v rade' },
+];
+
 const FONT_SCALES: { id: FontScale; label: string; hint: string }[] = [
   { id: 'normal', label: 'Normálne', hint: '100 %' },
   { id: 'large', label: 'Väčšie', hint: '110 %' },
   { id: 'xlarge', label: 'Extra veľké', hint: '120 %' },
 ];
 
+const DEVICE_MODE_OPTIONS: { id: DeviceModePreference; label: string; hint: string }[] = [
+  { id: 'auto', label: 'Automaticky', hint: 'Podľa zariadenia' },
+  { id: 'tv', label: 'Televízor', hint: 'Ovládač a widgety' },
+  { id: 'phone', label: 'Telefón', hint: 'Jednoručné ovládanie' },
+];
+
 export function AppearanceView({
+  deviceMode,
+  nativeDeviceType,
   settings,
   availableRelease,
   onReleaseDetected,
@@ -36,6 +59,59 @@ export function AppearanceView({
   const selectWallpaper = (wallpaper: WallpaperId) => {
     onUpdateSettings({ wallpaper });
   };
+
+  const detectedLabel =
+    nativeDeviceType === 'tv'
+      ? 'Android TV'
+      : nativeDeviceType === 'phone'
+        ? 'Android telefón'
+        : deviceMode === 'phone'
+          ? 'Telefón (podľa obrazovky)'
+          : 'Televízor (podľa obrazovky)';
+
+  const visibilityToggles = [
+    {
+      key: 'highContrast' as const,
+      label: 'Vysoký kontrast a zvýraznenie',
+      desc:
+        deviceMode === 'phone'
+          ? 'Výraznejšie okraje kariet a silnejší kontrast textu na slnku'
+          : 'Výraznejšie okraje kariet a žltý rámček pri výbere ovládačom',
+    },
+    {
+      key: 'showClockHero' as const,
+      label: 'Veľké hodiny a dátum',
+      desc: 'Zobraziť čas v hornej časti domovskej obrazovky',
+    },
+    ...(deviceMode === 'tv'
+      ? [
+          {
+            key: 'showWidgets' as const,
+            label: 'Panel widgetov a ovládania',
+            desc: 'Časovač vypnutia, zvuk, počasie a pripomienky',
+          },
+        ]
+      : []),
+    {
+      key: 'clock24h' as const,
+      label: '24-hodinový formát',
+      desc: 'Vypnutím prepnete na 12-hodinový formát',
+    },
+    {
+      key: 'showSeconds' as const,
+      label: 'Zobraziť sekundy',
+      desc: 'Zobraziť sekundy pri hodinách na ploche',
+    },
+    ...(deviceMode === 'tv'
+      ? [
+          {
+            key: 'showRemoteHints' as const,
+            label: 'Nápoveda ovládania',
+            desc: 'Jemný spodný riadok s klávesovými skratkami',
+          },
+        ]
+      : []),
+  ];
 
   return (
     <section aria-labelledby="appearance-heading" className="space-y-8 max-w-5xl">
@@ -48,7 +124,9 @@ export function AppearanceView({
             Vzhľad a prístupnosť
           </h1>
           <p className="text-sm text-zinc-400 mt-1">
-            Nastavte čitateľnosť pre starších používateľov, pozadie, veľkosť dlaždíc a hodiny.
+            {deviceMode === 'phone'
+              ? 'Prispôsobte rozloženie telefónu, čitateľnosť, pozadie a aktualizácie Marse OS.'
+              : 'Nastavte čitateľnosť pre starších používateľov, pozadie, veľkosť dlaždíc a hodiny.'}
           </p>
         </div>
 
@@ -56,11 +134,60 @@ export function AppearanceView({
           type="button"
           data-tv-id="reset-launcher-btn"
           onClick={onResetAll}
-          className="tv-focusable inline-flex items-center gap-2 px-4 py-2 text-xs font-medium rounded-lg bg-white/[0.06] text-zinc-300 hover:text-white hover:bg-white/[0.12] border border-white/10 whitespace-nowrap shrink-0 self-start sm:self-auto"
+          className="tv-focusable inline-flex items-center gap-2 px-4 py-2 min-h-[44px] text-xs font-medium rounded-lg bg-white/[0.06] text-zinc-300 hover:text-white hover:bg-white/[0.12] border border-white/10 whitespace-nowrap shrink-0 self-start sm:self-auto"
         >
           <RotateCcw className="w-3.5 h-3.5" aria-hidden="true" />
           <span>Obnoviť predvolené</span>
         </button>
+      </div>
+
+      {/* Automatic TV vs Phone Device Detection Panel */}
+      <div className="p-6 rounded-2xl bg-zinc-950/75 border border-white/12 space-y-4">
+        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
+          <div className="flex items-center gap-2.5">
+            {deviceMode === 'phone' ? (
+              <Smartphone className="w-5 h-5 text-white shrink-0" aria-hidden="true" />
+            ) : (
+              <Tv className="w-5 h-5 text-white shrink-0" aria-hidden="true" />
+            )}
+            <h2 className="font-display text-xl font-medium text-white">
+              Režim zariadenia
+            </h2>
+          </div>
+          <p className="text-xs text-zinc-400">
+            Zistené: <span className="text-zinc-200 font-medium">{detectedLabel}</span>
+          </p>
+        </div>
+
+        <p className="text-sm text-zinc-300 leading-relaxed">
+          Marse OS automaticky rozpozná, či beží na televízore alebo telefóne, a podľa toho prepne
+          rozloženie aj funkcie. V prípade potreby môžete režim prepnúť aj ručne.
+        </p>
+
+        <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5">
+          {DEVICE_MODE_OPTIONS.map((option) => {
+            const active = settings.deviceModePreference === option.id;
+            return (
+              <button
+                key={option.id}
+                type="button"
+                data-tv-id={`device-mode-${option.id}`}
+                aria-pressed={active}
+                onClick={() => onUpdateSettings({ deviceModePreference: option.id })}
+                className={`tv-focusable p-3.5 min-h-[56px] rounded-xl border text-left transition-colors ${
+                  active
+                    ? 'bg-white text-zinc-950 border-white'
+                    : 'bg-white/[0.04] text-zinc-200 border-white/10 hover:bg-white/[0.09]'
+                }`}
+              >
+                <p className="text-sm font-semibold">{option.label}</p>
+                <p className={`text-xs mt-0.5 ${active ? 'text-zinc-600' : 'text-zinc-400'}`}>
+                  {option.hint}
+                </p>
+              </button>
+            );
+          })}
+        </div>
       </div>
 
       {/* Dedicated Senior-Friendly Accessibility Mode Panel */}
@@ -79,8 +206,9 @@ export function AppearanceView({
             </h2>
           </div>
           <p className="text-sm text-zinc-300 leading-relaxed">
-            Zväčší písmo a dlaždice aplikácií, zapne vysoký kontrast, pridá výrazné žlté orámovanie
-            zvoleného prvku na ovládači a zobrazí jasné textové popisy na tlačidlách.
+            {deviceMode === 'phone'
+              ? 'Zväčší písmo, ikony a dotykové tlačidlá aplikácií na telefóne a zapne vysoký kontrast pre pohodlné čítanie.'
+              : 'Zväčší písmo a dlaždice aplikácií, zapne vysoký kontrast, pridá výrazné žlté orámovanie zvoleného prvku na ovládači a zobrazí jasné textové popisy na tlačidlách.'}
           </p>
         </div>
 
@@ -90,7 +218,7 @@ export function AppearanceView({
           aria-checked={settings.seniorMode}
           data-tv-id="senior-mode-settings-toggle"
           onClick={() => onToggleSeniorMode(!settings.seniorMode)}
-          className={`tv-focusable px-5 py-3 text-sm font-semibold rounded-xl whitespace-nowrap shrink-0 ${
+          className={`tv-focusable px-5 py-3 min-h-[48px] text-sm font-semibold rounded-xl whitespace-nowrap shrink-0 ${
             settings.seniorMode
               ? 'bg-white text-zinc-950 hover:bg-zinc-200'
               : 'bg-white/[0.12] text-white border border-white/20 hover:bg-white/[0.2]'
@@ -103,7 +231,7 @@ export function AppearanceView({
       {/* Wallpaper picker */}
       <div className="space-y-3">
         <h2 className="font-display text-lg font-medium text-zinc-100">Pozadie plochy</h2>
-        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
+        <div className="grid grid-cols-2 lg:grid-cols-4 gap-3.5">
           {WALLPAPER_OPTIONS.map((wp) => {
             const active = settings.wallpaper === wp.id;
             return (
@@ -117,7 +245,7 @@ export function AppearanceView({
                   active ? 'border-white' : 'border-white/10 hover:border-white/30'
                 }`}
               >
-                <div className="relative h-28 w-full bg-[#050608] overflow-hidden">
+                <div className="relative h-24 sm:h-28 w-full bg-[#050608] overflow-hidden">
                   {wp.imageUrl ? (
                     <img
                       src={wp.imageUrl}
@@ -136,8 +264,8 @@ export function AppearanceView({
                     </span>
                   )}
                 </div>
-                <div className="p-3.5">
-                  <p className="text-sm font-medium text-white">{wp.name}</p>
+                <div className="p-3">
+                  <p className="text-sm font-medium text-white truncate">{wp.name}</p>
                   <p className="text-xs text-zinc-400 mt-0.5 line-clamp-1">{wp.subtitle}</p>
                 </div>
               </button>
@@ -155,7 +283,7 @@ export function AppearanceView({
                 Veľkosť písma
               </h2>
               <p className="text-xs text-zinc-400 mt-0.5">
-                Zväčšite texty v celom prostredí Marse OS pre pohodlné čítanie z gauča.
+                Zväčšite texty v celom prostredí Marse OS pre pohodlné čítanie.
               </p>
             </div>
             <div className="grid grid-cols-3 gap-2.5">
@@ -168,7 +296,7 @@ export function AppearanceView({
                     data-tv-id={`font-scale-${option.id}`}
                     aria-pressed={active}
                     onClick={() => onUpdateSettings({ fontScale: option.id })}
-                    className={`tv-focusable p-3.5 rounded-xl border text-left ${
+                    className={`tv-focusable p-3 min-h-[56px] rounded-xl border text-left ${
                       active
                         ? 'bg-white text-zinc-950 border-white'
                         : 'bg-white/[0.04] text-zinc-200 border-white/10 hover:bg-white/[0.09]'
@@ -189,42 +317,84 @@ export function AppearanceView({
           </div>
 
           <div className="space-y-3 pt-4 border-t border-white/[0.08]">
-            <div>
-              <h2 className="font-display text-lg font-medium text-zinc-100">
-                Veľkosť dlaždíc aplikácií
-              </h2>
-              <p className="text-xs text-zinc-400 mt-0.5">
-                Prispôsobte hustotu obľúbených aplikácií podľa uhlopriečky televízora.
-              </p>
-            </div>
-            <div className="grid grid-cols-3 gap-2.5">
-              {TILE_SIZES.map((option) => {
-                const active = settings.tileSize === option.id;
-                return (
-                  <button
-                    key={option.id}
-                    type="button"
-                    data-tv-id={`tile-size-${option.id}`}
-                    aria-pressed={active}
-                    onClick={() => onUpdateSettings({ tileSize: option.id })}
-                    className={`tv-focusable p-3.5 rounded-xl border text-left ${
-                      active
-                        ? 'bg-white text-zinc-950 border-white'
-                        : 'bg-white/[0.04] text-zinc-200 border-white/10 hover:bg-white/[0.09]'
-                    }`}
-                  >
-                    <p className="text-sm font-semibold">{option.label}</p>
-                    <p
-                      className={`text-xs mt-0.5 ${
-                        active ? 'text-zinc-600' : 'text-zinc-400'
-                      }`}
-                    >
-                      {option.hint}
-                    </p>
-                  </button>
-                );
-              })}
-            </div>
+            {deviceMode === 'phone' ? (
+              <>
+                <div>
+                  <h2 className="font-display text-lg font-medium text-zinc-100">
+                    Rozloženie obľúbených na telefóne
+                  </h2>
+                  <p className="text-xs text-zinc-400 mt-0.5">
+                    Vyberte si čistý jednoručný zoznam alebo kompaktnú mriežku ikon.
+                  </p>
+                </div>
+                <div className="grid grid-cols-2 gap-2.5">
+                  {PHONE_LAYOUTS.map((option) => {
+                    const active = settings.phoneLayout === option.id;
+                    return (
+                      <button
+                        key={option.id}
+                        type="button"
+                        aria-pressed={active}
+                        onClick={() => onUpdateSettings({ phoneLayout: option.id })}
+                        className={`p-3.5 min-h-[56px] rounded-xl border text-left ${
+                          active
+                            ? 'bg-white text-zinc-950 border-white'
+                            : 'bg-white/[0.04] text-zinc-200 border-white/10 hover:bg-white/[0.09]'
+                        }`}
+                      >
+                        <p className="text-sm font-semibold">{option.label}</p>
+                        <p
+                          className={`text-xs mt-0.5 ${
+                            active ? 'text-zinc-600' : 'text-zinc-400'
+                          }`}
+                        >
+                          {option.hint}
+                        </p>
+                      </button>
+                    );
+                  })}
+                </div>
+              </>
+            ) : (
+              <>
+                <div>
+                  <h2 className="font-display text-lg font-medium text-zinc-100">
+                    Veľkosť dlaždíc aplikácií
+                  </h2>
+                  <p className="text-xs text-zinc-400 mt-0.5">
+                    Prispôsobte hustotu obľúbených aplikácií podľa uhlopriečky televízora.
+                  </p>
+                </div>
+                <div className="grid grid-cols-3 gap-2.5">
+                  {TILE_SIZES.map((option) => {
+                    const active = settings.tileSize === option.id;
+                    return (
+                      <button
+                        key={option.id}
+                        type="button"
+                        data-tv-id={`tile-size-${option.id}`}
+                        aria-pressed={active}
+                        onClick={() => onUpdateSettings({ tileSize: option.id })}
+                        className={`tv-focusable p-3.5 rounded-xl border text-left ${
+                          active
+                            ? 'bg-white text-zinc-950 border-white'
+                            : 'bg-white/[0.04] text-zinc-200 border-white/10 hover:bg-white/[0.09]'
+                        }`}
+                      >
+                        <p className="text-sm font-semibold">{option.label}</p>
+                        <p
+                          className={`text-xs mt-0.5 ${
+                            active ? 'text-zinc-600' : 'text-zinc-400'
+                          }`}
+                        >
+                          {option.hint}
+                        </p>
+                      </button>
+                    );
+                  })}
+                </div>
+              </>
+            )}
           </div>
         </div>
 
@@ -233,38 +403,7 @@ export function AppearanceView({
             Zobrazenie a kontrast
           </h2>
 
-          {[
-            {
-              key: 'highContrast' as const,
-              label: 'Vysoký kontrast a zvýraznenie',
-              desc: 'Výraznejšie okraje kariet a žltý rámček pri výbere ovládačom',
-            },
-            {
-              key: 'showClockHero' as const,
-              label: 'Veľké hodiny a dátum',
-              desc: 'Zobraziť čas v hornej časti domovskej obrazovky',
-            },
-            {
-              key: 'showWidgets' as const,
-              label: 'Panel widgetov a ovládania',
-              desc: 'Časovač vypnutia, zvuk, počasie a pripomienky',
-            },
-            {
-              key: 'clock24h' as const,
-              label: '24-hodinový formát',
-              desc: 'Vypnutím prepnete na 12-hodinový formát',
-            },
-            {
-              key: 'showSeconds' as const,
-              label: 'Zobraziť sekundy',
-              desc: 'Zobraziť sekundy pri hodinách na ploche',
-            },
-            {
-              key: 'showRemoteHints' as const,
-              label: 'Nápoveda ovládania',
-              desc: 'Jemný spodný riadok s klávesovými skratkami',
-            },
-          ].map((toggle) => {
+          {visibilityToggles.map((toggle) => {
             const checked = settings[toggle.key];
             return (
               <div
