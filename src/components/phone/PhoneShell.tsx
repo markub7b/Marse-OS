@@ -244,7 +244,7 @@ export function PhoneShell({
     <div className="relative z-10 flex-1 flex flex-col min-h-screen">
       {/* HOME VIEW */}
       {activeView === 'home' && (
-        <main className="flex-1 w-full max-w-xl mx-auto px-5 pt-4 pb-24 flex flex-col gap-5">
+        <main className="marse-view-enter flex-1 w-full max-w-xl mx-auto px-5 pt-safe-header pb-safe-page flex flex-col gap-5">
           {/* Top Zone: Minimal Status & Editorial Clock */}
           <div className="space-y-5">
             <header className="flex items-center justify-between gap-3">
@@ -408,7 +408,7 @@ export function PhoneShell({
 
               {/* Expandable Focus Timer Drawer */}
               {openTool === 'focus' && (
-                <div className="p-4 rounded-2xl bg-zinc-950/85 border border-white/12 space-y-3">
+                <div className="marse-modal-enter p-4 rounded-2xl bg-[#101218]/92 border border-white/12 space-y-3">
                   <div className="flex items-center justify-between gap-2">
                     <div>
                       <p className="text-sm font-medium text-white">Režim sústredenia</p>
@@ -480,7 +480,7 @@ export function PhoneShell({
 
               {/* Expandable Quick Phone Notes Drawer */}
               {openTool === 'notes' && (
-                <div className="p-4 rounded-2xl bg-zinc-950/85 border border-white/12 space-y-3">
+                <div className="marse-modal-enter p-4 rounded-2xl bg-[#101218]/92 border border-white/12 space-y-3">
                   <div className="flex items-center justify-between">
                     <p className="text-sm font-medium text-white">Rýchle poznámky</p>
                     <span className="text-xs text-zinc-400 tabular-nums">
@@ -899,7 +899,7 @@ export function PhoneShell({
 
       {/* PHONE SETTINGS & APPEARANCE VIEW */}
       {activeView === 'settings' && (
-        <main className="flex-1 w-full max-w-2xl mx-auto px-4 pt-3 pb-24">
+        <main className="marse-view-enter flex-1 w-full max-w-2xl mx-auto px-4 pt-safe-header pb-safe-page">
           <div className="mb-4">
             <button
               type="button"
@@ -923,10 +923,10 @@ export function PhoneShell({
         </main>
       )}
 
-      {/* Fixed Minimal Bottom Quick Dock (72px height <= 9% of 844px viewport) */}
+      {/* Fixed Minimal Bottom Quick Dock (72px height + gesture bar safe area) */}
       <nav
         aria-label="Spodný panel telefónu"
-        className="fixed bottom-0 left-0 right-0 z-30 bg-[#060709]/92 backdrop-blur-md border-t border-white/[0.08]"
+        className="fixed bottom-0 left-0 right-0 z-30 pb-safe-dock bg-[#060709]/92 backdrop-blur-md border-t border-white/[0.08]"
       >
         <div className="max-w-xl mx-auto grid grid-cols-4 items-center h-[72px] px-2">
           <button

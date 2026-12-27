@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { memo, useEffect, useState } from 'react';
 import {
   Check,
   ChevronLeft,
@@ -311,6 +311,7 @@ function NotesCard({
             <li key={item.id} className="flex items-center justify-between gap-2 text-xs">
               <button
                 type="button"
+                data-tv-id={`note-toggle-${item.id}`}
                 onClick={() => handleToggle(item.id)}
                 className="tv-focusable flex items-center gap-2 min-w-0 text-left rounded-sm py-0.5"
               >
@@ -333,6 +334,7 @@ function NotesCard({
               </button>
               <button
                 type="button"
+                data-tv-id={`note-delete-${item.id}`}
                 onClick={() => handleDelete(item.id)}
                 aria-label={`Odstrániť položku ${item.text}`}
                 className="tv-focusable p-1 text-zinc-500 hover:text-zinc-200 rounded-sm shrink-0"
@@ -355,6 +357,7 @@ function NotesCard({
         />
         <button
           type="submit"
+          data-tv-id={`note-add-${widget.id}`}
           aria-label="Pridať do večerného zoznamu"
           className="tv-focusable px-2.5 py-1 text-xs font-medium rounded-md bg-white/[0.1] text-zinc-100 hover:bg-white/[0.18] shrink-0"
         >
@@ -471,7 +474,7 @@ function WorldClockCard({ now, seniorMode }: { now: Date; seniorMode: boolean })
   );
 }
 
-export function WidgetDeck({
+export const WidgetDeck = memo(function WidgetDeck({
   widgets,
   editMode,
   seniorMode,
@@ -545,51 +548,61 @@ export function WidgetDeck({
               <article
                 key={widget.id}
                 data-testid={`widget-card-${widget.type}`}
-                className={`relative rounded-2xl p-5 backdrop-blur-md border transition-colors min-h-[210px] flex flex-col ${
+                className={`relative rounded-2xl p-5 border transition-colors min-h-[210px] flex flex-col ${
                   highContrast
-                    ? 'bg-[#0C0E13]/95 border-white/25'
+                    ? 'bg-[#0C0E13]/96 border-white/25'
                     : editMode
-                      ? 'bg-zinc-950/75 border-white/30'
-                      : 'bg-zinc-950/65 border-white/[0.09]'
+                      ? 'bg-[#12151C]/95 border-white/30'
+                      : 'bg-[#101218]/90 border-white/[0.09]'
                 }`}
               >
                 {editMode && (
-                  <div className="flex items-center justify-between gap-2 pb-3 mb-3 border-b border-white/10">
-                    <span className="text-xs font-medium text-zinc-400 tabular-nums">
-                      Pozícia {index + 1}
+                  <div className="flex items-center justify-between gap-2 pb-3 mb-3 border-b border-white/12">
+                    <span className="text-xs font-medium text-zinc-300 truncate">
+                      {index + 1}. {label}
                     </span>
-                    <div className="flex items-center gap-1 shrink-0">
+                    <div className="flex items-center gap-1.5 shrink-0">
                       <button
                         type="button"
+                        data-tv-id={`widget-move-left-${widget.id}`}
                         disabled={index === 0}
                         onClick={() => onMoveWidget(widget.id, 'left')}
                         aria-label={`Posunúť widget ${label} doľava`}
-                        className="tv-focusable p-1.5 rounded-md bg-white/[0.08] text-zinc-200 hover:bg-white/[0.16] disabled:opacity-30"
+                        className="tv-focusable min-h-[36px] min-w-[36px] inline-flex items-center justify-center rounded-lg bg-white/[0.1] text-zinc-100 hover:bg-white/[0.2] disabled:opacity-30"
                       >
                         <ChevronLeft className="w-4 h-4" aria-hidden="true" />
                       </button>
                       <button
                         type="button"
+                        data-tv-id={`widget-move-right-${widget.id}`}
                         disabled={index === widgets.length - 1}
                         onClick={() => onMoveWidget(widget.id, 'right')}
                         aria-label={`Posunúť widget ${label} doprava`}
-                        className="tv-focusable p-1.5 rounded-md bg-white/[0.08] text-zinc-200 hover:bg-white/[0.16] disabled:opacity-30"
+                        className="tv-focusable min-h-[36px] min-w-[36px] inline-flex items-center justify-center rounded-lg bg-white/[0.1] text-zinc-100 hover:bg-white/[0.2] disabled:opacity-30"
                       >
                         <ChevronRight className="w-4 h-4" aria-hidden="true" />
                       </button>
                       <button
                         type="button"
+                        data-tv-id={`widget-remove-${widget.id}`}
                         onClick={() => onRemoveWidget(widget.id)}
                         aria-label={`Odstrániť widget ${label}`}
-                        className="tv-focusable p-1.5 rounded-md bg-red-500/15 text-red-300 hover:bg-red-500/30"
+                        className="tv-focusable min-h-[36px] inline-flex items-center gap-1.5 px-2.5 rounded-lg bg-red-500/20 text-red-200 hover:bg-red-500/35 border border-red-400/25 text-xs font-medium whitespace-nowrap"
                       >
-                        <Trash2 className="w-4 h-4" aria-hidden="true" />
+                        <Trash2 className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
+                        <span>Odstrániť</span>
                       </button>
                     </div>
                   </div>
                 )}
 
-                <div className="flex-1">
+                <div
+                  data-edit-inactive={editMode ? 'true' : undefined}
+                  aria-hidden={editMode ? true : undefined}
+                  className={`flex-1 transition-opacity duration-150 ${
+                    editMode ? 'pointer-events-none opacity-55 select-none' : ''
+                  }`}
+                >
                   {widget.type === 'sleepTimer' && (
                     <SleepTimerCard
                       widget={widget}
@@ -659,4 +672,4 @@ export function WidgetDeck({
       )}
     </section>
   );
-}
+});

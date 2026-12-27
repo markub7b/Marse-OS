@@ -79,7 +79,7 @@ export function PhoneAppDrawer({
   return (
     <section
       aria-label="Všetky aplikácie v telefóne"
-      className="relative flex-1 flex flex-col max-w-2xl mx-auto w-full px-4 pt-3 pb-24"
+      className="marse-view-enter relative flex-1 flex flex-col max-w-2xl mx-auto w-full px-4 pt-safe-header pb-safe-page"
     >
       {/* Top Drawer Header */}
       <div className="flex items-center justify-between gap-3 mb-4">

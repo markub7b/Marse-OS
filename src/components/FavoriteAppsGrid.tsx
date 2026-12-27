@@ -1,3 +1,4 @@
+import { memo } from 'react';
 import { ChevronLeft, ChevronRight, Plus, Trash2 } from 'lucide-react';
 import { CATEGORY_LABELS } from '../data/catalog';
 import { AppItem, TileSize } from '../types/launcher';
@@ -15,7 +16,7 @@ interface FavoriteAppsGridProps {
   onRemoveApp: (appId: string) => void;
 }
 
-export function FavoriteAppsGrid({
+export const FavoriteAppsGrid = memo(function FavoriteAppsGrid({
   apps,
   tileSize,
   editMode,
@@ -90,41 +91,50 @@ export function FavoriteAppsGrid({
             <div key={app.id} className="relative group" data-testid={`fav-tile-${app.id}`}>
               {editMode ? (
                 <div
-                  className={`${cardHeightClass} rounded-2xl border border-white/30 flex flex-col justify-between bg-zinc-950/85`}
+                  className={`${cardHeightClass} rounded-2xl border border-white/30 flex flex-col justify-between bg-[#12151C]/95`}
                   style={{
-                    backgroundImage: `linear-gradient(155deg, ${app.surfaceHex}DD 0%, rgba(12,14,18,0.92) 100%)`,
+                    backgroundImage: `linear-gradient(155deg, ${app.surfaceHex}DD 0%, rgba(12,14,18,0.94) 100%)`,
                   }}
                 >
                   <div className="flex items-start justify-between gap-2">
                     <div className="w-11 h-11 rounded-xl bg-white/[0.08] border border-white/15 flex items-center justify-center shrink-0">
-                      <AppBrandIcon icon={app.icon} accentHex={app.accentHex} size="md" />
+                      <AppBrandIcon
+                        icon={app.icon}
+                        accentHex={app.accentHex}
+                        iconDataUrl={app.iconDataUrl}
+                        size="md"
+                      />
                     </div>
                     <div className="flex items-center gap-1">
                       <button
                         type="button"
+                        data-tv-id={`fav-move-left-${app.id}`}
                         disabled={index === 0}
                         onClick={() => onMoveApp(app.id, 'left')}
                         aria-label={`Posunúť aplikáciu ${app.name} doľava`}
-                        className="tv-focusable p-1.5 rounded-md bg-white/[0.12] text-zinc-100 hover:bg-white/[0.22] disabled:opacity-30"
+                        className="tv-focusable min-h-[34px] min-w-[34px] inline-flex items-center justify-center rounded-lg bg-white/[0.12] text-zinc-100 hover:bg-white/[0.22] disabled:opacity-30"
                       >
                         <ChevronLeft className="w-4 h-4" aria-hidden="true" />
                       </button>
                       <button
                         type="button"
+                        data-tv-id={`fav-move-right-${app.id}`}
                         disabled={index === apps.length - 1}
                         onClick={() => onMoveApp(app.id, 'right')}
                         aria-label={`Posunúť aplikáciu ${app.name} doprava`}
-                        className="tv-focusable p-1.5 rounded-md bg-white/[0.12] text-zinc-100 hover:bg-white/[0.22] disabled:opacity-30"
+                        className="tv-focusable min-h-[34px] min-w-[34px] inline-flex items-center justify-center rounded-lg bg-white/[0.12] text-zinc-100 hover:bg-white/[0.22] disabled:opacity-30"
                       >
                         <ChevronRight className="w-4 h-4" aria-hidden="true" />
                       </button>
                       <button
                         type="button"
+                        data-tv-id={`fav-remove-${app.id}`}
                         onClick={() => onRemoveApp(app.id)}
                         aria-label={`Odopnúť aplikáciu ${app.name}`}
-                        className="tv-focusable p-1.5 rounded-md bg-red-500/20 text-red-200 hover:bg-red-500/35"
+                        className="tv-focusable min-h-[34px] inline-flex items-center gap-1 px-2 rounded-lg bg-red-500/20 text-red-200 hover:bg-red-500/35 border border-red-400/25 text-xs font-medium"
                       >
-                        <Trash2 className="w-4 h-4" aria-hidden="true" />
+                        <Trash2 className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
+                        <span className="hidden sm:inline">Odopnúť</span>
                       </button>
                     </div>
                   </div>
@@ -144,15 +154,15 @@ export function FavoriteAppsGrid({
                   data-tv-id={`fav-app-${app.id}`}
                   onClick={() => onLaunchApp(app)}
                   aria-label={`Spustiť aplikáciu ${app.name}`}
-                  className={`tv-focusable tv-tile w-full text-left ${cardHeightClass} rounded-2xl border flex flex-col justify-between backdrop-blur-sm ${
+                  className={`tv-focusable tv-tile w-full text-left ${cardHeightClass} rounded-2xl border flex flex-col justify-between ${
                     highContrast
-                      ? 'border-white/25 hover:border-white bg-[#0C0E13]/95'
-                      : 'border-white/[0.09] hover:border-white/25 bg-zinc-950/70'
+                      ? 'border-white/25 hover:border-white bg-[#0C0E13]/96'
+                      : 'border-white/[0.09] hover:border-white/25 bg-[#101218]/90'
                   }`}
                   style={{
                     backgroundImage: highContrast
                       ? undefined
-                      : `linear-gradient(155deg, ${app.surfaceHex}CC 0%, rgba(12,14,18,0.82) 100%)`,
+                      : `linear-gradient(155deg, ${app.surfaceHex}CC 0%, rgba(12,14,18,0.88) 100%)`,
                   }}
                 >
                   <div className="flex items-center justify-between gap-2">
@@ -200,25 +210,27 @@ export function FavoriteAppsGrid({
             </div>
           ))}
 
-          {/* Direct quick-add tile on the home grid */}
-          <button
-            type="button"
-            data-tv-id="fav-tile-add"
-            onClick={onOpenAddApp}
-            aria-label="Pridať obľúbenú aplikáciu na plochu"
-            className={`tv-focusable tv-tile ${cardHeightClass} rounded-2xl border border-dashed flex flex-col items-center justify-center gap-2 text-zinc-300 hover:text-white ${
-              highContrast
-                ? 'border-white/35 bg-white/[0.04] hover:bg-white/[0.09]'
-                : 'border-white/15 hover:border-white/35 bg-white/[0.02] hover:bg-white/[0.05]'
-            }`}
-          >
-            <Plus className={seniorMode ? 'w-6 h-6' : 'w-5 h-5'} aria-hidden="true" />
-            <span className={seniorMode ? 'text-sm font-medium' : 'text-xs font-medium'}>
-              Pridať aplikáciu
-            </span>
-          </button>
+          {/* Direct quick-add tile shown in edit mode or when few apps are pinned */}
+          {(editMode || apps.length < 4) && (
+            <button
+              type="button"
+              data-tv-id="fav-tile-add"
+              onClick={onOpenAddApp}
+              aria-label="Pridať obľúbenú aplikáciu na plochu"
+              className={`tv-focusable tv-tile ${cardHeightClass} rounded-2xl border border-dashed flex flex-col items-center justify-center gap-2 text-zinc-300 hover:text-white ${
+                highContrast
+                  ? 'border-white/35 bg-white/[0.04] hover:bg-white/[0.09]'
+                  : 'border-white/15 hover:border-white/35 bg-white/[0.02] hover:bg-white/[0.05]'
+              }`}
+            >
+              <Plus className={seniorMode ? 'w-6 h-6' : 'w-5 h-5'} aria-hidden="true" />
+              <span className={seniorMode ? 'text-sm font-medium' : 'text-xs font-medium'}>
+                Pridať aplikáciu
+              </span>
+            </button>
+          )}
         </div>
       )}
     </section>
   );
-}
+});

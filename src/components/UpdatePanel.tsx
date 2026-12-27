@@ -159,6 +159,7 @@ export function UpdatePanel({
           />
           <button
             type="submit"
+            data-tv-id="save-update-repo-btn"
             className="tv-focusable px-4 py-2.5 text-xs font-medium rounded-xl bg-white/[0.08] text-zinc-100 hover:bg-white/[0.16] border border-white/12 whitespace-nowrap shrink-0"
           >
             Uložiť a overiť

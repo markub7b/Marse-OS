@@ -417,6 +417,7 @@ export function AppearanceView({
                 <button
                   type="button"
                   role="switch"
+                  data-tv-id={`toggle-${toggle.key}`}
                   aria-checked={checked}
                   aria-label={toggle.label}
                   onClick={() => onUpdateSettings({ [toggle.key]: !checked })}

@@ -110,7 +110,18 @@ export default function App() {
   const [launchedApp, setLaunchedApp] = useState<AppItem | null>(null);
   const [screenOffReason, setScreenOffReason] = useState<string | null>(null);
   const [availableRelease, setAvailableRelease] = useState<ReleaseInfo | null>(null);
+  const [toastMessage, setToastMessage] = useState<string | null>(null);
   const [now, setNow] = useState(() => new Date());
+
+  const showToast = useCallback((message: string) => {
+    setToastMessage(message);
+  }, []);
+
+  useEffect(() => {
+    if (!toastMessage) return;
+    const id = window.setTimeout(() => setToastMessage(null), 2200);
+    return () => window.clearTimeout(id);
+  }, [toastMessage]);
 
   const nativeDeviceType = useMemo(() => getNativeDeviceType(), []);
 
@@ -255,7 +266,11 @@ export default function App() {
         return;
       }
 
-      if (deviceMode !== 'tv' || isTextInput || pickerMode || customModalOpen || launchedApp) {
+      if (deviceMode !== 'tv' || launchedApp) {
+        return;
+      }
+
+      if (isTextInput && e.key !== 'ArrowDown' && e.key !== 'ArrowUp') {
         return;
       }
 
@@ -265,9 +280,16 @@ export default function App() {
         e.key === 'ArrowLeft' ||
         e.key === 'ArrowRight'
       ) {
+        const activeModal =
+          pickerMode || customModalOpen
+            ? document.querySelector<HTMLElement>('[role="dialog"]')
+            : null;
+        const scopeRoot: ParentNode = activeModal ?? document;
+
         const nodes = Array.from(
-          document.querySelectorAll<HTMLElement>('[data-tv-id]:not([disabled])')
-        );
+          scopeRoot.querySelectorAll<HTMLElement>('[data-tv-id]:not([disabled])')
+        ).filter((el) => !el.closest('[data-edit-inactive="true"]'));
+
         if (nodes.length === 0) return;
 
         const candidates: SpatialRect[] = nodes.map((el) => {
@@ -400,11 +422,69 @@ export default function App() {
   const handleResetAll = useCallback(() => {
     setState(createInitialState());
     setEditMode(false);
-  }, []);
+    showToast('Predvolené rozloženie obnovené');
+  }, [showToast]);
 
   const handleTriggerScreenOff = useCallback((reason: string) => {
     setScreenOffReason(reason);
   }, []);
+
+  const restoreTvFocus = useCallback((fallbackSelectors: string[]) => {
+    window.requestAnimationFrame(() => {
+      for (const selector of fallbackSelectors) {
+        const el = document.querySelector<HTMLElement>(selector);
+        if (el && !el.hasAttribute('disabled')) {
+          el.focus({ preventScroll: false });
+          return;
+        }
+      }
+    });
+  }, []);
+
+  const handleOpenAddApp = useCallback(() => setPickerMode('apps'), []);
+  const handleOpenAddWidget = useCallback(() => setPickerMode('widgets'), []);
+
+  const handleMoveTvApp = useCallback((id: string, dir: 'left' | 'right') => {
+    setState((prev) => moveFavoriteApp(prev, id, dir));
+  }, []);
+
+  const handleRemoveTvApp = useCallback(
+    (id: string) => {
+      setState((prev) => removeFavoriteApp(prev, id));
+      showToast('Aplikácia odopnutá z plochy');
+      restoreTvFocus([
+        '[data-tv-id^="fav-remove-"]',
+        '[data-tv-id="add-app-btn"]',
+        '[data-tv-id="nav-primary-action"]',
+      ]);
+    },
+    [restoreTvFocus, showToast]
+  );
+
+  const handleMoveTvWidget = useCallback((id: string, dir: 'left' | 'right') => {
+    setState((prev) => moveWidget(prev, id, dir));
+  }, []);
+
+  const handleRemoveTvWidget = useCallback(
+    (id: string) => {
+      setState((prev) => removeWidget(prev, id));
+      showToast('Widget odstránený z plochy');
+      restoreTvFocus([
+        '[data-tv-id^="widget-remove-"]',
+        '[data-tv-id="add-widget-btn"]',
+        '[data-tv-id="empty-add-widget-btn"]',
+        '[data-tv-id="nav-primary-action"]',
+      ]);
+    },
+    [restoreTvFocus, showToast]
+  );
+
+  const handleUpdateWidgetConfig = useCallback(
+    (id: string, patch: Parameters<typeof updateWidgetConfig>[2]) => {
+      setState((prev) => updateWidgetConfig(prev, id, patch));
+    },
+    []
+  );
 
   const timeString = formatClock(now, state.settings.clock24h, state.settings.showSeconds);
   const dateString = formatSlovakDate(now);
@@ -497,10 +577,13 @@ export default function App() {
             onOpenCustomAppModal={() => setCustomModalOpen(true)}
           />
 
-          <main className="relative z-10 flex-1 w-full max-w-[1360px] mx-auto px-4 sm:px-10 lg:px-14 py-6 sm:py-7 space-y-7">
+          <main
+            key={activeTab}
+            className="marse-view-enter relative z-10 flex-1 w-full max-w-[1360px] mx-auto px-4 sm:px-10 lg:px-14 py-6 sm:py-7 space-y-7"
+          >
             {activeTab === 'home' && (
               <>
-                {/* Living-room focal anchor: Clock, Date & Senior Mode Quick Toggle */}
+                {/* Living-room focal anchor: Clock, Date & Quick Controls */}
                 {state.settings.showClockHero && (
                   <section
                     aria-label="Aktuálny čas a dátum"
@@ -517,8 +600,8 @@ export default function App() {
 
                     <div className="flex flex-wrap items-center gap-3">
                       {editMode ? (
-                        <p className="text-xs text-zinc-300 max-w-sm sm:text-right">
-                          Režim úprav: presúvajte alebo odoberajte widgety a obľúbené aplikácie.
+                        <p className="text-xs sm:text-sm text-zinc-200 max-w-md sm:text-right">
+                          Režim úprav: šípkami zvoľte posun alebo tlačidlo Odstrániť · Esc ukončí úpravy.
                         </p>
                       ) : (
                         <>
@@ -560,25 +643,7 @@ export default function App() {
                   </section>
                 )}
 
-                {/* Interactive Home Widgets */}
-                {state.settings.showWidgets && (
-                  <WidgetDeck
-                    widgets={state.widgets}
-                    editMode={editMode}
-                    seniorMode={state.settings.seniorMode}
-                    highContrast={state.settings.highContrast}
-                    now={now}
-                    onOpenAddWidget={() => setPickerMode('widgets')}
-                    onMoveWidget={(id, dir) => setState((prev) => moveWidget(prev, id, dir))}
-                    onRemoveWidget={(id) => setState((prev) => removeWidget(prev, id))}
-                    onUpdateWidgetConfig={(id, patch) =>
-                      setState((prev) => updateWidgetConfig(prev, id, patch))
-                    }
-                    onTriggerScreenOff={handleTriggerScreenOff}
-                  />
-                )}
-
-                {/* Favorite Apps Primary TV Grid */}
+                {/* Favorite Apps Front-and-Center (Projectivy / FLauncher speed) */}
                 <FavoriteAppsGrid
                   apps={tvFavoriteApps}
                   tileSize={state.settings.tileSize}
@@ -586,10 +651,26 @@ export default function App() {
                   seniorMode={state.settings.seniorMode}
                   highContrast={state.settings.highContrast}
                   onLaunchApp={handleLaunchApp}
-                  onOpenAddApp={() => setPickerMode('apps')}
-                  onMoveApp={(id, dir) => setState((prev) => moveFavoriteApp(prev, id, dir))}
-                  onRemoveApp={(id) => setState((prev) => removeFavoriteApp(prev, id))}
+                  onOpenAddApp={handleOpenAddApp}
+                  onMoveApp={handleMoveTvApp}
+                  onRemoveApp={handleRemoveTvApp}
                 />
+
+                {/* Interactive Home Widgets & TV Controls */}
+                {state.settings.showWidgets && (
+                  <WidgetDeck
+                    widgets={state.widgets}
+                    editMode={editMode}
+                    seniorMode={state.settings.seniorMode}
+                    highContrast={state.settings.highContrast}
+                    now={now}
+                    onOpenAddWidget={handleOpenAddWidget}
+                    onMoveWidget={handleMoveTvWidget}
+                    onRemoveWidget={handleRemoveTvWidget}
+                    onUpdateWidgetConfig={handleUpdateWidgetConfig}
+                    onTriggerScreenOff={handleTriggerScreenOff}
+                  />
+                )}
               </>
             )}
 
@@ -598,7 +679,11 @@ export default function App() {
                 allApps={tvAllApps}
                 favoriteAppIds={state.favoriteAppIds}
                 onLaunchApp={handleLaunchApp}
-                onToggleFavorite={(id) => setState((prev) => toggleFavoriteApp(prev, id))}
+                onToggleFavorite={(id) => {
+                  const alreadyPinned = state.favoriteAppIds.includes(id);
+                  setState((prev) => toggleFavoriteApp(prev, id));
+                  showToast(alreadyPinned ? 'Aplikácia odopnutá z plochy' : 'Aplikácia pripnutá na plochu');
+                }}
                 onDeleteCustomApp={(id) => setState((prev) => deleteCustomApp(prev, id))}
                 onOpenCustomApp={() => setCustomModalOpen(true)}
               />
@@ -644,9 +729,19 @@ export default function App() {
               favoriteAppIds={state.favoriteAppIds}
               widgets={state.widgets}
               onClose={() => setPickerMode(null)}
-              onToggleFavoriteApp={(id) => setState((prev) => toggleFavoriteApp(prev, id))}
-              onAddWidget={(type) => setState((prev) => addWidget(prev, type))}
-              onRemoveWidget={(id) => setState((prev) => removeWidget(prev, id))}
+              onToggleFavoriteApp={(id) => {
+                const alreadyPinned = state.favoriteAppIds.includes(id);
+                setState((prev) => toggleFavoriteApp(prev, id));
+                showToast(alreadyPinned ? 'Aplikácia odopnutá z plochy' : 'Aplikácia pripnutá na plochu');
+              }}
+              onAddWidget={(type) => {
+                setState((prev) => addWidget(prev, type));
+                showToast('Widget pridaný na plochu');
+              }}
+              onRemoveWidget={(id) => {
+                setState((prev) => removeWidget(prev, id));
+                showToast('Widget odstránený z plochy');
+              }}
               onOpenCustomApp={() => {
                 setPickerMode(null);
                 setCustomModalOpen(true);
@@ -691,6 +786,17 @@ export default function App() {
           >
             Prebudiť obrazovku
           </button>
+        </div>
+      )}
+      {/* Subtle Non-Intrusive Action Confirmation Toast */}
+      {toastMessage && (
+        <div
+          role="status"
+          aria-live="polite"
+          data-testid="marse-toast"
+          className="marse-toast-enter fixed bottom-6 left-1/2 z-50 px-4 py-2.5 rounded-xl bg-[#181B23] border border-white/15 text-xs sm:text-sm font-medium text-white shadow-2xl pointer-events-none whitespace-nowrap"
+        >
+          {toastMessage}
         </div>
       )}
     </div>

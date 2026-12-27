@@ -10,31 +10,42 @@ export interface SpatialRect {
 
 /**
  * Pure spatial 2D focus navigation for Android TV D-Pad (Arrow keys).
- * Finds the visually nearest candidate in the requested cardinal direction,
- * heavily favoring alignment along the movement axis so row/column travel feels natural.
+ * Uses edge-overlap alignment (like Android Leanback / Projectivy) so moving
+ * vertically or horizontally between buttons of different widths (e.g. wide cards
+ * and compact edit/delete buttons) stays predictable and never traps focus.
  */
 export function findNextSpatialFocus(
   currentId: string | null,
   candidates: SpatialRect[],
   direction: DpadDirection
 ): string | null {
-  if (candidates.length === 0) return null;
-  if (!currentId) return candidates[0].id;
+  const visible = candidates.filter((c) => c.width > 0 && c.height > 0);
+  if (visible.length === 0) return null;
+  if (!currentId) return visible[0].id;
 
-  const current = candidates.find((c) => c.id === currentId);
-  if (!current) return candidates[0].id;
+  const current = visible.find((c) => c.id === currentId);
+  if (!current) return visible[0].id;
 
-  const cx = current.left + current.width / 2;
-  const cy = current.top + current.height / 2;
+  const cLeft = current.left;
+  const cRight = current.left + current.width;
+  const cTop = current.top;
+  const cBottom = current.top + current.height;
+  const cx = cLeft + current.width / 2;
+  const cy = cTop + current.height / 2;
 
   let bestId: string | null = null;
   let bestScore = Number.POSITIVE_INFINITY;
 
-  for (const item of candidates) {
+  for (const item of visible) {
     if (item.id === current.id) continue;
 
-    const ix = item.left + item.width / 2;
-    const iy = item.top + item.height / 2;
+    const iLeft = item.left;
+    const iRight = item.left + item.width;
+    const iTop = item.top;
+    const iBottom = item.top + item.height;
+    const ix = iLeft + item.width / 2;
+    const iy = iTop + item.height / 2;
+
     const dx = ix - cx;
     const dy = iy - cy;
 
@@ -42,25 +53,32 @@ export function findNextSpatialFocus(
     let secondary = 0;
 
     if (direction === 'ArrowRight') {
-      if (dx <= 6) continue;
-      primary = dx;
-      secondary = Math.abs(dy);
+      if (dx <= 4) continue;
+      primary = Math.max(0, iLeft - cRight) + dx * 0.25;
+      const vOverlap = Math.min(cBottom, iBottom) - Math.max(cTop, iTop);
+      const vGap = Math.max(0, Math.max(iTop - cBottom, cTop - iBottom));
+      secondary = vOverlap > 0 ? Math.abs(dy) * 0.25 : vGap * 2.8 + Math.abs(dy) * 0.6;
     } else if (direction === 'ArrowLeft') {
-      if (dx >= -6) continue;
-      primary = -dx;
-      secondary = Math.abs(dy);
+      if (dx >= -4) continue;
+      primary = Math.max(0, cLeft - iRight) + -dx * 0.25;
+      const vOverlap = Math.min(cBottom, iBottom) - Math.max(cTop, iTop);
+      const vGap = Math.max(0, Math.max(iTop - cBottom, cTop - iBottom));
+      secondary = vOverlap > 0 ? Math.abs(dy) * 0.25 : vGap * 2.8 + Math.abs(dy) * 0.6;
     } else if (direction === 'ArrowDown') {
-      if (dy <= 6) continue;
-      primary = dy;
-      secondary = Math.abs(dx);
+      if (dy <= 4) continue;
+      primary = Math.max(0, iTop - cBottom) + dy * 0.25;
+      const hOverlap = Math.min(cRight, iRight) - Math.max(cLeft, iLeft);
+      const hGap = Math.max(0, Math.max(iLeft - cRight, cLeft - iRight));
+      secondary = hOverlap > 0 ? Math.abs(dx) * 0.2 : hGap * 2.4 + Math.abs(dx) * 0.5;
     } else if (direction === 'ArrowUp') {
-      if (dy >= -6) continue;
-      primary = -dy;
-      secondary = Math.abs(dx);
+      if (dy >= -4) continue;
+      primary = Math.max(0, cTop - iBottom) + -dy * 0.25;
+      const hOverlap = Math.min(cRight, iRight) - Math.max(cLeft, iLeft);
+      const hGap = Math.max(0, Math.max(iLeft - cRight, cLeft - iRight));
+      secondary = hOverlap > 0 ? Math.abs(dx) * 0.2 : hGap * 2.4 + Math.abs(dx) * 0.5;
     }
 
-    // Weight off-axis misalignment so D-pad stays on the current horizontal row or vertical column when possible
-    const score = primary + secondary * 2.4;
+    const score = primary + secondary;
     if (score < bestScore) {
       bestScore = score;
       bestId = item.id;

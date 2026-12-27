@@ -242,3 +242,24 @@ test('phone favorites and quick notes validate, reorder, toggle, and persist ind
     assert.equal(deleted.phoneNotes.some((n) => n.id === firstNote.id), false);
   }
 });
+
+test('spatial D-pad reliably reaches widget edit/delete buttons and ignores hidden rects', () => {
+  const layout: SpatialRect[] = [
+    { id: 'hidden-node', left: 0, top: 0, width: 0, height: 0 },
+    { id: 'add-widget-btn', left: 1080, top: 420, width: 140, height: 36 },
+    { id: 'widget-move-right-w1', left: 260, top: 480, width: 36, height: 36 },
+    { id: 'widget-remove-w1', left: 304, top: 480, width: 96, height: 36 },
+    { id: 'widget-move-left-w2', left: 660, top: 480, width: 36, height: 36 },
+    { id: 'widget-remove-w2', left: 748, top: 480, width: 96, height: 36 },
+  ];
+
+  // From move-right on widget 1, ArrowRight hits remove button on widget 1
+  assert.equal(findNextSpatialFocus('widget-move-right-w1', layout, 'ArrowRight'), 'widget-remove-w1');
+  // From remove on widget 1, ArrowRight jumps cleanly across to widget 2's edit bar
+  assert.equal(findNextSpatialFocus('widget-remove-w1', layout, 'ArrowRight'), 'widget-move-left-w2');
+  // From remove on widget 2, ArrowUp reaches add-widget-btn
+  assert.equal(findNextSpatialFocus('widget-remove-w2', layout, 'ArrowUp'), 'add-widget-btn');
+  // Initial focus skips zero-size hidden element
+  assert.equal(findNextSpatialFocus(null, layout, 'ArrowDown'), 'add-widget-btn');
+});
+

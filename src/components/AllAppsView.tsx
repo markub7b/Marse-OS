@@ -102,6 +102,7 @@ export function AllAppsView({
           <div className="pt-2 flex items-center justify-center gap-2.5">
             <button
               type="button"
+              data-tv-id="apps-clear-filter"
               onClick={() => {
                 setQuery('');
                 setCategory('all');
@@ -112,6 +113,7 @@ export function AllAppsView({
             </button>
             <button
               type="button"
+              data-tv-id="apps-empty-custom"
               onClick={onOpenCustomApp}
               className="tv-focusable px-4 py-2 text-xs font-medium rounded-lg bg-white text-zinc-950 hover:bg-zinc-200"
             >
@@ -130,7 +132,7 @@ export function AllAppsView({
               <article
                 key={app.id}
                 data-testid={`catalog-app-${app.id}`}
-                className="rounded-2xl p-4 bg-zinc-950/70 backdrop-blur-md border border-white/[0.09] flex flex-col justify-between gap-4"
+                className="rounded-2xl p-4 bg-[#101218]/90 border border-white/[0.09] flex flex-col justify-between gap-4"
               >
                 <div className="flex items-start justify-between gap-3">
                   <div className="flex items-center gap-3.5 min-w-0">
@@ -197,6 +199,7 @@ export function AllAppsView({
                   {app.isCustom && (
                     <button
                       type="button"
+                      data-tv-id={`delete-custom-${app.id}`}
                       onClick={() => onDeleteCustomApp(app.id)}
                       aria-label={`Vymazať vlastnú aplikáciu ${app.name}`}
                       className="tv-focusable p-2 rounded-lg bg-red-500/15 text-red-300 hover:bg-red-500/30 shrink-0"

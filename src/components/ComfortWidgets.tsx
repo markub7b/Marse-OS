@@ -489,6 +489,7 @@ export function RemindersCard({
             >
               <button
                 type="button"
+                data-tv-id={`reminder-toggle-${item.id}`}
                 onClick={() => handleToggle(item.id)}
                 className="tv-focusable flex items-center gap-2.5 min-w-0 text-left rounded-sm py-0.5"
               >
@@ -514,6 +515,7 @@ export function RemindersCard({
               </button>
               <button
                 type="button"
+                data-tv-id={`reminder-delete-${item.id}`}
                 onClick={() => handleDelete(item.id)}
                 aria-label={`Odstrániť pripomienku ${item.label}`}
                 className="tv-focusable p-1 text-zinc-500 hover:text-zinc-200 rounded-sm shrink-0"
@@ -546,6 +548,7 @@ export function RemindersCard({
         />
         <button
           type="submit"
+          data-tv-id={`reminder-add-${widget.id}`}
           aria-label="Uložiť pripomienku"
           className="tv-focusable px-2.5 py-1 text-xs font-medium rounded-md bg-white/[0.12] text-zinc-100 hover:bg-white/[0.2] shrink-0"
         >

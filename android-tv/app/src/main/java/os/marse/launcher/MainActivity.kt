@@ -25,6 +25,7 @@ import android.provider.Settings
 import android.util.Base64
 import android.view.KeyEvent
 import android.view.View
+import android.view.WindowManager
 import android.webkit.JavascriptInterface
 import android.webkit.WebResourceRequest
 import android.webkit.WebResourceResponse
@@ -33,6 +34,9 @@ import android.webkit.WebView
 import android.webkit.WebViewClient
 import androidx.appcompat.app.AppCompatActivity
 import androidx.core.content.FileProvider
+import androidx.core.view.ViewCompat
+import androidx.core.view.WindowCompat
+import androidx.core.view.WindowInsetsCompat
 import androidx.webkit.WebViewAssetLoader
 import org.json.JSONArray
 import org.json.JSONObject
@@ -46,7 +50,12 @@ import java.util.concurrent.Executors
 class MainActivity : AppCompatActivity() {
 
     private lateinit var webView: WebView
+    private lateinit var bridge: MarseAndroidBridge
     private var isTvHardware: Boolean = false
+    private var safeTopDp: Int = 0
+    private var safeBottomDp: Int = 0
+    private var safeLeftDp: Int = 0
+    private var safeRightDp: Int = 0
 
     @SuppressLint("SetJavaScriptEnabled")
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -61,6 +70,10 @@ class MainActivity : AppCompatActivity() {
 
         webView = WebView(this).apply {
             setBackgroundColor(Color.parseColor("#060709"))
+            setLayerType(View.LAYER_TYPE_HARDWARE, null)
+            overScrollMode = View.OVER_SCROLL_NEVER
+            isVerticalScrollBarEnabled = false
+            isHorizontalScrollBarEnabled = false
             isFocusable = true
             isFocusableInTouchMode = true
 
@@ -72,6 +85,7 @@ class MainActivity : AppCompatActivity() {
                 cacheMode = WebSettings.LOAD_DEFAULT
                 allowFileAccess = false
                 allowContentAccess = false
+                textZoom = 100
             }
 
             webViewClient = object : WebViewClient() {
@@ -81,44 +95,97 @@ class MainActivity : AppCompatActivity() {
                 ): WebResourceResponse? {
                     return assetLoader.shouldInterceptRequest(request.url)
                 }
-            }
 
-            addJavascriptInterface(
-                MarseAndroidBridge(this@MainActivity, this, isTvHardware),
-                "MarseAndroidBridge"
-            )
-            loadUrl("https://appassets.androidplatform.net/index.html")
+                override fun onPageFinished(view: WebView?, url: String?) {
+                    super.onPageFinished(view, url)
+                    injectSafeAreaInsets()
+                }
+            }
+        }
+
+        bridge = MarseAndroidBridge(this, webView, isTvHardware)
+        bridge.warmInstalledAppsCache()
+        webView.addJavascriptInterface(bridge, "MarseAndroidBridge")
+
+        if (!isTvHardware) {
+            ViewCompat.setOnApplyWindowInsetsListener(webView) { _, windowInsets ->
+                val bars = windowInsets.getInsets(
+                    WindowInsetsCompat.Type.systemBars() or WindowInsetsCompat.Type.displayCutout()
+                )
+                val density = resources.displayMetrics.density.coerceAtLeast(1f)
+                safeTopDp = (bars.top / density).toInt()
+                safeBottomDp = (bars.bottom / density).toInt()
+                safeLeftDp = (bars.left / density).toInt()
+                safeRightDp = (bars.right / density).toInt()
+                injectSafeAreaInsets()
+                windowInsets
+            }
         }
 
         setContentView(webView)
+        if (!isTvHardware) {
+            ViewCompat.requestApplyInsets(webView)
+        }
+        webView.loadUrl("https://appassets.androidplatform.net/index.html")
         webView.requestFocus()
     }
 
     override fun onResume() {
         super.onResume()
         configureSystemBars()
+        if (::bridge.isInitialized) {
+            bridge.warmInstalledAppsCache()
+        }
         if (::webView.isInitialized) {
+            injectSafeAreaInsets()
             webView.requestFocus()
         }
     }
 
     override fun dispatchKeyEvent(event: KeyEvent): Boolean {
         if (event.keyCode == KeyEvent.KEYCODE_BACK && event.action == KeyEvent.ACTION_UP) {
-            webView.evaluateJavascript(
-                "window.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }));",
-                null
-            )
+            if (::webView.isInitialized) {
+                webView.evaluateJavascript(
+                    "window.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }));",
+                    null
+                )
+            }
             return true
         }
         return super.dispatchKeyEvent(event)
     }
 
+    private fun injectSafeAreaInsets() {
+        if (!::webView.isInitialized || isTvHardware) return
+        val js = "(function(){var s=document.documentElement.style;" +
+            "s.setProperty('--marse-safe-top','${safeTopDp}px');" +
+            "s.setProperty('--marse-safe-bottom','${safeBottomDp}px');" +
+            "s.setProperty('--marse-safe-left','${safeLeftDp}px');" +
+            "s.setProperty('--marse-safe-right','${safeRightDp}px');" +
+            "})();"
+        runOnUiThread {
+            webView.evaluateJavascript(js, null)
+        }
+    }
+
+    @Suppress("DEPRECATION")
     private fun configureSystemBars() {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
+            val lp = window.attributes
+            lp.layoutInDisplayCutoutMode =
+                WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_SHORT_EDGES
+            window.attributes = lp
+        }
+
         if (isTvHardware) {
             enableFullscreenImmersive()
         } else {
-            window.statusBarColor = Color.parseColor("#060709")
-            window.navigationBarColor = Color.parseColor("#060709")
+            WindowCompat.setDecorFitsSystemWindows(window, false)
+            window.statusBarColor = Color.TRANSPARENT
+            window.navigationBarColor = Color.TRANSPARENT
+            val controller = WindowCompat.getInsetsController(window, window.decorView)
+            controller.isAppearanceLightStatusBars = false
+            controller.isAppearanceLightNavigationBars = false
         }
     }
 
@@ -162,7 +229,20 @@ class MarseAndroidBridge(
 ) {
     private val context: Context = activity.applicationContext
     private val executor = Executors.newSingleThreadExecutor()
+    private val appCacheExecutor = Executors.newSingleThreadExecutor()
+    @Volatile
+    private var cachedAppsJson: String? = null
     private var torchEnabled: Boolean = false
+
+    fun warmInstalledAppsCache() {
+        appCacheExecutor.execute {
+            try {
+                cachedAppsJson = buildInstalledAppsJson()
+            } catch (e: Exception) {
+                // Keep existing cache if query fails
+            }
+        }
+    }
 
     @JavascriptInterface
     fun isNativeLauncher(): Boolean = true
@@ -589,6 +669,14 @@ class MarseAndroidBridge(
 
     @JavascriptInterface
     fun getInstalledAppsJson(): String {
+        val cached = cachedAppsJson
+        if (cached != null) return cached
+        val fresh = buildInstalledAppsJson()
+        cachedAppsJson = fresh
+        return fresh
+    }
+
+    private fun buildInstalledAppsJson(): String {
         val pm = context.packageManager
         val selfPkg = context.packageName
         val seen = LinkedHashMap<String, JSONObject>()
@@ -717,7 +805,7 @@ class MarseAndroidBridge(
     private fun encodeDrawableToDataUrl(drawable: Drawable?): String? {
         if (drawable == null) return null
         return try {
-            val size = 96
+            val size = 64
             val bitmap = if (drawable is BitmapDrawable && drawable.bitmap != null) {
                 Bitmap.createScaledBitmap(drawable.bitmap, size, size, true)
             } else {
@@ -728,7 +816,7 @@ class MarseAndroidBridge(
                 bmp
             }
             val stream = ByteArrayOutputStream()
-            bitmap.compress(Bitmap.CompressFormat.PNG, 85, stream)
+            bitmap.compress(Bitmap.CompressFormat.PNG, 80, stream)
             val b64 = Base64.encodeToString(stream.toByteArray(), Base64.NO_WRAP)
             "data:image/png;base64,$b64"
         } catch (e: Exception) {

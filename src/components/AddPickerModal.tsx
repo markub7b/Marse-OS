@@ -45,7 +45,7 @@ export function AddPickerModal({
         if (e.target === e.currentTarget) onClose();
       }}
     >
-      <div className="w-full max-w-2xl max-h-[82vh] flex flex-col rounded-2xl bg-[#111318] border border-white/12 shadow-2xl overflow-hidden">
+      <div className="marse-modal-enter w-full max-w-2xl max-h-[82vh] flex flex-col rounded-2xl bg-[#111318] border border-white/12 shadow-2xl overflow-hidden">
         <div className="flex items-center justify-between gap-4 px-6 py-5 border-b border-white/[0.08]">
           <div>
             <h2 id="picker-modal-title" className="font-display text-xl font-medium text-white">
@@ -54,11 +54,12 @@ export function AddPickerModal({
             <p className="text-xs text-zinc-400 mt-1">
               {mode === 'apps'
                 ? 'Vyberte aplikácie, ktoré chcete mať pripnuté priamo na domovskej obrazovke.'
-                : 'Pridajte alebo odoberte widgety z hornej časti domovskej obrazovky.'}
+                : 'Pridajte alebo odoberte widgety jedným stlačením ovládača.'}
             </p>
           </div>
           <button
             type="button"
+            data-tv-id="picker-close-btn"
             onClick={onClose}
             aria-label="Zavrieť okno"
             className="tv-focusable p-2 rounded-lg text-zinc-400 hover:text-white hover:bg-white/10 shrink-0"
@@ -86,6 +87,7 @@ export function AddPickerModal({
               </div>
               <button
                 type="button"
+                data-tv-id="picker-custom-app-btn"
                 onClick={onOpenCustomApp}
                 className="tv-focusable inline-flex items-center gap-1.5 px-3.5 py-2 text-xs font-medium rounded-lg bg-white/[0.08] text-zinc-100 hover:bg-white/[0.15] border border-white/10 whitespace-nowrap shrink-0"
               >
@@ -100,12 +102,14 @@ export function AddPickerModal({
                   Nenašli sa žiadne aplikácie pre „{query}“.
                 </p>
               ) : (
-                filteredApps.map((app) => {
+                filteredApps.map((app, index) => {
                   const pinned = favoriteAppIds.includes(app.id);
                   return (
                     <button
                       key={app.id}
                       type="button"
+                      autoFocus={index === 0}
+                      data-tv-id={`picker-app-${app.id}`}
                       onClick={() => onToggleFavoriteApp(app.id)}
                       aria-label={
                         pinned
@@ -120,7 +124,12 @@ export function AddPickerModal({
                     >
                       <div className="flex items-center gap-3 min-w-0">
                         <div className="w-10 h-10 rounded-lg bg-white/[0.06] flex items-center justify-center shrink-0">
-                          <AppBrandIcon icon={app.icon} accentHex={app.accentHex} size="sm" />
+                          <AppBrandIcon
+                            icon={app.icon}
+                            accentHex={app.accentHex}
+                            iconDataUrl={app.iconDataUrl}
+                            size="sm"
+                          />
                         </div>
                         <div className="min-w-0">
                           <p className="text-sm font-medium text-white truncate">{app.name}</p>
@@ -154,7 +163,7 @@ export function AddPickerModal({
           </>
         ) : (
           <div className="p-6 overflow-y-auto space-y-3">
-            {WIDGET_CATALOG.map((item) => {
+            {WIDGET_CATALOG.map((item, index) => {
               const activeWidget = widgets.find((w) => w.type === item.type);
               const isAdded = Boolean(activeWidget);
               return (
@@ -172,6 +181,8 @@ export function AddPickerModal({
                   </div>
                   <button
                     type="button"
+                    autoFocus={index === 0}
+                    data-tv-id={`picker-widget-${item.type}`}
                     onClick={() => {
                       if (activeWidget) {
                         onRemoveWidget(activeWidget.id);
@@ -184,11 +195,11 @@ export function AddPickerModal({
                     }
                     className={`tv-focusable px-3.5 py-2 text-xs font-medium rounded-lg whitespace-nowrap shrink-0 ${
                       isAdded
-                        ? 'bg-white/[0.1] text-zinc-100 hover:bg-red-500/25 hover:text-red-200'
+                        ? 'bg-red-500/20 text-red-200 border border-red-400/25 hover:bg-red-500/35'
                         : 'bg-white text-zinc-950 hover:bg-zinc-200'
                     }`}
                   >
-                    {isAdded ? 'Odobrať' : 'Pridať na plochu'}
+                    {isAdded ? 'Odstrániť z plochy' : 'Pridať na plochu'}
                   </button>
                 </div>
               );
@@ -199,6 +210,7 @@ export function AddPickerModal({
         <div className="px-6 py-4 border-t border-white/[0.08] flex justify-end">
           <button
             type="button"
+            data-tv-id="picker-done-btn"
             onClick={onClose}
             className="tv-focusable px-4 py-2 text-sm font-medium rounded-lg bg-white text-zinc-950 hover:bg-zinc-200"
           >

@@ -44,7 +44,7 @@ export function CustomAppModal({ onClose, onSubmit }: CustomAppModalProps) {
         if (e.target === e.currentTarget) onClose();
       }}
     >
-      <div className="w-full max-w-lg rounded-2xl bg-[#111318] border border-white/12 shadow-2xl overflow-hidden">
+      <div className="marse-modal-enter w-full max-w-lg rounded-2xl bg-[#111318] border border-white/12 shadow-2xl overflow-hidden">
         <div className="flex items-center justify-between gap-4 px-6 py-5 border-b border-white/[0.08]">
           <div>
             <h2 id="custom-app-title" className="font-display text-xl font-medium text-white">
@@ -56,6 +56,7 @@ export function CustomAppModal({ onClose, onSubmit }: CustomAppModalProps) {
           </div>
           <button
             type="button"
+            data-tv-id="custom-app-close"
             onClick={onClose}
             aria-label="Zavrieť formulár"
             className="tv-focusable p-2 rounded-lg text-zinc-400 hover:text-white hover:bg-white/10"
@@ -112,6 +113,7 @@ export function CustomAppModal({ onClose, onSubmit }: CustomAppModalProps) {
                   <button
                     key={cat}
                     type="button"
+                    data-tv-id={`custom-cat-${cat}`}
                     onClick={() => setCategory(cat)}
                     className={`tv-focusable py-2 px-2.5 text-xs font-medium rounded-lg border ${
                       category === cat
@@ -132,6 +134,7 @@ export function CustomAppModal({ onClose, onSubmit }: CustomAppModalProps) {
                   <button
                     key={item.key}
                     type="button"
+                    data-tv-id={`custom-icon-${item.key}`}
                     onClick={() => setIcon(item.key)}
                     aria-label={`Ikona ${item.label}`}
                     className={`tv-focusable p-2 rounded-lg border ${
@@ -154,6 +157,7 @@ export function CustomAppModal({ onClose, onSubmit }: CustomAppModalProps) {
                 <button
                   key={c.accentHex}
                   type="button"
+                  data-tv-id={`custom-color-${c.name}`}
                   onClick={() => setAccentHex(c.accentHex)}
                   aria-label={`Farba ${c.name}`}
                   className={`tv-focusable w-7 h-7 rounded-full border-2 ${
@@ -168,6 +172,7 @@ export function CustomAppModal({ onClose, onSubmit }: CustomAppModalProps) {
           <div className="pt-2 flex items-center justify-end gap-2.5">
             <button
               type="button"
+              data-tv-id="custom-app-cancel"
               onClick={onClose}
               className="tv-focusable px-4 py-2 text-sm font-medium rounded-lg bg-white/[0.07] text-zinc-200 hover:bg-white/[0.14]"
             >
@@ -175,6 +180,7 @@ export function CustomAppModal({ onClose, onSubmit }: CustomAppModalProps) {
             </button>
             <button
               type="submit"
+              data-tv-id="custom-app-submit"
               className="tv-focusable px-4 py-2 text-sm font-medium rounded-lg bg-white text-zinc-950 hover:bg-zinc-200"
             >
               Uložiť a pripnúť
