@@ -47,6 +47,8 @@ export interface AppItem {
   iconDataUrl?: string;
   subtitle: string;
   isCustom?: boolean;
+  isWorkProfile?: boolean;
+  isPaused?: boolean;
 }
 
 export type WidgetType =

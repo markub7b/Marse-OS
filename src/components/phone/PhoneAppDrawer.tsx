@@ -1,5 +1,5 @@
 import { useMemo, useRef, useState } from 'react';
-import { ArrowLeft, Grid2x2, List, Plus, Search, Star, Trash2, X } from 'lucide-react';
+import { ArrowLeft, Briefcase, Grid2x2, List, Plus, Search, Star, Trash2, X } from 'lucide-react';
 import { getDisplaySubtitle } from '../../logic/systemTools';
 import { AppCategory, AppItem } from '../../types/launcher';
 import { AppBrandIcon } from '../AppBrandIcon';
@@ -44,16 +44,33 @@ export function PhoneAppDrawer({
   onClose,
 }: PhoneAppDrawerProps) {
   const [query, setQuery] = useState('');
-  const [category, setCategory] = useState<AppCategory | 'all'>('all');
+  const [category, setCategory] = useState<AppCategory | 'all' | 'work'>('all');
   const [viewMode, setViewMode] = useState<'list' | 'grid'>('grid');
   const [activeLetter, setActiveLetter] = useState<string | null>(null);
   const sectionRefs = useRef<Record<string, HTMLDivElement | null>>({});
+
+  const workAppsCount = useMemo(
+    () => allApps.filter((app) => app.isWorkProfile).length,
+    [allApps]
+  );
+
+  const visibleTabs = useMemo(() => {
+    const tabs: { id: AppCategory | 'all' | 'work'; label: string }[] = [...CATEGORY_TABS];
+    if (workAppsCount > 0) {
+      tabs.push({ id: 'work', label: `Pracovné (${workAppsCount})` });
+    }
+    return tabs;
+  }, [workAppsCount]);
 
   const filteredApps = useMemo(() => {
     const q = query.trim().toLowerCase();
     const sorted = [...allApps].sort((a, b) => a.name.localeCompare(b.name, 'sk'));
     return sorted.filter((app) => {
-      if (category !== 'all' && app.category !== category) return false;
+      if (category === 'work') {
+        if (!app.isWorkProfile) return false;
+      } else if (category !== 'all' && app.category !== category) {
+        return false;
+      }
       if (!q) return true;
       return (
         app.name.toLowerCase().includes(q) ||
@@ -177,7 +194,7 @@ export function PhoneAppDrawer({
         aria-label="Filter kategórií aplikácií"
         className="flex items-center gap-1.5 overflow-x-auto pb-2 mb-3 no-scrollbar"
       >
-        {CATEGORY_TABS.map((tab) => {
+        {visibleTabs.map((tab) => {
           const active = category === tab.id;
           return (
             <button
@@ -230,32 +247,47 @@ export function PhoneAppDrawer({
                     <button
                       type="button"
                       onClick={() => onLaunchApp(app)}
-                      aria-label={`Spustiť ${app.name}`}
+                      aria-label={`Spustiť ${app.name}${app.isWorkProfile ? ' (pracovný profil)' : ''}`}
                       className="w-full flex flex-col items-center gap-1.5 active:scale-[0.92] transition-transform"
                     >
-                      <span
-                        className={`relative rounded-[18px] flex items-center justify-center border border-white/[0.18] overflow-hidden ${
-                          seniorMode ? 'w-[62px] h-[62px]' : 'w-[56px] h-[56px]'
-                        }`}
-                        style={{
-                          background: `linear-gradient(160deg, ${app.surfaceHex}F0 0%, #0b0e15 100%)`,
-                        }}
-                      >
+                      <span className="relative">
                         <span
-                          aria-hidden="true"
-                          className="pointer-events-none absolute inset-x-2 top-0 h-px bg-gradient-to-r from-transparent via-white/35 to-transparent"
-                        />
-                        <AppBrandIcon
-                          icon={app.icon}
-                          accentHex={app.accentHex}
-                          iconDataUrl={app.iconDataUrl}
-                          size={seniorMode ? 'md' : 'md'}
-                        />
+                          className={`relative rounded-[18px] flex items-center justify-center border border-white/[0.18] overflow-hidden ${
+                            seniorMode ? 'w-[62px] h-[62px]' : 'w-[56px] h-[56px]'
+                          } ${app.isPaused ? 'opacity-55 grayscale' : ''}`}
+                          style={{
+                            background: `linear-gradient(160deg, ${app.surfaceHex}F0 0%, #0b0e15 100%)`,
+                          }}
+                        >
+                          <span
+                            aria-hidden="true"
+                            className="pointer-events-none absolute inset-x-2 top-0 h-px bg-gradient-to-r from-transparent via-white/35 to-transparent"
+                          />
+                          <AppBrandIcon
+                            icon={app.icon}
+                            accentHex={app.accentHex}
+                            iconDataUrl={app.iconDataUrl}
+                            size={seniorMode ? 'md' : 'md'}
+                          />
+                        </span>
+                        {app.isWorkProfile && (
+                          <span
+                            aria-hidden="true"
+                            title={app.isPaused ? 'Pracovný profil (pozastavený)' : 'Pracovný profil'}
+                            className={`absolute -bottom-1 -right-1 w-5 h-5 rounded-full inline-flex items-center justify-center border border-[#0b0e15] ${
+                              app.isPaused
+                                ? 'bg-zinc-600 text-zinc-200'
+                                : 'bg-sky-500 text-white'
+                            }`}
+                          >
+                            <Briefcase className="w-2.5 h-2.5" />
+                          </span>
+                        )}
                       </span>
                       <span
-                        className={`w-full text-center font-medium text-zinc-100 leading-tight truncate px-0.5 ${
-                          seniorMode ? 'text-xs' : 'text-[11px]'
-                        }`}
+                        className={`w-full text-center font-medium leading-tight truncate px-0.5 ${
+                          app.isPaused ? 'text-zinc-400' : 'text-zinc-100'
+                        } ${seniorMode ? 'text-xs' : 'text-[11px]'}`}
                       >
                         {app.name}
                       </span>
@@ -312,18 +344,32 @@ export function PhoneAppDrawer({
                               seniorMode ? 'min-h-[62px] py-2' : 'min-h-[54px] py-1.5'
                             }`}
                           >
-                            <span
-                              className={`rounded-[14px] flex items-center justify-center shrink-0 border border-white/16 overflow-hidden ${
-                                seniorMode ? 'w-11 h-11' : 'w-10 h-10'
-                              }`}
-                              style={{ backgroundColor: app.surfaceHex }}
-                            >
-                              <AppBrandIcon
-                                icon={app.icon}
-                                accentHex={app.accentHex}
-                                iconDataUrl={app.iconDataUrl}
-                                size={seniorMode ? 'md' : 'sm'}
-                              />
+                            <span className="relative shrink-0">
+                              <span
+                                className={`rounded-[14px] flex items-center justify-center border border-white/16 overflow-hidden ${
+                                  seniorMode ? 'w-11 h-11' : 'w-10 h-10'
+                                } ${app.isPaused ? 'opacity-55 grayscale' : ''}`}
+                                style={{ backgroundColor: app.surfaceHex }}
+                              >
+                                <AppBrandIcon
+                                  icon={app.icon}
+                                  accentHex={app.accentHex}
+                                  iconDataUrl={app.iconDataUrl}
+                                  size={seniorMode ? 'md' : 'sm'}
+                                />
+                              </span>
+                              {app.isWorkProfile && (
+                                <span
+                                  aria-hidden="true"
+                                  className={`absolute -bottom-0.5 -right-0.5 w-4 h-4 rounded-full inline-flex items-center justify-center border border-[#0b0e15] ${
+                                    app.isPaused
+                                      ? 'bg-zinc-600 text-zinc-200'
+                                      : 'bg-sky-500 text-white'
+                                  }`}
+                                >
+                                  <Briefcase className="w-2.5 h-2.5" />
+                                </span>
+                              )}
                             </span>
                             <span className="min-w-0 flex-1">
                               <span

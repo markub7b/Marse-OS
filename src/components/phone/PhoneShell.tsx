@@ -4,6 +4,7 @@ import {
   ArrowUp,
   Battery,
   BatteryCharging,
+  Briefcase,
   Camera,
   Check,
   ChevronRight,
@@ -674,16 +675,32 @@ export function PhoneShell({
                             idx === 0 ? 'bg-white/[0.07]' : 'hover:bg-white/[0.05]'
                           }`}
                         >
-                          <span
-                            className="w-10 h-10 rounded-[13px] flex items-center justify-center shrink-0 border border-white/[0.14] overflow-hidden"
-                            style={{ backgroundColor: app.surfaceHex }}
-                          >
-                            <AppBrandIcon
-                              icon={app.icon}
-                              accentHex={app.accentHex}
-                              iconDataUrl={app.iconDataUrl}
-                              size="sm"
-                            />
+                          <span className="relative shrink-0">
+                            <span
+                              className={`w-10 h-10 rounded-[13px] flex items-center justify-center border border-white/[0.14] overflow-hidden ${
+                                app.isPaused ? 'opacity-55 grayscale' : ''
+                              }`}
+                              style={{ backgroundColor: app.surfaceHex }}
+                            >
+                              <AppBrandIcon
+                                icon={app.icon}
+                                accentHex={app.accentHex}
+                                iconDataUrl={app.iconDataUrl}
+                                size="sm"
+                              />
+                            </span>
+                            {app.isWorkProfile && (
+                              <span
+                                aria-hidden="true"
+                                className={`absolute -bottom-0.5 -right-0.5 w-4 h-4 rounded-full inline-flex items-center justify-center border border-[#0b0e15] ${
+                                  app.isPaused
+                                    ? 'bg-zinc-600 text-zinc-200'
+                                    : 'bg-sky-500 text-white'
+                                }`}
+                              >
+                                <Briefcase className="w-2.5 h-2.5" />
+                              </span>
+                            )}
                           </span>
                           <span className="min-w-0 flex-1">
                             <span className="block text-sm font-medium text-white truncate">
@@ -792,18 +809,32 @@ export function PhoneShell({
                               seniorMode ? 'min-h-[66px] py-2' : 'min-h-[56px] py-1.5'
                             }`}
                           >
-                            <span
-                              className={`rounded-[14px] flex items-center justify-center shrink-0 border border-white/[0.16] overflow-hidden ${
-                                seniorMode ? 'w-12 h-12' : 'w-10 h-10'
-                              }`}
-                              style={{ backgroundColor: app.surfaceHex }}
-                            >
-                              <AppBrandIcon
-                                icon={app.icon}
-                                accentHex={app.accentHex}
-                                iconDataUrl={app.iconDataUrl}
-                                size={seniorMode ? 'md' : 'sm'}
-                              />
+                            <span className="relative shrink-0">
+                              <span
+                                className={`rounded-[14px] flex items-center justify-center border border-white/[0.16] overflow-hidden ${
+                                  seniorMode ? 'w-12 h-12' : 'w-10 h-10'
+                                } ${app.isPaused ? 'opacity-55 grayscale' : ''}`}
+                                style={{ backgroundColor: app.surfaceHex }}
+                              >
+                                <AppBrandIcon
+                                  icon={app.icon}
+                                  accentHex={app.accentHex}
+                                  iconDataUrl={app.iconDataUrl}
+                                  size={seniorMode ? 'md' : 'sm'}
+                                />
+                              </span>
+                              {app.isWorkProfile && (
+                                <span
+                                  aria-hidden="true"
+                                  className={`absolute -bottom-0.5 -right-0.5 w-4 h-4 rounded-full inline-flex items-center justify-center border border-[#0b0e15] ${
+                                    app.isPaused
+                                      ? 'bg-zinc-600 text-zinc-200'
+                                      : 'bg-sky-500 text-white'
+                                  }`}
+                                >
+                                  <Briefcase className="w-2.5 h-2.5" />
+                                </span>
+                              )}
                             </span>
                             <span className="min-w-0 flex-1">
                               <span
@@ -878,26 +909,40 @@ export function PhoneShell({
                           }}
                           className="w-full flex flex-col items-center gap-1.5 transition-transform active:scale-[0.90]"
                         >
-                          <span
-                            className={`relative rounded-[18px] flex items-center justify-center border border-white/[0.20] overflow-hidden ${
-                              seniorMode ? 'w-[64px] h-[64px]' : 'w-[58px] h-[58px]'
-                            }`}
-                            style={{
-                              background: settings.highContrast
-                                ? '#08090D'
-                                : `linear-gradient(155deg, ${app.surfaceHex}F2 0%, #0b0e15 100%)`,
-                            }}
-                          >
+                          <span className="relative">
                             <span
-                              aria-hidden="true"
-                              className="pointer-events-none absolute inset-x-2.5 top-0 h-px bg-gradient-to-r from-transparent via-white/38 to-transparent"
-                            />
-                            <AppBrandIcon
-                              icon={app.icon}
-                              accentHex={app.accentHex}
-                              iconDataUrl={app.iconDataUrl}
-                              size={seniorMode ? 'lg' : 'md'}
-                            />
+                              className={`relative rounded-[18px] flex items-center justify-center border border-white/[0.20] overflow-hidden ${
+                                seniorMode ? 'w-[64px] h-[64px]' : 'w-[58px] h-[58px]'
+                              } ${app.isPaused ? 'opacity-55 grayscale' : ''}`}
+                              style={{
+                                background: settings.highContrast
+                                  ? '#08090D'
+                                  : `linear-gradient(155deg, ${app.surfaceHex}F2 0%, #0b0e15 100%)`,
+                              }}
+                            >
+                              <span
+                                aria-hidden="true"
+                                className="pointer-events-none absolute inset-x-2.5 top-0 h-px bg-gradient-to-r from-transparent via-white/38 to-transparent"
+                              />
+                              <AppBrandIcon
+                                icon={app.icon}
+                                accentHex={app.accentHex}
+                                iconDataUrl={app.iconDataUrl}
+                                size={seniorMode ? 'lg' : 'md'}
+                              />
+                            </span>
+                            {app.isWorkProfile && (
+                              <span
+                                aria-hidden="true"
+                                className={`absolute -bottom-1 -right-1 w-5 h-5 rounded-full inline-flex items-center justify-center border border-[#0b0e15] ${
+                                  app.isPaused
+                                    ? 'bg-zinc-600 text-zinc-200'
+                                    : 'bg-sky-500 text-white'
+                                }`}
+                              >
+                                <Briefcase className="w-2.5 h-2.5" />
+                              </span>
+                            )}
                           </span>
                           <span
                             className={`w-full text-center font-medium text-zinc-100 leading-tight truncate px-0.5 drop-shadow-[0_1px_6px_rgba(0,0,0,0.85)] ${

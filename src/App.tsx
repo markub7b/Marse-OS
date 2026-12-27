@@ -150,7 +150,7 @@ function migrateLegacyWeatherDefault(state: LauncherState): LauncherState {
 }
 
 export default function App() {
-  const nativeApps = useMemo(() => readInstalledNativeApps(), []);
+  const [nativeApps, setNativeApps] = useState<AppItem[]>(() => readInstalledNativeApps());
 
   const [state, setState] = useState<LauncherState>(() => {
     try {
@@ -452,6 +452,18 @@ export default function App() {
       document.removeEventListener('visibilitychange', onVisibility);
     };
   }, []);
+
+  // Refresh installed apps automatically on phone when Android updates the cache (e.g. Work Profile toggled)
+  useEffect(() => {
+    if (deviceMode !== 'phone') return;
+    const onAppsUpdated = () => {
+      setNativeApps(readInstalledNativeApps());
+    };
+    window.addEventListener('marse-apps-updated', onAppsUpdated);
+    return () => {
+      window.removeEventListener('marse-apps-updated', onAppsUpdated);
+    };
+  }, [deviceMode]);
 
   // Remember the last focused TV element & rect so D-pad never jumps back to the top if focus blurs
   useEffect(() => {

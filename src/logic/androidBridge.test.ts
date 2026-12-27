@@ -67,3 +67,46 @@ test('parseNativeAppsJson filters invalid entries and preserves valid icons', ()
   assert.equal(apps[0].category, 'video');
   assert.equal(apps[0].iconDataUrl, 'data:image/png;base64,abc123');
 });
+
+test('parseNativeAppsJson preserves Work Profile metadata and keeps IDs distinct from personal apps', () => {
+  const apps = parseNativeAppsJson(
+    JSON.stringify([
+      {
+        packageId: 'com.Slack',
+        name: 'Slack',
+        category: 'nastroje',
+      },
+      {
+        packageId: 'work:10:com.Slack',
+        name: 'Slack',
+        category: 'nastroje',
+        isWorkProfile: true,
+        isPaused: false,
+        subtitle: 'Pracovný profil',
+      },
+      {
+        packageId: 'work:10:com.microsoft.teams',
+        name: 'Teams',
+        category: 'nastroje',
+        isWorkProfile: true,
+        isPaused: true,
+      },
+    ])
+  );
+
+  assert.equal(apps.length, 3);
+  assert.equal(apps[0].id, 'android-com.Slack');
+  assert.equal(apps[0].isWorkProfile, undefined);
+  assert.equal(apps[0].subtitle, '');
+
+  assert.equal(apps[1].id, 'android-work:10:com.Slack');
+  assert.equal(apps[1].isWorkProfile, true);
+  assert.equal(apps[1].isPaused, undefined);
+  assert.equal(apps[1].subtitle, 'Pracovný profil');
+
+  assert.equal(apps[2].id, 'android-work:10:com.microsoft.teams');
+  assert.equal(apps[2].isWorkProfile, true);
+  assert.equal(apps[2].isPaused, true);
+  assert.equal(apps[2].subtitle, 'Pracovný profil · pozastavený');
+});
+

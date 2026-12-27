@@ -10,6 +10,7 @@ import android.content.Context
 import android.content.Intent
 import android.content.IntentFilter
 import android.content.pm.ApplicationInfo
+import android.content.pm.LauncherApps
 import android.content.pm.PackageManager
 import android.content.res.Configuration
 import android.graphics.Bitmap
@@ -33,8 +34,11 @@ import android.os.Environment
 import android.os.Handler
 import android.os.Looper
 import android.os.PowerManager
+import android.os.Process
 import android.os.StatFs
 import android.os.SystemClock
+import android.os.UserHandle
+import android.os.UserManager
 import android.provider.MediaStore
 import android.provider.Settings
 import android.util.Base64
@@ -1122,7 +1126,12 @@ class MarseAndroidBridge(
     fun warmInstalledAppsCache() {
         appCacheExecutor.execute {
             try {
-                cachedAppsJson = buildInstalledAppsJson()
+                val previous = cachedAppsJson
+                val fresh = buildInstalledAppsJson()
+                cachedAppsJson = fresh
+                if (!isTvHardware && previous != null && fresh != previous) {
+                    emitNativeEvent("marse-apps-updated", JSONObject())
+                }
             } catch (e: Exception) {
                 // Keep existing cache if query fails
             }
@@ -1214,6 +1223,10 @@ class MarseAndroidBridge(
 
     @JavascriptInterface
     fun openAppInfo(packageId: String): Boolean {
+        val workRef = parseWorkPackageId(packageId)
+        if (workRef != null) {
+            return openWorkAppInfo(workRef)
+        }
         val intent = Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS).apply {
             data = Uri.parse("package:$packageId")
         }
@@ -1860,6 +1873,117 @@ class MarseAndroidBridge(
         return fresh
     }
 
+    private data class WorkAppRef(val userSerial: Long, val packageName: String)
+
+    private fun parseWorkPackageId(raw: String): WorkAppRef? {
+        val trimmed = raw.trim()
+        if (!trimmed.startsWith("work:")) return null
+        val rest = trimmed.removePrefix("work:")
+        val sep = rest.indexOf(':')
+        if (sep <= 0 || sep >= rest.length - 1) return null
+        val serial = rest.substring(0, sep).toLongOrNull() ?: return null
+        if (serial < 0L) return null
+        val pkg = rest.substring(sep + 1).trim()
+        if (pkg.isEmpty()) return null
+        return WorkAppRef(serial, pkg)
+    }
+
+    private fun isWorkProfilePaused(userManager: UserManager, userHandle: UserHandle): Boolean {
+        return try {
+            userManager.isQuietModeEnabled(userHandle)
+        } catch (_: Exception) {
+            false
+        }
+    }
+
+    private fun openWorkAppInfo(workRef: WorkAppRef): Boolean {
+        return try {
+            val userManager = context.getSystemService(Context.USER_SERVICE) as? UserManager ?: return false
+            val launcherApps = context.getSystemService(Context.LAUNCHER_APPS_SERVICE) as? LauncherApps ?: return false
+            val userHandle = userManager.getUserForSerialNumber(workRef.userSerial) ?: return false
+            val activityInfo = launcherApps.getActivityList(workRef.packageName, userHandle).firstOrNull()
+                ?: return false
+            launcherApps.startAppDetailsActivity(activityInfo.componentName, userHandle, null, null)
+            true
+        } catch (_: Exception) {
+            false
+        }
+    }
+
+    private fun appendWorkProfileApps(seen: LinkedHashMap<String, JSONObject>) {
+        if (isTvHardware) return
+        val userManager = context.getSystemService(Context.USER_SERVICE) as? UserManager ?: return
+        val launcherApps = context.getSystemService(Context.LAUNCHER_APPS_SERVICE) as? LauncherApps ?: return
+        val pm = context.packageManager
+        val selfPkg = context.packageName
+        val myHandle = Process.myUserHandle()
+        val densityDpi = context.resources.displayMetrics.densityDpi
+
+        val profiles = try {
+            userManager.userProfiles
+        } catch (_: Exception) {
+            return
+        }
+
+        for (profile in profiles) {
+            if (profile == myHandle) continue
+            val serial = try {
+                userManager.getSerialNumberForUser(profile)
+            } catch (_: Exception) {
+                continue
+            }
+            if (serial < 0L) continue
+
+            val isPaused = isWorkProfilePaused(userManager, profile)
+            val activities = try {
+                launcherApps.getActivityList(null, profile)
+            } catch (_: Exception) {
+                continue
+            }
+
+            for (info in activities) {
+                val pkg = info.componentName?.packageName ?: continue
+                if (pkg == selfPkg) continue
+                val workId = "work:$serial:$pkg"
+                if (seen.containsKey(workId)) continue
+
+                val label = info.label?.toString()?.trim().orEmpty()
+                if (label.isEmpty()) continue
+
+                val appInfo = info.applicationInfo
+                val category = guessCategory(appInfo, pkg)
+                val badgedDrawable = try {
+                    info.getBadgedIcon(densityDpi)
+                } catch (_: Exception) {
+                    try {
+                        val rawIcon = info.getIcon(densityDpi)
+                        pm.getUserBadgedIcon(rawIcon, profile)
+                    } catch (_: Exception) {
+                        null
+                    }
+                }
+                val iconDataUrl = encodeDrawableToDataUrl(badgedDrawable)
+
+                val obj = JSONObject().apply {
+                    put("packageId", workId)
+                    put("name", label)
+                    put("category", category)
+                    put("isWorkProfile", true)
+                    put("userSerial", serial)
+                    put("isPaused", isPaused)
+                    put(
+                        "subtitle",
+                        if (isPaused) "Pracovný profil · pozastavený" else "Pracovný profil"
+                    )
+                    if (iconDataUrl != null) {
+                        put("iconDataUrl", iconDataUrl)
+                    }
+                }
+                seen[workId] = obj
+            }
+        }
+    }
+
     private fun buildInstalledAppsJson(): String {
         val pm = context.packageManager
         val selfPkg = context.packageName
@@ -1895,6 +2019,12 @@ class MarseAndroidBridge(
             }
         }
 
+        try {
+            appendWorkProfileApps(seen)
+        } catch (_: Exception) {
+            // Do not break personal app listing if Work Profile query is denied
+        }
+
         val sorted = seen.values.sortedBy { it.optString("name").lowercase() }
         val arr = JSONArray()
         for (item in sorted) {
@@ -1905,6 +2035,22 @@ class MarseAndroidBridge(
 
     @JavascriptInterface
     fun launchApp(packageId: String): Boolean {
+        val workRef = parseWorkPackageId(packageId)
+        if (workRef != null) {
+            return try {
+                val userManager = context.getSystemService(Context.USER_SERVICE) as? UserManager ?: return false
+                val launcherApps = context.getSystemService(Context.LAUNCHER_APPS_SERVICE) as? LauncherApps ?: return false
+                val userHandle = userManager.getUserForSerialNumber(workRef.userSerial) ?: return false
+                val activityInfo = launcherApps.getActivityList(workRef.packageName, userHandle).firstOrNull()
+                    ?: return false
+                launcherApps.startMainActivity(activityInfo.componentName, userHandle, null, null)
+                lastLaunchedPackage = packageId
+                true
+            } catch (_: Exception) {
+                false
+            }
+        }
+
         val pm = context.packageManager
         val intent = pm.getLeanbackLaunchIntentForPackage(packageId)
             ?: pm.getLaunchIntentForPackage(packageId)

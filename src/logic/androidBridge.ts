@@ -106,6 +106,9 @@ interface RawNativeApp {
   name: string;
   category?: string;
   iconDataUrl?: string;
+  subtitle?: string;
+  isWorkProfile?: boolean;
+  isPaused?: boolean;
 }
 
 const VALID_CATEGORIES = new Set<AppCategory>(['video', 'hudba', 'hry', 'nastroje']);
@@ -165,11 +168,22 @@ export function parseNativeAppsJson(rawJson: string): AppItem[] {
         const cat = VALID_CATEGORIES.has(item.category as AppCategory)
           ? (item.category as AppCategory)
           : 'nastroje';
+        const packageId = item.packageId.trim();
+        const isWorkProfile = Boolean(item.isWorkProfile) || packageId.startsWith('work:');
+        const isPaused = Boolean(item.isPaused);
+        const rawSubtitle = typeof item.subtitle === 'string' ? item.subtitle.trim() : '';
+        const subtitle =
+          rawSubtitle ||
+          (isWorkProfile
+            ? isPaused
+              ? 'Pracovný profil · pozastavený'
+              : 'Pracovný profil'
+            : '');
         return {
-          id: `android-${item.packageId}`,
+          id: `android-${packageId}`,
           name: item.name.trim(),
           category: cat,
-          packageId: item.packageId.trim(),
+          packageId,
           accentHex: '#E4E4E7',
           surfaceHex: '#15181E',
           icon: cat === 'hry' ? 'gamepad' : cat === 'hudba' ? 'music' : cat === 'video' ? 'tv' : 'settings',
@@ -177,7 +191,9 @@ export function parseNativeAppsJson(rawJson: string): AppItem[] {
             typeof item.iconDataUrl === 'string' && item.iconDataUrl.startsWith('data:image/')
               ? item.iconDataUrl
               : undefined,
-          subtitle: '',
+          subtitle,
+          ...(isWorkProfile ? { isWorkProfile: true } : {}),
+          ...(isPaused ? { isPaused: true } : {}),
         };
       });
   } catch {
