@@ -6,12 +6,9 @@ import android.content.Intent
 import android.os.Build
 
 /**
- * Automatically launches Marse OS after a TV reboot, Quick-Start power-on, or APK update
+ * Direct-Boot-safe receiver that automatically launches Marse OS after a reboot,
+ * Quick-Start power-on, unlock, or APK update on both Android TV and Android phones
  * while keeping the stock Google TV / TCL launcher 100% enabled (zero black-screen risk).
- *
- * Works together with:
- * - SYSTEM_ALERT_WINDOW (exempts boot launch from Android 10+ background activity limits)
- * - MarseHomeAccessibilityService (re-asserts Marse OS if Google TV takes foreground seconds later)
  */
 class MarseBootReceiver : BroadcastReceiver() {
 
@@ -19,41 +16,70 @@ class MarseBootReceiver : BroadcastReceiver() {
         val action = intent?.action ?: return
         if (!SUPPORTED_ACTIONS.contains(action)) return
 
-        val prefs = context.getSharedPreferences(
-            MarseHomeAccessibilityService.PREFS_NAME,
-            Context.MODE_PRIVATE
-        )
+        val prefs = MarseHomeAccessibilityService.getBootPrefs(context)
+        if (MarseHomeAccessibilityService.isUserUnlockedSafe(context)) {
+            MarseHomeAccessibilityService.syncPrefsToDeviceProtectedStorage(context)
+        }
+
         val bootEnabled = prefs.getBoolean(
             MarseHomeAccessibilityService.KEY_BOOT_AUTO_START_ENABLED,
             true
         )
         if (!bootEnabled) return
 
-        // Only auto-start on boot on TV devices (never hijack a phone's lock screen)
-        if (!MainActivity.detectIsAndroidTv(context)) return
+        val isTv = MainActivity.detectIsAndroidTv(context)
+        val source = when (action) {
+            Intent.ACTION_LOCKED_BOOT_COMPLETED -> "LOCKED_BOOT"
+            Intent.ACTION_BOOT_COMPLETED -> "BOOT_COMPLETED"
+            Intent.ACTION_USER_UNLOCKED -> "USER_UNLOCKED"
+            Intent.ACTION_MY_PACKAGE_REPLACED -> "PACKAGE_REPLACED"
+            else -> "QUICKBOOT"
+        }
 
-        // Mark pending takeover so AccessibilityService brings Marse OS to front if Google TV loads later
+        // Always mark pending takeover in Direct Boot storage first
         MarseHomeAccessibilityService.markPendingBootLaunch(context)
 
-        // Direct launch works immediately when SYSTEM_ALERT_WINDOW is granted via safe ADB setup
-        try {
-            val launchIntent = Intent(context, MainActivity::class.java).apply {
-                addFlags(
-                    Intent.FLAG_ACTIVITY_NEW_TASK
-                        or Intent.FLAG_ACTIVITY_RESET_TASK_IF_NEEDED
-                        or Intent.FLAG_ACTIVITY_REORDER_TO_FRONT
-                        or Intent.FLAG_ACTIVITY_SINGLE_TOP
-                )
-            }
-            context.startActivity(launchIntent)
-        } catch (e: Exception) {
-            // If Android blocks BAL on this firmware, AccessibilityService.onServiceConnected() handles takeover
+        // On phones, never attempt to draw over the lock screen during early locked boot
+        if (!isTv && (action == Intent.ACTION_LOCKED_BOOT_COMPLETED || MarseHomeAccessibilityService.isDeviceLocked(context))) {
+            MarseHomeAccessibilityService.recordAutoLaunchEvent(
+                context,
+                source,
+                "WAITING_UNLOCK",
+                "Čaká na odomknutie telefónu"
+            )
+            return
+        }
+
+        // On Android TV during LOCKED_BOOT_COMPLETED, try early start AND keep pending flag until
+        // BOOT_COMPLETED / Accessibility follow-up finishes in case Google TV loads later.
+        val launched = MarseHomeAccessibilityService.launchMainActivityWithLogging(
+            context = context,
+            source = source,
+            recordOnSuccess = true
+        )
+
+        if (!launched) {
+            MarseHomeAccessibilityService.recordAutoLaunchEvent(
+                context,
+                source,
+                "WAITING_ACCESSIBILITY",
+                "Priame spustenie blokované, preberá Prístupnosť"
+            )
+        } else if (action != Intent.ACTION_LOCKED_BOOT_COMPLETED && !isTv) {
+            // On phones once unlocked and opened cleanly, clear pending flag so it won't re-fire
+            MarseHomeAccessibilityService.clearPendingBootLaunch(context)
+        }
+
+        // Ask bound AccessibilityService to run extended staged follow-ups on TV
+        if (isTv) {
+            MarseHomeAccessibilityService.notifyBootBroadcast(source)
         }
     }
 
     companion object {
         private val SUPPORTED_ACTIONS: Set<String> = buildSet {
             add(Intent.ACTION_BOOT_COMPLETED)
+            add(Intent.ACTION_USER_UNLOCKED)
             add(Intent.ACTION_MY_PACKAGE_REPLACED)
             add("android.intent.action.QUICKBOOT_POWERON")
             add("com.htc.intent.action.QUICKBOOT_POWERON")

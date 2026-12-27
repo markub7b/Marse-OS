@@ -1,40 +1,61 @@
 package os.marse.launcher
 
 import android.accessibilityservice.AccessibilityService
+import android.app.KeyguardManager
+import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
+import android.content.IntentFilter
+import android.content.SharedPreferences
 import android.content.pm.PackageManager
 import android.os.Build
 import android.os.Handler
 import android.os.Looper
 import android.os.SystemClock
+import android.os.UserManager
 import android.view.KeyEvent
 import android.view.accessibility.AccessibilityEvent
+import org.json.JSONObject
 import java.lang.ref.WeakReference
 
 /**
- * Safe Home-button override & boot auto-start helper for Android TV & Google TV.
+ * Safe Home-button override, Direct-Boot-safe auto-start, and standby wake monitor
+ * for Android TV, Google TV, and Android phones.
  *
- * Keeps the stock Google TV / TCL launcher 100% ENABLED (eliminating black-screen risks on reboot):
+ * Keeps stock launchers (including Google TV) 100% ENABLED (zero black-screen risk on reboot):
+ * - Uses Device Protected Storage so boot flags never crash during LOCKED_BOOT_COMPLETED.
  * - Intercepts KEYCODE_HOME immediately when delivered by Android Accessibility.
- * - Watches foreground window changes and returns immediately to Marse OS whenever the stock TV launcher opens.
- * - Launches Marse OS automatically after a reboot/Quick-Start power-on (including delayed takeover if
- *   Google TV finishes initializing a few seconds later).
- * - Provides a zero-ADB fallback to put the TV into instant Quick-Start Standby (screen sleep).
+ * - Runs extended staged checks (1.5s, 3.5s, 6.5s, 11s, 18s) after restart or Quick-Start wake,
+ *   stopping immediately if the user opens another app (e.g. Magio TV, YouTube, Settings).
+ * - Respects phone lock screen (waits for ACTION_USER_PRESENT before opening after wake/boot).
+ * - Records the last auto-launch trigger and result for in-app diagnostics.
  */
 class MarseHomeAccessibilityService : AccessibilityService() {
 
     private var lastRedirectElapsedMs: Long = 0L
     private val mainHandler = Handler(Looper.getMainLooper())
     private val bootFollowupRunnables = ArrayList<Runnable>()
+    private var wakeReceiverRegistered = false
+
+    private val wakeReceiver = object : BroadcastReceiver() {
+        override fun onReceive(context: Context, intent: Intent?) {
+            val action = intent?.action ?: return
+            handleWakeOrUnlock(action)
+        }
+    }
 
     override fun onServiceConnected() {
         super.onServiceConnected()
         activeInstance = WeakReference(this)
-        maybeLaunchAfterBoot()
+        if (isUserUnlockedSafe(this)) {
+            syncPrefsToDeviceProtectedStorage(this)
+        }
+        registerWakeReceiver()
+        maybeLaunchAfterBoot(sourceOverride = null)
     }
 
     override fun onUnbind(intent: Intent?): Boolean {
+        unregisterWakeReceiver()
         clearBootFollowups()
         if (activeInstance?.get() === this) {
             activeInstance = null
@@ -43,11 +64,41 @@ class MarseHomeAccessibilityService : AccessibilityService() {
     }
 
     override fun onDestroy() {
+        unregisterWakeReceiver()
         clearBootFollowups()
         if (activeInstance?.get() === this) {
             activeInstance = null
         }
         super.onDestroy()
+    }
+
+    private fun registerWakeReceiver() {
+        if (wakeReceiverRegistered) return
+        try {
+            val filter = IntentFilter().apply {
+                addAction(Intent.ACTION_SCREEN_ON)
+                addAction(Intent.ACTION_USER_PRESENT)
+            }
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+                registerReceiver(wakeReceiver, filter, Context.RECEIVER_NOT_EXPORTED)
+            } else {
+                registerReceiver(wakeReceiver, filter)
+            }
+            wakeReceiverRegistered = true
+        } catch (e: Exception) {
+            wakeReceiverRegistered = false
+        }
+    }
+
+    private fun unregisterWakeReceiver() {
+        if (!wakeReceiverRegistered) return
+        try {
+            unregisterReceiver(wakeReceiver)
+        } catch (e: Exception) {
+            // Ignore if already unregistered
+        } finally {
+            wakeReceiverRegistered = false
+        }
     }
 
     private fun clearBootFollowups() {
@@ -57,10 +108,69 @@ class MarseHomeAccessibilityService : AccessibilityService() {
         bootFollowupRunnables.clear()
     }
 
-    private fun maybeLaunchAfterBoot() {
-        if (!MainActivity.detectIsAndroidTv(this)) return
+    private fun handleWakeOrUnlock(action: String) {
+        val isTv = MainActivity.detectIsAndroidTv(this)
+        val prefs = getBootPrefs(this)
+        val bootEnabled = prefs.getBoolean(KEY_BOOT_AUTO_START_ENABLED, true)
+        val wakeEnabled = prefs.getBoolean(KEY_WAKE_AUTO_START_ENABLED, true)
+        val pendingBoot = prefs.getBoolean(KEY_PENDING_BOOT_LAUNCH, false)
 
-        val prefs = getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+        if (isTv) {
+            if (action == Intent.ACTION_SCREEN_ON) {
+                if (!wakeEnabled && !(pendingBoot && bootEnabled)) return
+                val source = if (pendingBoot) "BOOT_WAKE" else "SCREEN_ON"
+                if (pendingBoot) clearPendingBootLaunch(this)
+                launchMarseHome(force = true, source = source)
+                scheduleStagedFollowups(
+                    delaysMs = WAKE_FOLLOWUP_DELAYS_MS,
+                    source = source,
+                    requireBootFlag = false
+                )
+            } else if (action == Intent.ACTION_USER_PRESENT && pendingBoot && bootEnabled) {
+                clearPendingBootLaunch(this)
+                launchMarseHome(force = true, source = "USER_PRESENT")
+                scheduleStagedFollowups(
+                    delaysMs = BOOT_FOLLOWUP_DELAYS_MS,
+                    source = "BOOT_FOLLOWUP",
+                    requireBootFlag = true
+                )
+            }
+            return
+        }
+
+        // Phone: never fight the lock screen; only act after ACTION_USER_PRESENT (unlock)
+        if (action != Intent.ACTION_USER_PRESENT) return
+
+        if (pendingBoot && bootEnabled) {
+            clearPendingBootLaunch(this)
+            launchMarseHome(force = true, source = "USER_PRESENT")
+            return
+        }
+
+        if (!wakeEnabled) return
+
+        val activePkg = readActivePackageName()
+        if (activePkg.isEmpty() || isStockLauncherPackage(activePkg)) {
+            launchMarseHome(force = true, source = "PHONE_WAKE")
+        }
+    }
+
+    fun triggerBootFollowupWindow(source: String) {
+        if (!MainActivity.detectIsAndroidTv(this)) return
+        val prefs = getBootPrefs(this)
+        if (!prefs.getBoolean(KEY_BOOT_AUTO_START_ENABLED, true)) return
+        mainHandler.post {
+            scheduleStagedFollowups(
+                delaysMs = BOOT_FOLLOWUP_DELAYS_MS,
+                source = source,
+                requireBootFlag = true
+            )
+        }
+    }
+
+    private fun maybeLaunchAfterBoot(sourceOverride: String?) {
+        val isTv = MainActivity.detectIsAndroidTv(this)
+        val prefs = getBootPrefs(this)
         val bootEnabled = prefs.getBoolean(KEY_BOOT_AUTO_START_ENABLED, true)
         if (!bootEnabled) return
 
@@ -68,28 +178,67 @@ class MarseHomeAccessibilityService : AccessibilityService() {
         val inBootWindow = SystemClock.elapsedRealtime() < BOOT_WINDOW_MS
         if (!pendingBoot && !inBootWindow) return
 
-        clearPendingBootLaunch(this)
-        launchMarseHome(force = true)
+        // On phones wait until lock screen is cleared before opening Marse OS
+        if (!isTv && isDeviceLocked(this)) {
+            markPendingBootLaunch(this)
+            recordAutoLaunchEvent(this, sourceOverride ?: "SERVICE_BOOT", "WAITING_UNLOCK", "Čaká na odomknutie obrazovky")
+            return
+        }
 
-        // Google TV / TCL launcher often finishes booting 2-6s after Accessibility connects.
-        // Re-check gently so Marse OS cleanly stays on top after restart without disabling Google TV.
+        val source = sourceOverride ?: if (pendingBoot) "BOOT_SERVICE" else "EARLY_BOOT"
+        clearPendingBootLaunch(this)
+        launchMarseHome(force = true, source = source)
+
+        if (isTv) {
+            scheduleStagedFollowups(
+                delaysMs = BOOT_FOLLOWUP_DELAYS_MS,
+                source = "BOOT_FOLLOWUP",
+                requireBootFlag = true
+            )
+        }
+    }
+
+    private fun scheduleStagedFollowups(
+        delaysMs: LongArray,
+        source: String,
+        requireBootFlag: Boolean
+    ) {
         clearBootFollowups()
-        val delaysMs = longArrayOf(2200L, 5500L)
         for (delay in delaysMs) {
             val task = Runnable {
-                val latestPrefs = getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
-                if (!latestPrefs.getBoolean(KEY_BOOT_AUTO_START_ENABLED, true)) return@Runnable
-                val activePkg = try {
-                    rootInActiveWindow?.packageName?.toString()?.trim().orEmpty()
-                } catch (e: Exception) {
-                    ""
+                val latestPrefs = getBootPrefs(this)
+                val stillEnabled = if (requireBootFlag) {
+                    latestPrefs.getBoolean(KEY_BOOT_AUTO_START_ENABLED, true)
+                } else {
+                    latestPrefs.getBoolean(KEY_WAKE_AUTO_START_ENABLED, true) ||
+                        latestPrefs.getBoolean(KEY_BOOT_AUTO_START_ENABLED, true)
+                }
+                if (!stillEnabled) {
+                    clearBootFollowups()
+                    return@Runnable
+                }
+                val activePkg = readActivePackageName()
+                // If user deliberately opened another real app (Magio TV, YouTube, Settings...), stop nagging.
+                if (activePkg.isNotEmpty() && activePkg != packageName && !isStockLauncherPackage(activePkg)) {
+                    if (!IGNORED_PACKAGES.contains(activePkg)) {
+                        clearBootFollowups()
+                    }
+                    return@Runnable
                 }
                 if (activePkg.isEmpty() || isStockLauncherPackage(activePkg)) {
-                    launchMarseHome(force = true)
+                    launchMarseHome(force = true, source = source)
                 }
             }
             bootFollowupRunnables.add(task)
             mainHandler.postDelayed(task, delay)
+        }
+    }
+
+    private fun readActivePackageName(): String {
+        return try {
+            rootInActiveWindow?.packageName?.toString()?.trim().orEmpty()
+        } catch (e: Exception) {
+            ""
         }
     }
 
@@ -98,13 +247,13 @@ class MarseHomeAccessibilityService : AccessibilityService() {
             return super.onKeyEvent(event)
         }
 
-        val prefs = getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+        val prefs = getBootPrefs(this)
         if (!prefs.getBoolean(KEY_HOME_OVERRIDE_ENABLED, true)) {
             return super.onKeyEvent(event)
         }
 
         if (event.action == KeyEvent.ACTION_DOWN) {
-            launchMarseHome(force = true)
+            launchMarseHome(force = true, source = null)
         }
         return true
     }
@@ -117,29 +266,31 @@ class MarseHomeAccessibilityService : AccessibilityService() {
             return
         }
 
-        val prefs = getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+        val prefs = getBootPrefs(this)
         val homeOverrideEnabled = prefs.getBoolean(KEY_HOME_OVERRIDE_ENABLED, true)
         val bootEnabled = prefs.getBoolean(KEY_BOOT_AUTO_START_ENABLED, true)
 
         // Handle delayed boot takeover if BootReceiver flagged a fresh restart
         if (bootEnabled && prefs.getBoolean(KEY_PENDING_BOOT_LAUNCH, false)) {
+            if (!MainActivity.detectIsAndroidTv(this) && isDeviceLocked(this)) {
+                return
+            }
             clearPendingBootLaunch(this)
-            launchMarseHome(force = true)
-            return
-        }
-
-        if (!homeOverrideEnabled) {
+            launchMarseHome(force = true, source = "BOOT_PENDING")
+            if (MainActivity.detectIsAndroidTv(this)) {
+                scheduleStagedFollowups(
+                    delaysMs = BOOT_FOLLOWUP_DELAYS_MS,
+                    source = "BOOT_FOLLOWUP",
+                    requireBootFlag = true
+                )
+            }
             return
         }
 
         val eventPkg = event.packageName?.toString()?.trim().orEmpty()
-        val activePkg = try {
-            rootInActiveWindow?.packageName?.toString()?.trim().orEmpty()
-        } catch (e: Exception) {
-            ""
-        }
+        val activePkg = readActivePackageName()
 
-        // Remember real running TV apps (e.g. Magio TV, YouTube, Netflix) for 1-click resume
+        // Remember real running apps (e.g. Magio TV, YouTube, Netflix) for 1-click resume
         val candidateUserApp = when {
             eventPkg.isNotEmpty() && isTrackableUserApp(eventPkg) -> eventPkg
             activePkg.isNotEmpty() && isTrackableUserApp(activePkg) -> activePkg
@@ -147,6 +298,14 @@ class MarseHomeAccessibilityService : AccessibilityService() {
         }
         if (candidateUserApp.isNotEmpty()) {
             lastForegroundAppPackage = candidateUserApp
+            // User opened an app explicitly; stop any pending boot takeover checks.
+            if (bootFollowupRunnables.isNotEmpty()) {
+                clearBootFollowups()
+            }
+        }
+
+        if (!homeOverrideEnabled) {
+            return
         }
 
         val pkg = when {
@@ -164,28 +323,23 @@ class MarseHomeAccessibilityService : AccessibilityService() {
             return
         }
 
-        launchMarseHome(force = false)
+        launchMarseHome(force = false, source = null)
     }
 
-    private fun launchMarseHome(force: Boolean) {
+    private fun launchMarseHome(force: Boolean, source: String?) {
         val now = SystemClock.elapsedRealtime()
         if (!force && now - lastRedirectElapsedMs < REDIRECT_COOLDOWN_MS) {
             return
         }
         lastRedirectElapsedMs = now
 
-        try {
-            val homeIntent = Intent(this, MainActivity::class.java).apply {
-                addFlags(
-                    Intent.FLAG_ACTIVITY_NEW_TASK
-                        or Intent.FLAG_ACTIVITY_RESET_TASK_IF_NEEDED
-                        or Intent.FLAG_ACTIVITY_REORDER_TO_FRONT
-                        or Intent.FLAG_ACTIVITY_SINGLE_TOP
-                )
-            }
-            startActivity(homeIntent)
-        } catch (e: Exception) {
-            // Ignore transient start failures
+        val ok = launchMainActivityWithLogging(
+            context = this,
+            source = source,
+            recordOnSuccess = source != null
+        )
+        if (!ok && source == null) {
+            // Keep silent for normal rapid Home redirects
         }
     }
 
@@ -202,7 +356,11 @@ class MarseHomeAccessibilityService : AccessibilityService() {
         }
         return !pkg.startsWith("com.android.inputmethod") &&
             !pkg.startsWith("com.google.android.inputmethod") &&
-            !pkg.startsWith("com.google.android.katniss")
+            !pkg.startsWith("com.google.android.katniss") &&
+            !pkg.startsWith("com.android.launcher") &&
+            !pkg.startsWith("com.google.android.apps.nexuslauncher") &&
+            !pkg.startsWith("com.sec.android.app.launcher") &&
+            !pkg.startsWith("com.miui.home")
     }
 
     private fun isStockLauncherPackage(pkg: String): Boolean {
@@ -228,11 +386,20 @@ class MarseHomeAccessibilityService : AccessibilityService() {
 
     companion object {
         const val PREFS_NAME = "marse_launcher_prefs"
+        const val DP_PREFS_NAME = "marse_launcher_dp_prefs"
         const val KEY_HOME_OVERRIDE_ENABLED = "home_override_enabled"
         const val KEY_BOOT_AUTO_START_ENABLED = "boot_auto_start_enabled"
+        const val KEY_WAKE_AUTO_START_ENABLED = "wake_auto_start_enabled"
         const val KEY_PENDING_BOOT_LAUNCH = "pending_boot_launch"
+        const val KEY_LAST_AUTO_LAUNCH_AT_MS = "last_auto_launch_at_ms"
+        const val KEY_LAST_AUTO_LAUNCH_SOURCE = "last_auto_launch_source"
+        const val KEY_LAST_AUTO_LAUNCH_RESULT = "last_auto_launch_result"
+        const val KEY_LAST_AUTO_LAUNCH_DETAIL = "last_auto_launch_detail"
+
         private const val REDIRECT_COOLDOWN_MS = 180L
         private const val BOOT_WINDOW_MS = 180_000L
+        private val BOOT_FOLLOWUP_DELAYS_MS = longArrayOf(1500L, 3500L, 6500L, 11000L, 18000L)
+        private val WAKE_FOLLOWUP_DELAYS_MS = longArrayOf(1200L, 3000L, 6000L)
 
         @Volatile
         private var activeInstance: WeakReference<MarseHomeAccessibilityService>? = null
@@ -240,10 +407,98 @@ class MarseHomeAccessibilityService : AccessibilityService() {
         @Volatile
         var lastForegroundAppPackage: String = ""
 
+        fun isUserUnlockedSafe(context: Context): Boolean {
+            return if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.N) {
+                try {
+                    val um = context.getSystemService(Context.USER_SERVICE) as? UserManager
+                    um?.isUserUnlocked ?: true
+                } catch (e: Exception) {
+                    true
+                }
+            } else {
+                true
+            }
+        }
+
+        fun isDeviceLocked(context: Context): Boolean {
+            return try {
+                val km = context.getSystemService(Context.KEYGUARD_SERVICE) as? KeyguardManager
+                km?.isKeyguardLocked == true
+            } catch (e: Exception) {
+                false
+            }
+        }
+
+        /**
+         * Returns Device Protected SharedPreferences on Android 7+ so boot receivers
+         * and Direct-Boot-aware services NEVER crash before user unlock.
+         */
+        fun getBootPrefs(context: Context): SharedPreferences {
+            return if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.N) {
+                try {
+                    val dpCtx = context.createDeviceProtectedStorageContext()
+                    dpCtx.getSharedPreferences(DP_PREFS_NAME, Context.MODE_PRIVATE)
+                } catch (e: Exception) {
+                    context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+                }
+            } else {
+                context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+            }
+        }
+
+        /**
+         * Mirrors credential-encrypted preferences into Device Protected Storage once unlocked.
+         */
+        fun syncPrefsToDeviceProtectedStorage(context: Context) {
+            if (Build.VERSION.SDK_INT < Build.VERSION_CODES.N) return
+            if (!isUserUnlockedSafe(context)) return
+            try {
+                val ce = context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+                val dp = getBootPrefs(context)
+                val editor = dp.edit()
+                if (!dp.contains(KEY_HOME_OVERRIDE_ENABLED) && ce.contains(KEY_HOME_OVERRIDE_ENABLED)) {
+                    editor.putBoolean(KEY_HOME_OVERRIDE_ENABLED, ce.getBoolean(KEY_HOME_OVERRIDE_ENABLED, true))
+                }
+                if (!dp.contains(KEY_BOOT_AUTO_START_ENABLED) && ce.contains(KEY_BOOT_AUTO_START_ENABLED)) {
+                    editor.putBoolean(KEY_BOOT_AUTO_START_ENABLED, ce.getBoolean(KEY_BOOT_AUTO_START_ENABLED, true))
+                }
+                if (!dp.contains(KEY_WAKE_AUTO_START_ENABLED) && ce.contains(KEY_WAKE_AUTO_START_ENABLED)) {
+                    editor.putBoolean(KEY_WAKE_AUTO_START_ENABLED, ce.getBoolean(KEY_WAKE_AUTO_START_ENABLED, true))
+                }
+                if (ce.contains(KEY_PENDING_BOOT_LAUNCH) && ce.getBoolean(KEY_PENDING_BOOT_LAUNCH, false)) {
+                    editor.putBoolean(KEY_PENDING_BOOT_LAUNCH, true)
+                }
+                editor.apply()
+            } catch (e: Exception) {
+                // Ignore sync failure
+            }
+        }
+
+        fun setBooleanPrefDual(context: Context, key: String, value: Boolean): Boolean {
+            var ok = false
+            try {
+                getBootPrefs(context).edit().putBoolean(key, value).apply()
+                ok = true
+            } catch (e: Exception) {
+                // Fall through
+            }
+            if (isUserUnlockedSafe(context)) {
+                try {
+                    context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+                        .edit()
+                        .putBoolean(key, value)
+                        .apply()
+                    ok = true
+                } catch (e: Exception) {
+                    // Ignore CE write failure
+                }
+            }
+            return ok
+        }
+
         fun markPendingBootLaunch(context: Context) {
             try {
-                context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
-                    .edit()
+                getBootPrefs(context).edit()
                     .putBoolean(KEY_PENDING_BOOT_LAUNCH, true)
                     .apply()
             } catch (e: Exception) {
@@ -253,13 +508,117 @@ class MarseHomeAccessibilityService : AccessibilityService() {
 
         fun clearPendingBootLaunch(context: Context) {
             try {
-                context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
-                    .edit()
+                getBootPrefs(context).edit()
                     .putBoolean(KEY_PENDING_BOOT_LAUNCH, false)
                     .apply()
             } catch (e: Exception) {
                 // Ignore pref failure
             }
+            if (isUserUnlockedSafe(context)) {
+                try {
+                    context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+                        .edit()
+                        .putBoolean(KEY_PENDING_BOOT_LAUNCH, false)
+                        .apply()
+                } catch (e: Exception) {
+                    // Ignore CE failure
+                }
+            }
+        }
+
+        fun recordAutoLaunchEvent(
+            context: Context,
+            source: String,
+            result: String,
+            detail: String
+        ) {
+            try {
+                getBootPrefs(context).edit()
+                    .putLong(KEY_LAST_AUTO_LAUNCH_AT_MS, System.currentTimeMillis())
+                    .putString(KEY_LAST_AUTO_LAUNCH_SOURCE, source)
+                    .putString(KEY_LAST_AUTO_LAUNCH_RESULT, result)
+                    .putString(KEY_LAST_AUTO_LAUNCH_DETAIL, detail.take(180))
+                    .apply()
+            } catch (e: Exception) {
+                // Ignore diagnostic write error
+            }
+        }
+
+        fun getLastAutoLaunchJson(context: Context): JSONObject {
+            val prefs = getBootPrefs(context)
+            return JSONObject().apply {
+                put("atMs", prefs.getLong(KEY_LAST_AUTO_LAUNCH_AT_MS, 0L))
+                put("source", prefs.getString(KEY_LAST_AUTO_LAUNCH_SOURCE, "").orEmpty())
+                put("result", prefs.getString(KEY_LAST_AUTO_LAUNCH_RESULT, "").orEmpty())
+                put("detail", prefs.getString(KEY_LAST_AUTO_LAUNCH_DETAIL, "").orEmpty())
+            }
+        }
+
+        fun launchMainActivityWithLogging(
+            context: Context,
+            source: String?,
+            recordOnSuccess: Boolean
+        ): Boolean {
+            return try {
+                val launchIntent = Intent(context, MainActivity::class.java).apply {
+                    addFlags(
+                        Intent.FLAG_ACTIVITY_NEW_TASK
+                            or Intent.FLAG_ACTIVITY_RESET_TASK_IF_NEEDED
+                            or Intent.FLAG_ACTIVITY_REORDER_TO_FRONT
+                            or Intent.FLAG_ACTIVITY_SINGLE_TOP
+                    )
+                }
+                context.startActivity(launchIntent)
+                if (recordOnSuccess && source != null) {
+                    recordAutoLaunchEvent(context, source, "OK", "Marse OS sa úspešne otvoril")
+                }
+                true
+            } catch (e: SecurityException) {
+                if (source != null) {
+                    recordAutoLaunchEvent(
+                        context,
+                        source,
+                        "BAL_BLOCKED",
+                        "Systém zablokoval štart na pozadí (${e.javaClass.simpleName})"
+                    )
+                }
+                false
+            } catch (e: Exception) {
+                if (source != null) {
+                    recordAutoLaunchEvent(
+                        context,
+                        source,
+                        "ERROR",
+                        e.message?.take(140) ?: e.javaClass.simpleName
+                    )
+                }
+                false
+            }
+        }
+
+        fun notifyBootBroadcast(source: String) {
+            activeInstance?.get()?.triggerBootFollowupWindow(source)
+        }
+
+        fun isServiceCurrentlyBound(): Boolean {
+            return activeInstance?.get() != null
+        }
+
+        /**
+         * Triggers a real delayed launch using the exact same path as boot/wake auto-start.
+         */
+        fun runAutoStartTest(context: Context, delayMs: Long = 1200L, onComplete: ((Boolean) -> Unit)? = null) {
+            val handler = Handler(Looper.getMainLooper())
+            val service = activeInstance?.get()
+            val targetContext = service ?: context.applicationContext
+            handler.postDelayed({
+                val ok = launchMainActivityWithLogging(
+                    context = targetContext,
+                    source = "TEST",
+                    recordOnSuccess = true
+                )
+                onComplete?.invoke(ok)
+            }, delayMs.coerceIn(200L, 5000L))
         }
 
         /**

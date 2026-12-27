@@ -30,8 +30,11 @@ export interface NativeAndroidBridge {
   requestSetDefaultLauncher?(): string;
   openAccessibilitySettings?(): boolean;
   openOverlaySettings?(): boolean;
+  openBatteryOptimizationSettings?(): boolean;
   setHomeOverrideEnabled?(enabled: boolean): boolean;
   setBootAutoStartEnabled?(enabled: boolean): boolean;
+  setWakeAutoStartEnabled?(enabled: boolean): boolean;
+  testAutoStartNow?(delayMs: number): boolean;
   openDeveloperSettings?(): boolean;
   openStorageSettings?(): boolean;
   getSystemHealthJson?(): string;
@@ -57,8 +60,10 @@ export interface DefaultLauncherStatus {
   isNative: boolean;
   isDefaultHome: boolean;
   isAccessibilityEnabled: boolean;
+  isAccessibilityServiceBound: boolean;
   homeOverrideEnabled: boolean;
   bootAutoStartEnabled: boolean;
+  wakeAutoStartEnabled: boolean;
   isOverlayAllowed: boolean;
   hasWriteSecureSettings: boolean;
   isBatteryExempt: boolean;
@@ -66,6 +71,10 @@ export interface DefaultLauncherStatus {
   currentHomePackage: string;
   hasStockLaunchers: boolean;
   anyStockLauncherEnabled: boolean;
+  lastAutoLaunchAtMs: number;
+  lastAutoLaunchSource: string;
+  lastAutoLaunchResult: string;
+  lastAutoLaunchDetail: string;
 }
 
 export type DefaultLauncherRequestResult =
@@ -203,8 +212,10 @@ export function parseDefaultLauncherStatusJson(rawJson: string): DefaultLauncher
     isNative: false,
     isDefaultHome: false,
     isAccessibilityEnabled: false,
+    isAccessibilityServiceBound: false,
     homeOverrideEnabled: true,
     bootAutoStartEnabled: true,
+    wakeAutoStartEnabled: true,
     isOverlayAllowed: false,
     hasWriteSecureSettings: false,
     isBatteryExempt: false,
@@ -212,6 +223,10 @@ export function parseDefaultLauncherStatusJson(rawJson: string): DefaultLauncher
     currentHomePackage: '',
     hasStockLaunchers: false,
     anyStockLauncherEnabled: true,
+    lastAutoLaunchAtMs: 0,
+    lastAutoLaunchSource: '',
+    lastAutoLaunchResult: '',
+    lastAutoLaunchDetail: '',
   };
   if (!rawJson) return fallback;
   try {
@@ -220,10 +235,13 @@ export function parseDefaultLauncherStatusJson(rawJson: string): DefaultLauncher
       isNative: true,
       isDefaultHome: Boolean(parsed.isDefaultHome),
       isAccessibilityEnabled: Boolean(parsed.isAccessibilityEnabled),
+      isAccessibilityServiceBound: Boolean(parsed.isAccessibilityServiceBound),
       homeOverrideEnabled:
         typeof parsed.homeOverrideEnabled === 'boolean' ? parsed.homeOverrideEnabled : true,
       bootAutoStartEnabled:
         typeof parsed.bootAutoStartEnabled === 'boolean' ? parsed.bootAutoStartEnabled : true,
+      wakeAutoStartEnabled:
+        typeof parsed.wakeAutoStartEnabled === 'boolean' ? parsed.wakeAutoStartEnabled : true,
       isOverlayAllowed: Boolean(parsed.isOverlayAllowed),
       hasWriteSecureSettings: Boolean(parsed.hasWriteSecureSettings),
       isBatteryExempt: Boolean(parsed.isBatteryExempt),
@@ -233,6 +251,16 @@ export function parseDefaultLauncherStatusJson(rawJson: string): DefaultLauncher
       hasStockLaunchers: Boolean(parsed.hasStockLaunchers),
       anyStockLauncherEnabled:
         typeof parsed.anyStockLauncherEnabled === 'boolean' ? parsed.anyStockLauncherEnabled : true,
+      lastAutoLaunchAtMs:
+        typeof parsed.lastAutoLaunchAtMs === 'number' && Number.isFinite(parsed.lastAutoLaunchAtMs)
+          ? Math.max(0, Math.round(parsed.lastAutoLaunchAtMs))
+          : 0,
+      lastAutoLaunchSource:
+        typeof parsed.lastAutoLaunchSource === 'string' ? parsed.lastAutoLaunchSource.trim() : '',
+      lastAutoLaunchResult:
+        typeof parsed.lastAutoLaunchResult === 'string' ? parsed.lastAutoLaunchResult.trim() : '',
+      lastAutoLaunchDetail:
+        typeof parsed.lastAutoLaunchDetail === 'string' ? parsed.lastAutoLaunchDetail.trim() : '',
     };
   } catch {
     return fallback;
@@ -245,8 +273,10 @@ export function getDefaultLauncherStatus(): DefaultLauncherStatus {
     isNative: Boolean(bridge),
     isDefaultHome: false,
     isAccessibilityEnabled: false,
+    isAccessibilityServiceBound: false,
     homeOverrideEnabled: true,
     bootAutoStartEnabled: true,
+    wakeAutoStartEnabled: true,
     isOverlayAllowed: false,
     hasWriteSecureSettings: false,
     isBatteryExempt: false,
@@ -254,6 +284,10 @@ export function getDefaultLauncherStatus(): DefaultLauncherStatus {
     currentHomePackage: '',
     hasStockLaunchers: true,
     anyStockLauncherEnabled: true,
+    lastAutoLaunchAtMs: 0,
+    lastAutoLaunchSource: '',
+    lastAutoLaunchResult: '',
+    lastAutoLaunchDetail: '',
   };
   if (!bridge || typeof bridge.getDefaultLauncherStatusJson !== 'function') {
     return base;
@@ -311,6 +345,18 @@ export function openOverlaySettings(): boolean {
   }
 }
 
+export function openBatteryOptimizationSettings(): boolean {
+  const bridge = getNativeBridge();
+  if (!bridge || typeof bridge.openBatteryOptimizationSettings !== 'function') {
+    return false;
+  }
+  try {
+    return Boolean(bridge.openBatteryOptimizationSettings());
+  } catch {
+    return false;
+  }
+}
+
 export function setHomeOverrideEnabled(enabled: boolean): boolean {
   const bridge = getNativeBridge();
   if (!bridge || typeof bridge.setHomeOverrideEnabled !== 'function') {
@@ -332,6 +378,58 @@ export function setBootAutoStartEnabled(enabled: boolean): boolean {
     return Boolean(bridge.setBootAutoStartEnabled(enabled));
   } catch {
     return false;
+  }
+}
+
+export function setWakeAutoStartEnabled(enabled: boolean): boolean {
+  const bridge = getNativeBridge();
+  if (!bridge || typeof bridge.setWakeAutoStartEnabled !== 'function') {
+    return false;
+  }
+  try {
+    return Boolean(bridge.setWakeAutoStartEnabled(enabled));
+  } catch {
+    return false;
+  }
+}
+
+export function testAutoStartNow(delayMs = 1200): boolean {
+  const bridge = getNativeBridge();
+  if (!bridge || typeof bridge.testAutoStartNow !== 'function') {
+    return false;
+  }
+  try {
+    return Boolean(bridge.testAutoStartNow(Math.max(400, Math.min(4000, Math.round(delayMs)))));
+  } catch {
+    return false;
+  }
+}
+
+export function formatAutoLaunchSourceLabel(source: string): string {
+  switch (source) {
+    case 'LOCKED_BOOT':
+      return 'Skorý štart TV';
+    case 'BOOT_COMPLETED':
+    case 'BOOT_SERVICE':
+    case 'BOOT_PENDING':
+    case 'EARLY_BOOT':
+      return 'Reštart zariadenia';
+    case 'BOOT_FOLLOWUP':
+      return 'Kontrola po štarte';
+    case 'QUICKBOOT':
+    case 'BOOT_WAKE':
+    case 'SCREEN_ON':
+      return 'Prebudenie zo spánku';
+    case 'USER_UNLOCKED':
+    case 'USER_PRESENT':
+    case 'PHONE_WAKE':
+      return 'Odomknutie telefónu';
+    case 'PACKAGE_REPLACED':
+      return 'Aktualizácia APK';
+    case 'TEST':
+      return 'Test štartu';
+    default:
+      return source ? 'Automatický štart' : 'Zatiaľ neprebehol';
   }
 }
 

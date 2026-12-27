@@ -117,10 +117,11 @@ class MainActivity : AppCompatActivity() {
             }
         }
 
+        MarseHomeAccessibilityService.syncPrefsToDeviceProtectedStorage(this)
         bridge = MarseAndroidBridge(this, webView, isTvHardware)
         bridge.warmInstalledAppsCache()
+        bridge.ensureSelfAccessibilityEnabledIfPermitted()
         if (isTvHardware) {
-            bridge.ensureSelfAccessibilityEnabledIfPermitted()
             bridge.autoConnectAdbInBackground(force = true)
         }
         webView.addJavascriptInterface(bridge, "MarseAndroidBridge")
@@ -152,9 +153,10 @@ class MainActivity : AppCompatActivity() {
         super.onResume()
         configureSystemBars()
         if (::bridge.isInitialized) {
+            MarseHomeAccessibilityService.syncPrefsToDeviceProtectedStorage(this)
             bridge.warmInstalledAppsCache()
+            bridge.ensureSelfAccessibilityEnabledIfPermitted()
             if (isTvHardware) {
-                bridge.ensureSelfAccessibilityEnabledIfPermitted()
                 bridge.autoConnectAdbInBackground(force = false)
             }
         }
@@ -438,10 +440,7 @@ class MarseAndroidBridge(
         val currentHomePkg = resolveCurrentHomePackage()
         val isDefaultHome = currentHomePkg == context.packageName
         val isAccessibilityEnabled = isHomeAccessibilityServiceEnabled()
-        val prefs = context.getSharedPreferences(
-            MarseHomeAccessibilityService.PREFS_NAME,
-            Context.MODE_PRIVATE
-        )
+        val prefs = MarseHomeAccessibilityService.getBootPrefs(context)
         val homeOverrideEnabled = prefs.getBoolean(
             MarseHomeAccessibilityService.KEY_HOME_OVERRIDE_ENABLED,
             true
@@ -450,14 +449,21 @@ class MarseAndroidBridge(
             MarseHomeAccessibilityService.KEY_BOOT_AUTO_START_ENABLED,
             true
         )
+        val wakeAutoStartEnabled = prefs.getBoolean(
+            MarseHomeAccessibilityService.KEY_WAKE_AUTO_START_ENABLED,
+            true
+        )
+        val lastAutoLaunch = MarseHomeAccessibilityService.getLastAutoLaunchJson(context)
 
         val stockLaunchers = detectInstalledStockLaunchers()
         val anyStockEnabled = stockLaunchers.any { isPackageEnabled(it) }
 
         obj.put("isDefaultHome", isDefaultHome)
         obj.put("isAccessibilityEnabled", isAccessibilityEnabled)
+        obj.put("isAccessibilityServiceBound", MarseHomeAccessibilityService.isServiceCurrentlyBound())
         obj.put("homeOverrideEnabled", homeOverrideEnabled)
         obj.put("bootAutoStartEnabled", bootAutoStartEnabled)
+        obj.put("wakeAutoStartEnabled", wakeAutoStartEnabled)
         obj.put("isOverlayAllowed", isOverlayPermissionAllowed())
         obj.put("hasWriteSecureSettings", hasWriteSecureSettingsPermission())
         obj.put("isBatteryExempt", isBatteryOptimizationExempt())
@@ -465,6 +471,10 @@ class MarseAndroidBridge(
         obj.put("currentHomePackage", currentHomePkg)
         obj.put("hasStockLaunchers", stockLaunchers.isNotEmpty())
         obj.put("anyStockLauncherEnabled", anyStockEnabled)
+        obj.put("lastAutoLaunchAtMs", lastAutoLaunch.optLong("atMs", 0L))
+        obj.put("lastAutoLaunchSource", lastAutoLaunch.optString("source", ""))
+        obj.put("lastAutoLaunchResult", lastAutoLaunch.optString("result", ""))
+        obj.put("lastAutoLaunchDetail", lastAutoLaunch.optString("detail", ""))
         return obj.toString()
     }
 
@@ -536,34 +546,64 @@ class MarseAndroidBridge(
     }
 
     @JavascriptInterface
-    fun setHomeOverrideEnabled(enabled: Boolean): Boolean {
-        return try {
-            val prefs = context.getSharedPreferences(
-                MarseHomeAccessibilityService.PREFS_NAME,
-                Context.MODE_PRIVATE
+    fun openBatteryOptimizationSettings(): Boolean {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) {
+            val directIntent = Intent(
+                Settings.ACTION_REQUEST_IGNORE_BATTERY_OPTIMIZATIONS,
+                Uri.parse("package:${context.packageName}")
             )
-            prefs.edit()
-                .putBoolean(MarseHomeAccessibilityService.KEY_HOME_OVERRIDE_ENABLED, enabled)
-                .apply()
-            if (enabled) {
-                ensureSelfAccessibilityEnabledIfPermitted()
-            }
-            true
-        } catch (e: Exception) {
-            false
+            if (startSafeIntent(directIntent)) return true
+            if (startSafeIntent(Intent(Settings.ACTION_IGNORE_BATTERY_OPTIMIZATION_SETTINGS))) return true
         }
+        return startSafeIntent(Intent(Settings.ACTION_SETTINGS))
+    }
+
+    @JavascriptInterface
+    fun setHomeOverrideEnabled(enabled: Boolean): Boolean {
+        val ok = MarseHomeAccessibilityService.setBooleanPrefDual(
+            context,
+            MarseHomeAccessibilityService.KEY_HOME_OVERRIDE_ENABLED,
+            enabled
+        )
+        if (enabled) {
+            ensureSelfAccessibilityEnabledIfPermitted()
+        }
+        return ok
     }
 
     @JavascriptInterface
     fun setBootAutoStartEnabled(enabled: Boolean): Boolean {
+        val ok = MarseHomeAccessibilityService.setBooleanPrefDual(
+            context,
+            MarseHomeAccessibilityService.KEY_BOOT_AUTO_START_ENABLED,
+            enabled
+        )
+        if (enabled) {
+            ensureSelfAccessibilityEnabledIfPermitted()
+        }
+        return ok
+    }
+
+    @JavascriptInterface
+    fun setWakeAutoStartEnabled(enabled: Boolean): Boolean {
+        val ok = MarseHomeAccessibilityService.setBooleanPrefDual(
+            context,
+            MarseHomeAccessibilityService.KEY_WAKE_AUTO_START_ENABLED,
+            enabled
+        )
+        if (enabled) {
+            ensureSelfAccessibilityEnabledIfPermitted()
+        }
+        return ok
+    }
+
+    @JavascriptInterface
+    fun testAutoStartNow(delayMs: Int): Boolean {
         return try {
-            val prefs = context.getSharedPreferences(
-                MarseHomeAccessibilityService.PREFS_NAME,
-                Context.MODE_PRIVATE
-            )
-            prefs.edit()
-                .putBoolean(MarseHomeAccessibilityService.KEY_BOOT_AUTO_START_ENABLED, enabled)
-                .apply()
+            val clamped = delayMs.coerceIn(400, 4000).toLong()
+            MarseHomeAccessibilityService.runAutoStartTest(context, clamped) {
+                notifyLauncherStatusChanged()
+            }
             true
         } catch (e: Exception) {
             false
@@ -610,13 +650,11 @@ class MarseAndroidBridge(
      */
     fun ensureSelfAccessibilityEnabledIfPermitted() {
         if (!hasWriteSecureSettingsPermission()) return
-        val prefs = context.getSharedPreferences(
-            MarseHomeAccessibilityService.PREFS_NAME,
-            Context.MODE_PRIVATE
-        )
+        val prefs = MarseHomeAccessibilityService.getBootPrefs(context)
         val wantOverride = prefs.getBoolean(MarseHomeAccessibilityService.KEY_HOME_OVERRIDE_ENABLED, true)
         val wantBoot = prefs.getBoolean(MarseHomeAccessibilityService.KEY_BOOT_AUTO_START_ENABLED, true)
-        if (!wantOverride && !wantBoot) return
+        val wantWake = prefs.getBoolean(MarseHomeAccessibilityService.KEY_WAKE_AUTO_START_ENABLED, true)
+        if (!wantOverride && !wantBoot && !wantWake) return
         if (isHomeAccessibilityServiceEnabled()) return
 
         try {
@@ -1483,7 +1521,7 @@ class MarseAndroidBridge(
             // Instead re-enable any previously disabled stock launcher and layer:
             //   1) WRITE_SECURE_SETTINGS (self-healing Accessibility)
             //   2) SYSTEM_ALERT_WINDOW (exempts BOOT_COMPLETED from Android 10+ BAL restrictions)
-            //   3) DeviceIdle battery whitelist (prevents killing Marse OS after standby/reboot)
+            //   3) RUN_ANY_IN_BACKGROUND / RUN_IN_BACKGROUND + active standby bucket + DeviceIdle whitelist
             //   4) MarseHomeAccessibilityService appended safely without removing other services
             //   5) Non-destructive ROLE_HOME / set-home-activity attempt
             val cmd = StringBuilder()
@@ -1494,6 +1532,9 @@ class MarseAndroidBridge(
             cmd.append("pm grant ").append(pkg).append(" android.permission.WRITE_SECURE_SETTINGS 2>/dev/null; ")
             cmd.append("appops set ").append(pkg).append(" SYSTEM_ALERT_WINDOW allow 2>/dev/null; ")
             cmd.append("cmd appops set ").append(pkg).append(" SYSTEM_ALERT_WINDOW allow 2>/dev/null; ")
+            cmd.append("cmd appops set ").append(pkg).append(" RUN_ANY_IN_BACKGROUND allow 2>/dev/null; ")
+            cmd.append("cmd appops set ").append(pkg).append(" RUN_IN_BACKGROUND allow 2>/dev/null; ")
+            cmd.append("cmd activity set-standby-bucket ").append(pkg).append(" active 2>/dev/null; ")
             cmd.append("dumpsys deviceidle whitelist +").append(pkg).append(" 2>/dev/null; ")
             cmd.append("CUR=$(settings get secure enabled_accessibility_services); ")
             cmd.append("SVC=\"").append(serviceComponent).append("\"; ")
@@ -1507,6 +1548,7 @@ class MarseAndroidBridge(
             cmd.append("cmd role add-role-holder --user 0 android.app.role.HOME ").append(pkg).append(" 0 2>/dev/null; ")
             cmd.append("cmd role add-role-holder --user 0 android.app.role.HOME ").append(pkg).append(" 2>/dev/null; ")
             cmd.append("cmd package set-home-activity --user 0 ").append(selfComponent).append(" 2>/dev/null; ")
+            cmd.append("echo \"ACC_STATE=$(settings get secure enabled_accessibility_services)\"; ")
             cmd.append("echo marse_safe_home_ok")
 
             val res = adbClient.runShell(cleanHost, cleanPort, cmd.toString())
@@ -1523,18 +1565,25 @@ class MarseAndroidBridge(
                 return@execute
             }
 
-            // Persist user preference so boot takeover + Home override stay active across reboots
-            val prefs = context.getSharedPreferences(
-                MarseHomeAccessibilityService.PREFS_NAME,
-                Context.MODE_PRIVATE
+            // Persist user preferences in both Device Protected Storage (Direct Boot) and CE storage
+            MarseHomeAccessibilityService.setBooleanPrefDual(
+                context,
+                MarseHomeAccessibilityService.KEY_HOME_OVERRIDE_ENABLED,
+                true
             )
-            prefs.edit()
-                .putBoolean(MarseHomeAccessibilityService.KEY_HOME_OVERRIDE_ENABLED, true)
-                .putBoolean(MarseHomeAccessibilityService.KEY_BOOT_AUTO_START_ENABLED, true)
-                .apply()
+            MarseHomeAccessibilityService.setBooleanPrefDual(
+                context,
+                MarseHomeAccessibilityService.KEY_BOOT_AUTO_START_ENABLED,
+                true
+            )
+            MarseHomeAccessibilityService.setBooleanPrefDual(
+                context,
+                MarseHomeAccessibilityService.KEY_WAKE_AUTO_START_ENABLED,
+                true
+            )
 
             try {
-                Thread.sleep(350L)
+                Thread.sleep(400L)
             } catch (e: InterruptedException) {
                 // Ignore
             }
@@ -1548,15 +1597,21 @@ class MarseAndroidBridge(
             val resolvedHome = resolveCurrentHomePackage()
             val accessibilityOn = isHomeAccessibilityServiceEnabled()
             val overlayOn = isOverlayPermissionAllowed()
+            val batteryOk = isBatteryOptimizationExempt()
+            val accConfirmedInOutput = res.output.contains(MarseHomeAccessibilityService::class.java.name)
             val statusSummary = buildString {
-                append("Hotovo! Bezpečný režim je aktívny a Google TV zostal zapnutý (žiadna čierna obrazovka po reštarte). ")
-                if (accessibilityOn) {
-                    append("Tlačidlo Domov okamžite drží Marse OS. ")
-                }
-                if (overlayOn) {
-                    append("Automatické spustenie po reštarte TV má povolenie Androidu.")
+                append("Hotovo! Google TV zostal bezpečne zapnutý (žiadna čierna obrazovka). ")
+                if (accessibilityOn || accConfirmedInOutput) {
+                    append("Prístupnosť a tlačidlo Domov sú potvrdené. ")
                 } else {
-                    append("Pre 100 % auto-štart po reštarte povoľte aj „Zobraziť nad inými aplikáciami“.")
+                    append("Prístupnosť sa nepodarilo overiť — povoľte ju ručne v nastaveniach. ")
+                }
+                if (overlayOn && batteryOk) {
+                    append("Auto-štart po reštarte aj prebudení má všetky výnimky pozadia.")
+                } else if (!overlayOn) {
+                    append("Povoľte ešte „Zobraziť nad inými aplikáciami“.")
+                } else {
+                    append("Odporúčame povoliť aj výnimku z úspory batérie.")
                 }
             }
             emitDefaultLauncherAdbResult(
@@ -1577,14 +1632,21 @@ class MarseAndroidBridge(
         val cleanPort = port.coerceIn(1, 65535)
 
         adbExecutor.execute {
-            val prefs = context.getSharedPreferences(
-                MarseHomeAccessibilityService.PREFS_NAME,
-                Context.MODE_PRIVATE
+            MarseHomeAccessibilityService.setBooleanPrefDual(
+                context,
+                MarseHomeAccessibilityService.KEY_HOME_OVERRIDE_ENABLED,
+                false
             )
-            prefs.edit()
-                .putBoolean(MarseHomeAccessibilityService.KEY_HOME_OVERRIDE_ENABLED, false)
-                .putBoolean(MarseHomeAccessibilityService.KEY_BOOT_AUTO_START_ENABLED, false)
-                .apply()
+            MarseHomeAccessibilityService.setBooleanPrefDual(
+                context,
+                MarseHomeAccessibilityService.KEY_BOOT_AUTO_START_ENABLED,
+                false
+            )
+            MarseHomeAccessibilityService.setBooleanPrefDual(
+                context,
+                MarseHomeAccessibilityService.KEY_WAKE_AUTO_START_ENABLED,
+                false
+            )
 
             val pkg = context.packageName
             val serviceComponent = "$pkg/${MarseHomeAccessibilityService::class.java.name}"

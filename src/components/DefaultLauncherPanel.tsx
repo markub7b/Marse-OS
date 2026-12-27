@@ -1,8 +1,11 @@
 import { useCallback, useEffect, useState } from 'react';
 import {
+  BatteryCharging,
   CheckCircle2,
+  Clock,
   Home,
   Layers,
+  Play,
   Power,
   RotateCcw,
   Settings,
@@ -11,13 +14,17 @@ import {
 } from 'lucide-react';
 import {
   DefaultLauncherStatus,
+  formatAutoLaunchSourceLabel,
   getDefaultLauncherStatus,
   getNativeBridge,
   openAccessibilitySettings,
+  openBatteryOptimizationSettings,
   openOverlaySettings,
   requestSetDefaultLauncher,
   setBootAutoStartEnabled,
   setHomeOverrideEnabled,
+  setWakeAutoStartEnabled,
+  testAutoStartNow,
 } from '../logic/androidBridge';
 import {
   forceDefaultLauncherViaAdb,
@@ -29,10 +36,26 @@ interface DefaultLauncherPanelProps {
   deviceMode: DeviceMode;
 }
 
+function formatAutoLaunchTime(atMs: number): string {
+  if (!atMs || atMs <= 0) return '';
+  try {
+    return new Intl.DateTimeFormat('sk-SK', {
+      day: '2-digit',
+      month: '2-digit',
+      hour: '2-digit',
+      minute: '2-digit',
+      second: '2-digit',
+    }).format(new Date(atMs));
+  } catch {
+    return '';
+  }
+}
+
 export function DefaultLauncherPanel({ deviceMode }: DefaultLauncherPanelProps) {
   const [status, setStatus] = useState<DefaultLauncherStatus>(() => getDefaultLauncherStatus());
   const [feedback, setFeedback] = useState<{ ok: boolean; text: string } | null>(null);
   const [adbBusy, setAdbBusy] = useState<'activate' | 'restore' | null>(null);
+  const [testBusy, setTestBusy] = useState(false);
 
   const isTvFlow = deviceMode === 'tv' || status.isTv;
 
@@ -60,7 +83,7 @@ export function DefaultLauncherPanel({ deviceMode }: DefaultLauncherPanelProps) 
 
   const isSafeModeActive =
     status.isDefaultHome ||
-    (status.isAccessibilityEnabled && status.homeOverrideEnabled);
+    (status.isAccessibilityEnabled && (status.homeOverrideEnabled || status.bootAutoStartEnabled));
 
   const handleActivateSafeMode = async () => {
     if (adbBusy !== null) return;
@@ -73,8 +96,10 @@ export function DefaultLauncherPanel({ deviceMode }: DefaultLauncherPanelProps) 
       setStatus((prev) => ({
         ...prev,
         isAccessibilityEnabled: true,
+        isAccessibilityServiceBound: true,
         homeOverrideEnabled: true,
         bootAutoStartEnabled: true,
+        wakeAutoStartEnabled: true,
         isOverlayAllowed: true,
         hasWriteSecureSettings: true,
         isBatteryExempt: true,
@@ -97,14 +122,49 @@ export function DefaultLauncherPanel({ deviceMode }: DefaultLauncherPanelProps) 
         ...prev,
         isDefaultHome: false,
         isAccessibilityEnabled: false,
+        isAccessibilityServiceBound: false,
         homeOverrideEnabled: false,
         bootAutoStartEnabled: false,
+        wakeAutoStartEnabled: false,
         anyStockLauncherEnabled: true,
         currentHomePackage: res.currentHomePackage || 'com.google.android.apps.tv.launcherx',
       }));
     } else {
       refreshStatus();
     }
+  };
+
+  const handleTestAutoStart = () => {
+    if (testBusy) return;
+    setTestBusy(true);
+    const ok = testAutoStartNow(1200);
+    if (ok) {
+      setFeedback({
+        ok: true,
+        text: 'Spúšťam test auto-štartu (1,2 s). Výsledok sa o chvíľu zapíše nižšie.',
+      });
+      window.setTimeout(() => {
+        refreshStatus();
+        setTestBusy(false);
+      }, 1700);
+      return;
+    }
+
+    // Web preview fallback so the interaction can still be inspected
+    window.setTimeout(() => {
+      setStatus((prev) => ({
+        ...prev,
+        lastAutoLaunchAtMs: Date.now(),
+        lastAutoLaunchSource: 'TEST',
+        lastAutoLaunchResult: 'OK',
+        lastAutoLaunchDetail: 'Testovací záznam z ukážky (v APK otestuje reálny štart).',
+      }));
+      setFeedback({
+        ok: true,
+        text: 'Ukážka testu dokončená. V nainštalovanej Android aplikácii otestuje reálne otvorenie Marse OS.',
+      });
+      setTestBusy(false);
+    }, 900);
   };
 
   const handleSetDefaultLauncher = () => {
@@ -154,7 +214,7 @@ export function DefaultLauncherPanel({ deviceMode }: DefaultLauncherPanelProps) 
     } else {
       setFeedback({
         ok: true,
-        text: 'Otvorte v televízore Nastavenia -> Systém -> Prístupnosť -> Marse OS – Predvolený launcher a zapnite ho.',
+        text: 'Otvorte Nastavenia -> Systém -> Prístupnosť -> Marse OS – Predvolený launcher a zapnite ho.',
       });
     }
   };
@@ -164,12 +224,27 @@ export function DefaultLauncherPanel({ deviceMode }: DefaultLauncherPanelProps) 
     if (opened) {
       setFeedback({
         ok: true,
-        text: 'Povoľte pre Marse OS možnosť „Zobraziť nad inými aplikáciami“, aby sa launcher vždy otvoril po reštarte TV.',
+        text: 'Povoľte pre Marse OS možnosť „Zobraziť nad inými aplikáciami“, aby sa launcher vždy otvoril po reštarte.',
       });
     } else {
       setFeedback({
         ok: true,
-        text: 'Na televízore otvorí povolenie „Zobraziť nad inými aplikáciami“ pre spoľahlivý štart po reštarte.',
+        text: 'Na zariadení otvorí povolenie „Zobraziť nad inými aplikáciami“ pre spoľahlivý štart po reštarte.',
+      });
+    }
+  };
+
+  const handleOpenBatterySettings = () => {
+    const opened = openBatteryOptimizationSettings();
+    if (opened) {
+      setFeedback({
+        ok: true,
+        text: 'Vyberte pre Marse OS možnosť „Neoptimalizovať“ / „Bez obmedzení“, aby ho systém neuspal.',
+      });
+    } else {
+      setFeedback({
+        ok: true,
+        text: 'Na zariadení otvorí výnimku z optimalizácie batérie pre spoľahlivý auto-štart na pozadí.',
       });
     }
   };
@@ -179,7 +254,7 @@ export function DefaultLauncherPanel({ deviceMode }: DefaultLauncherPanelProps) 
     if (bridge?.openSystemSettings?.()) return;
     setFeedback({
       ok: true,
-      text: 'Na televízore okamžite otvorí systémové nastavenia Android TV.',
+      text: 'Na zariadení okamžite otvorí systémové nastavenia.',
     });
   };
 
@@ -208,16 +283,49 @@ export function DefaultLauncherPanel({ deviceMode }: DefaultLauncherPanelProps) 
     setFeedback({
       ok: true,
       text: next
-        ? 'Automatické spustenie Marse OS po reštarte TV je zapnuté.'
-        : 'Automatické spustenie Marse OS po reštarte TV je vypnuté.',
+        ? 'Automatické spustenie Marse OS po reštarte je zapnuté.'
+        : 'Automatické spustenie Marse OS po reštarte je vypnuté.',
+    });
+  };
+
+  const handleToggleWakeAutoStart = () => {
+    const next = !status.wakeAutoStartEnabled;
+    if (setWakeAutoStartEnabled(next)) {
+      refreshStatus();
+    } else {
+      setStatus((prev) => ({ ...prev, wakeAutoStartEnabled: next }));
+    }
+    setFeedback({
+      ok: true,
+      text: next
+        ? isTvFlow
+          ? 'Auto-štart po prebudení TV zo spánku je zapnutý.'
+          : 'Auto-štart po odomknutí telefónu je zapnutý (bez zasahovania do uzamknutej obrazovky).'
+        : 'Auto-štart po prebudení zo spánku je vypnutý.',
     });
   };
 
   const statusText = isSafeModeActive
-    ? 'Aktívne · Google TV zostáva zapnutý'
+    ? isTvFlow
+      ? 'Aktívne · Google TV zostáva zapnutý'
+      : 'Aktívne'
     : status.isNative
       ? 'Čaká na aktiváciu'
-      : 'Bezpečný režim (pripravené pre TV)';
+      : 'Pripravené (ukážka)';
+
+  const accessibilityLabel = !status.isAccessibilityEnabled
+    ? 'Zapnúť cez ADB / ručne'
+    : status.isNative && !status.isAccessibilityServiceBound
+      ? 'Zapnutá (čaká na spojenie)'
+      : status.hasWriteSecureSettings
+        ? 'Aktívna · samoopravná'
+        : 'Aktívna';
+
+  const lastLaunchOk = status.lastAutoLaunchResult === 'OK';
+  const lastLaunchBlocked =
+    status.lastAutoLaunchResult === 'BAL_BLOCKED' || status.lastAutoLaunchResult === 'ERROR';
+  const lastLaunchTimeText = formatAutoLaunchTime(status.lastAutoLaunchAtMs);
+  const lastLaunchSourceText = formatAutoLaunchSourceLabel(status.lastAutoLaunchSource);
 
   return (
     <div
@@ -249,227 +357,146 @@ export function DefaultLauncherPanel({ deviceMode }: DefaultLauncherPanelProps) 
 
       <p className="text-sm text-zinc-300 leading-relaxed">
         {isTvFlow
-          ? 'Google TV sa nikdy nevypína (úplná ochrana pred čiernou obrazovkou po reštarte). Jedným klikom cez lokálne ADB zapnete automatické spustenie Marse OS po každom reštarte TV, výnimku pre pozadie, samoopravovanie Prístupnosti aj okamžité držanie tlačidla Domov.'
-          : 'Nastavte Marse OS ako predvolenú domovskú obrazovku telefónu, aby sa otváral vždy po stlačení tlačidla Domov.'}
+          ? 'Google TV sa nikdy nevypína (úplná ochrana pred čiernou obrazovkou). Marse OS používa úložisko dostupné hneď pri štarte, sleduje reštart aj rýchle prebudenie zo spánku a pri dobiehaní Google TV sa sám bezpečne vráti do popredia.'
+          : 'Marse OS sa spustí po reštarte aj po odomknutí telefónu — vždy až po odblokovaní obrazovky, takže nikdy neprekáža PIN kódu, hovoru ani práve otvorenej aplikácii.'}
       </p>
 
-      {isTvFlow ? (
-        <>
-          {/* Live Protection Layer Checklist (hairline grid, zero nested box soup) */}
-          <div
-            data-testid="safe-launcher-checklist"
-            className="grid grid-cols-1 sm:grid-cols-3 divide-y sm:divide-y-0 sm:divide-x divide-white/[0.08] border-y border-white/[0.08]"
+      {/* Live Permission Checklist (hairline grid, zero nested box soup) */}
+      <div
+        data-testid="safe-launcher-checklist"
+        className={`grid grid-cols-1 sm:grid-cols-2 ${
+          isTvFlow ? 'lg:grid-cols-4' : 'lg:grid-cols-3'
+        } divide-y sm:divide-y-0 sm:divide-x divide-white/[0.08] border-y border-white/[0.08]`}
+      >
+        {isTvFlow && (
+          <div className="py-3.5 sm:pr-4 flex items-center gap-3">
+            <ShieldCheck className="w-4 h-4 text-emerald-400 shrink-0" aria-hidden="true" />
+            <div className="min-w-0">
+              <p className="text-xs font-medium text-white truncate">Google TV launcher</p>
+              <p className="text-[11px] text-emerald-300 truncate">Chránený · vždy zapnutý</p>
+            </div>
+          </div>
+        )}
+
+        <div className={`py-3.5 ${isTvFlow ? 'sm:px-4' : 'sm:pr-4'} flex items-center gap-3`}>
+          <Home
+            className={`w-4 h-4 shrink-0 ${
+              status.isAccessibilityEnabled ? 'text-emerald-400' : 'text-zinc-400'
+            }`}
+            aria-hidden="true"
+          />
+          <div className="min-w-0">
+            <p className="text-xs font-medium text-white truncate">Prístupnosť a Domov</p>
+            <p
+              className={`text-[11px] truncate ${
+                status.isAccessibilityEnabled ? 'text-emerald-300' : 'text-zinc-400'
+              }`}
+            >
+              {accessibilityLabel}
+            </p>
+          </div>
+        </div>
+
+        <div className="py-3.5 sm:px-4 flex items-center gap-3">
+          <Layers
+            className={`w-4 h-4 shrink-0 ${
+              status.isOverlayAllowed ? 'text-emerald-400' : 'text-zinc-400'
+            }`}
+            aria-hidden="true"
+          />
+          <div className="min-w-0">
+            <p className="text-xs font-medium text-white truncate">Okno nad aplikáciami</p>
+            <p
+              className={`text-[11px] truncate ${
+                status.isOverlayAllowed ? 'text-emerald-300' : 'text-zinc-400'
+              }`}
+            >
+              {status.isOverlayAllowed ? 'Povolené pre štart' : 'Odporúčané povoliť'}
+            </p>
+          </div>
+        </div>
+
+        <div className="py-3.5 sm:pl-4 flex items-center gap-3">
+          <BatteryCharging
+            className={`w-4 h-4 shrink-0 ${
+              status.isBatteryExempt ? 'text-emerald-400' : 'text-zinc-400'
+            }`}
+            aria-hidden="true"
+          />
+          <div className="min-w-0">
+            <p className="text-xs font-medium text-white truncate">Výnimka z batérie</p>
+            <p
+              className={`text-[11px] truncate ${
+                status.isBatteryExempt ? 'text-emerald-300' : 'text-zinc-400'
+              }`}
+            >
+              {status.isBatteryExempt ? 'Bez uspania na pozadí' : 'Zapnúť pre istotu'}
+            </p>
+          </div>
+        </div>
+      </div>
+
+      {/* Last Auto-Launch Diagnostic Row */}
+      <div
+        data-testid="last-autolaunch-row"
+        className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 text-xs text-zinc-400 py-2.5 border-b border-white/[0.08]"
+      >
+        <div className="flex items-center gap-2 min-w-0">
+          <Clock
+            className={`w-3.5 h-3.5 shrink-0 ${
+              lastLaunchOk
+                ? 'text-emerald-400'
+                : lastLaunchBlocked
+                  ? 'text-amber-400'
+                  : 'text-zinc-500'
+            }`}
+            aria-hidden="true"
+          />
+          <span className="font-medium text-zinc-200 whitespace-nowrap">
+            Posledný auto-štart:
+          </span>
+          <span className="truncate">
+            {status.lastAutoLaunchAtMs > 0
+              ? `${lastLaunchSourceText}${lastLaunchTimeText ? ` · ${lastLaunchTimeText}` : ''}`
+              : 'Zatiaľ nebol zaznamenaný'}
+          </span>
+        </div>
+
+        {status.lastAutoLaunchAtMs > 0 && (
+          <span
+            className={`shrink-0 font-medium ${
+              lastLaunchOk
+                ? 'text-emerald-300'
+                : lastLaunchBlocked
+                  ? 'text-amber-300'
+                  : 'text-zinc-300'
+            }`}
           >
-            <div className="py-3.5 sm:pr-4 flex items-center gap-3">
-              <ShieldCheck className="w-4 h-4 text-emerald-400 shrink-0" aria-hidden="true" />
-              <div className="min-w-0">
-                <p className="text-xs font-medium text-white truncate">Google TV launcher</p>
-                <p className="text-[11px] text-emerald-300 truncate">Chránený · vždy zapnutý</p>
-              </div>
-            </div>
+            {status.lastAutoLaunchDetail || status.lastAutoLaunchResult}
+          </span>
+        )}
+      </div>
 
-            <div className="py-3.5 sm:px-4 flex items-center gap-3">
-              <Home
-                className={`w-4 h-4 shrink-0 ${
-                  status.isAccessibilityEnabled && status.homeOverrideEnabled
-                    ? 'text-emerald-400'
-                    : 'text-zinc-400'
-                }`}
-                aria-hidden="true"
-              />
-              <div className="min-w-0">
-                <p className="text-xs font-medium text-white truncate">Tlačidlo Domov</p>
-                <p
-                  className={`text-[11px] truncate ${
-                    status.isAccessibilityEnabled && status.homeOverrideEnabled
-                      ? 'text-emerald-300'
-                      : 'text-zinc-400'
-                  }`}
-                >
-                  {status.isAccessibilityEnabled && status.homeOverrideEnabled
-                    ? status.hasWriteSecureSettings
-                      ? 'Aktívne (samoopravné)'
-                      : 'Aktívne'
-                    : 'Zapnúť cez ADB / ručne'}
-                </p>
-              </div>
-            </div>
-
-            <div className="py-3.5 sm:pl-4 flex items-center gap-3">
-              <Power
-                className={`w-4 h-4 shrink-0 ${
-                  status.bootAutoStartEnabled && status.isOverlayAllowed
-                    ? 'text-emerald-400'
-                    : 'text-zinc-400'
-                }`}
-                aria-hidden="true"
-              />
-              <div className="min-w-0">
-                <p className="text-xs font-medium text-white truncate">Štart po reštarte TV</p>
-                <p
-                  className={`text-[11px] truncate ${
-                    status.bootAutoStartEnabled && status.isOverlayAllowed
-                      ? 'text-emerald-300'
-                      : 'text-zinc-400'
-                  }`}
-                >
-                  {!status.bootAutoStartEnabled
-                    ? 'Vypnutý'
-                    : status.isOverlayAllowed
-                      ? 'Plne povolený'
-                      : 'Čaká na povolenie okna'}
-                </p>
-              </div>
-            </div>
-          </div>
-
-          {/* Primary Safe ADB Setup Actions */}
-          <div className="flex flex-wrap items-center gap-2.5">
-            <button
-              type="button"
-              data-tv-id="force-default-adb-safe-btn"
-              aria-disabled={adbBusy !== null}
-              onClick={handleActivateSafeMode}
-              className={`tv-focusable inline-flex items-center justify-center gap-2 px-5 py-3 min-h-[48px] text-sm font-semibold rounded-xl bg-white text-zinc-950 hover:bg-zinc-200 whitespace-nowrap ${
-                adbBusy !== null ? 'opacity-60' : ''
-              }`}
-            >
-              <Terminal className="w-4 h-4 shrink-0" aria-hidden="true" />
-              <span>
-                {adbBusy === 'activate'
-                  ? 'Aktivujem bezpečne...'
-                  : 'Aktivovať bezpečne cez ADB'}
-              </span>
-            </button>
-
-            <button
-              type="button"
-              data-tv-id="restore-stock-launcher-adb-btn"
-              aria-disabled={adbBusy !== null}
-              onClick={handleRestoreStockLauncher}
-              className={`tv-focusable inline-flex items-center justify-center gap-2 px-4 py-3 min-h-[48px] text-sm font-medium rounded-xl bg-white/[0.07] text-zinc-100 border border-white/12 hover:bg-white/[0.14] whitespace-nowrap ${
-                adbBusy !== null ? 'opacity-55' : ''
-              }`}
-            >
-              <RotateCcw className="w-4 h-4 shrink-0" aria-hidden="true" />
-              <span>{adbBusy === 'restore' ? 'Pozastavujem...' : 'Pozastaviť a nechať Google TV'}</span>
-            </button>
-          </div>
-
-          {/* Toggle Switches */}
-          <div className="divide-y divide-white/[0.07] border-t border-white/[0.08] pt-1">
-            <div className="flex items-center justify-between gap-4 py-3">
-              <div className="min-w-0">
-                <p className="text-sm font-medium text-zinc-100">
-                  Automaticky spustiť Marse OS po reštarte TV
-                </p>
-                <p className="text-xs text-zinc-400">
-                  Po zapnutí zo siete alebo reštarte sa Marse OS otvorí hneď nad Google TV.
-                </p>
-              </div>
-              <button
-                type="button"
-                role="switch"
-                data-tv-id="toggle-boot-autostart"
-                aria-checked={status.bootAutoStartEnabled}
-                aria-label="Automaticky spustiť Marse OS po reštarte TV"
-                onClick={handleToggleBootAutoStart}
-                className={`tv-focusable relative w-11 h-6 rounded-full transition-colors shrink-0 ${
-                  status.bootAutoStartEnabled ? 'bg-white' : 'bg-white/15'
-                }`}
-              >
-                <span
-                  className={`block w-4 h-4 rounded-full transition-transform ${
-                    status.bootAutoStartEnabled
-                      ? 'translate-x-6 bg-zinc-950'
-                      : 'translate-x-1 bg-zinc-300'
-                  }`}
-                />
-              </button>
-            </div>
-
-            <div className="flex items-center justify-between gap-4 py-3">
-              <div className="min-w-0">
-                <p className="text-sm font-medium text-zinc-100">
-                  Ostať v Marse OS po stlačení tlačidla Domov
-                </p>
-                <p className="text-xs text-zinc-400">
-                  Zadrží tlačidlo Domov a vráti vás sem bez vypínania Google TV.
-                </p>
-              </div>
-              <button
-                type="button"
-                role="switch"
-                data-tv-id="toggle-home-override"
-                aria-checked={status.homeOverrideEnabled}
-                aria-label="Ostať v Marse OS po stlačení tlačidla Domov"
-                onClick={handleToggleHomeOverride}
-                className={`tv-focusable relative w-11 h-6 rounded-full transition-colors shrink-0 ${
-                  status.homeOverrideEnabled ? 'bg-white' : 'bg-white/15'
-                }`}
-              >
-                <span
-                  className={`block w-4 h-4 rounded-full transition-transform ${
-                    status.homeOverrideEnabled
-                      ? 'translate-x-6 bg-zinc-950'
-                      : 'translate-x-1 bg-zinc-300'
-                  }`}
-                />
-              </button>
-            </div>
-          </div>
-
-          {/* Manual Fallback Buttons */}
-          <div className="flex flex-wrap items-center gap-2 pt-1">
-            <button
-              type="button"
-              data-tv-id="open-tv-accessibility-btn"
-              onClick={handleOpenAccessibility}
-              className="tv-focusable inline-flex items-center gap-1.5 px-3 py-2 min-h-[38px] text-xs font-medium rounded-lg bg-white/[0.06] text-zinc-200 hover:bg-white/[0.13] border border-white/10 whitespace-nowrap"
-            >
-              <ShieldCheck className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
-              <span>
-                {status.isAccessibilityEnabled ? 'Prístupnosť (Zapnutá)' : 'Prístupnosť ručne'}
-              </span>
-            </button>
-
-            <button
-              type="button"
-              data-tv-id="open-tv-overlay-btn"
-              onClick={handleOpenOverlaySettings}
-              className="tv-focusable inline-flex items-center gap-1.5 px-3 py-2 min-h-[38px] text-xs font-medium rounded-lg bg-white/[0.06] text-zinc-200 hover:bg-white/[0.13] border border-white/10 whitespace-nowrap"
-            >
-              <Layers className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
-              <span>
-                {status.isOverlayAllowed
-                  ? 'Okno nad aplikáciami (OK)'
-                  : 'Povoliť okno nad aplikáciami'}
-              </span>
-            </button>
-
-            <button
-              type="button"
-              data-tv-id="default-panel-tv-settings-btn"
-              onClick={handleOpenTvSettings}
-              className="tv-focusable inline-flex items-center gap-1.5 px-3 py-2 min-h-[38px] text-xs font-medium rounded-lg bg-white/[0.06] text-zinc-200 hover:bg-white/[0.13] border border-white/10 whitespace-nowrap"
-            >
-              <Settings className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
-              <span>Nastavenia TV</span>
-            </button>
-
-            <button
-              type="button"
-              data-tv-id="set-default-launcher-btn"
-              onClick={handleSetDefaultLauncher}
-              className="tv-focusable inline-flex items-center gap-1.5 px-3 py-2 min-h-[38px] text-xs font-medium rounded-lg bg-white/[0.06] text-zinc-200 hover:bg-white/[0.13] border border-white/10 whitespace-nowrap"
-            >
-              <Home className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
-              <span>Systémový výber</span>
-            </button>
-          </div>
-        </>
-      ) : (
-        <div className="flex flex-wrap items-center gap-3">
+      {/* Primary Actions */}
+      <div className="flex flex-wrap items-center gap-2.5">
+        {isTvFlow ? (
+          <button
+            type="button"
+            data-tv-id="force-default-adb-safe-btn"
+            aria-disabled={adbBusy !== null}
+            onClick={handleActivateSafeMode}
+            className={`tv-focusable inline-flex items-center justify-center gap-2 px-5 py-3 min-h-[48px] text-sm font-semibold rounded-xl bg-white text-zinc-950 hover:bg-zinc-200 whitespace-nowrap ${
+              adbBusy !== null ? 'opacity-60' : ''
+            }`}
+          >
+            <Terminal className="w-4 h-4 shrink-0" aria-hidden="true" />
+            <span>
+              {adbBusy === 'activate'
+                ? 'Aktivujem bezpečne...'
+                : 'Aktivovať bezpečne cez ADB'}
+            </span>
+          </button>
+        ) : (
           <button
             type="button"
             data-tv-id="set-default-launcher-btn"
@@ -483,8 +510,198 @@ export function DefaultLauncherPanel({ deviceMode }: DefaultLauncherPanelProps) 
                 : 'Použiť Marse OS ako predvolený'}
             </span>
           </button>
+        )}
+
+        <button
+          type="button"
+          data-tv-id="test-autostart-btn"
+          aria-disabled={testBusy}
+          onClick={handleTestAutoStart}
+          className={`tv-focusable inline-flex items-center justify-center gap-2 px-4 py-3 min-h-[48px] text-sm font-medium rounded-xl bg-white/[0.08] text-white border border-white/14 hover:bg-white/[0.15] whitespace-nowrap ${
+            testBusy ? 'opacity-60' : ''
+          }`}
+        >
+          <Play className="w-4 h-4 shrink-0" aria-hidden="true" />
+          <span>{testBusy ? 'Testujem...' : 'Otestovať auto-štart'}</span>
+        </button>
+
+        {isTvFlow && (
+          <button
+            type="button"
+            data-tv-id="restore-stock-launcher-adb-btn"
+            aria-disabled={adbBusy !== null}
+            onClick={handleRestoreStockLauncher}
+            className={`tv-focusable inline-flex items-center justify-center gap-2 px-4 py-3 min-h-[48px] text-sm font-medium rounded-xl bg-white/[0.05] text-zinc-200 border border-white/10 hover:bg-white/[0.12] whitespace-nowrap ${
+              adbBusy !== null ? 'opacity-55' : ''
+            }`}
+          >
+            <RotateCcw className="w-4 h-4 shrink-0" aria-hidden="true" />
+            <span>{adbBusy === 'restore' ? 'Pozastavujem...' : 'Pozastaviť a nechať Google TV'}</span>
+          </button>
+        )}
+      </div>
+
+      {/* Toggle Switches */}
+      <div className="divide-y divide-white/[0.07] border-t border-white/[0.08] pt-1">
+        <div className="flex items-center justify-between gap-4 py-3">
+          <div className="min-w-0">
+            <p className="text-sm font-medium text-zinc-100">
+              Automaticky spustiť po reštarte
+            </p>
+            <p className="text-xs text-zinc-400">
+              {isTvFlow
+                ? 'Po zapnutí zo siete alebo reštarte sa Marse OS otvorí hneď nad Google TV (kontrola do 18 s).'
+                : 'Po reštarte telefónu sa Marse OS otvorí hneď po prvom odomknutí.'}
+            </p>
+          </div>
+          <button
+            type="button"
+            role="switch"
+            data-tv-id="toggle-boot-autostart"
+            aria-checked={status.bootAutoStartEnabled}
+            aria-label="Automaticky spustiť po reštarte"
+            onClick={handleToggleBootAutoStart}
+            className={`tv-focusable relative w-11 h-6 rounded-full transition-colors shrink-0 ${
+              status.bootAutoStartEnabled ? 'bg-white' : 'bg-white/15'
+            }`}
+          >
+            <span
+              className={`block w-4 h-4 rounded-full transition-transform ${
+                status.bootAutoStartEnabled
+                  ? 'translate-x-6 bg-zinc-950'
+                  : 'translate-x-1 bg-zinc-300'
+              }`}
+            />
+          </button>
         </div>
-      )}
+
+        <div className="flex items-center justify-between gap-4 py-3">
+          <div className="min-w-0">
+            <p className="text-sm font-medium text-zinc-100">
+              Spustiť aj po prebudení zo spánku
+            </p>
+            <p className="text-xs text-zinc-400">
+              {isTvFlow
+                ? 'Pri rýchlom štarte z pohotovostného režimu okamžite obnoví Marse OS.'
+                : 'Po odomknutí vráti Marse OS, ak nebeží iná otvorená aplikácia.'}
+            </p>
+          </div>
+          <button
+            type="button"
+            role="switch"
+            data-tv-id="toggle-wake-autostart"
+            aria-checked={status.wakeAutoStartEnabled}
+            aria-label="Spustiť aj po prebudení zo spánku"
+            onClick={handleToggleWakeAutoStart}
+            className={`tv-focusable relative w-11 h-6 rounded-full transition-colors shrink-0 ${
+              status.wakeAutoStartEnabled ? 'bg-white' : 'bg-white/15'
+            }`}
+          >
+            <span
+              className={`block w-4 h-4 rounded-full transition-transform ${
+                status.wakeAutoStartEnabled
+                  ? 'translate-x-6 bg-zinc-950'
+                  : 'translate-x-1 bg-zinc-300'
+              }`}
+            />
+          </button>
+        </div>
+
+        <div className="flex items-center justify-between gap-4 py-3">
+          <div className="min-w-0">
+            <p className="text-sm font-medium text-zinc-100">
+              Ostať v Marse OS po stlačení tlačidla Domov
+            </p>
+            <p className="text-xs text-zinc-400">
+              {isTvFlow
+                ? 'Zadrží tlačidlo Domov a vráti vás sem bez vypínania Google TV.'
+                : 'Pri stlačení Domov sa vráti späť na Marse OS.'}
+            </p>
+          </div>
+          <button
+            type="button"
+            role="switch"
+            data-tv-id="toggle-home-override"
+            aria-checked={status.homeOverrideEnabled}
+            aria-label="Ostať v Marse OS po stlačení tlačidla Domov"
+            onClick={handleToggleHomeOverride}
+            className={`tv-focusable relative w-11 h-6 rounded-full transition-colors shrink-0 ${
+              status.homeOverrideEnabled ? 'bg-white' : 'bg-white/15'
+            }`}
+          >
+            <span
+              className={`block w-4 h-4 rounded-full transition-transform ${
+                status.homeOverrideEnabled
+                  ? 'translate-x-6 bg-zinc-950'
+                  : 'translate-x-1 bg-zinc-300'
+              }`}
+            />
+          </button>
+        </div>
+      </div>
+
+      {/* Manual Fallback Buttons */}
+      <div className="flex flex-wrap items-center gap-2 pt-1">
+        <button
+          type="button"
+          data-tv-id="open-tv-accessibility-btn"
+          onClick={handleOpenAccessibility}
+          className="tv-focusable inline-flex items-center gap-1.5 px-3 py-2 min-h-[38px] text-xs font-medium rounded-lg bg-white/[0.06] text-zinc-200 hover:bg-white/[0.13] border border-white/10 whitespace-nowrap"
+        >
+          <ShieldCheck className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
+          <span>
+            {status.isAccessibilityEnabled ? 'Prístupnosť (Zapnutá)' : 'Prístupnosť ručne'}
+          </span>
+        </button>
+
+        <button
+          type="button"
+          data-tv-id="open-tv-overlay-btn"
+          onClick={handleOpenOverlaySettings}
+          className="tv-focusable inline-flex items-center gap-1.5 px-3 py-2 min-h-[38px] text-xs font-medium rounded-lg bg-white/[0.06] text-zinc-200 hover:bg-white/[0.13] border border-white/10 whitespace-nowrap"
+        >
+          <Layers className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
+          <span>
+            {status.isOverlayAllowed
+              ? 'Okno nad aplikáciami (OK)'
+              : 'Povoliť okno nad aplikáciami'}
+          </span>
+        </button>
+
+        <button
+          type="button"
+          data-tv-id="open-battery-exempt-btn"
+          onClick={handleOpenBatterySettings}
+          className="tv-focusable inline-flex items-center gap-1.5 px-3 py-2 min-h-[38px] text-xs font-medium rounded-lg bg-white/[0.06] text-zinc-200 hover:bg-white/[0.13] border border-white/10 whitespace-nowrap"
+        >
+          <Power className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
+          <span>
+            {status.isBatteryExempt ? 'Batéria (OK)' : 'Výnimka batérie'}
+          </span>
+        </button>
+
+        <button
+          type="button"
+          data-tv-id="default-panel-tv-settings-btn"
+          onClick={handleOpenTvSettings}
+          className="tv-focusable inline-flex items-center gap-1.5 px-3 py-2 min-h-[38px] text-xs font-medium rounded-lg bg-white/[0.06] text-zinc-200 hover:bg-white/[0.13] border border-white/10 whitespace-nowrap"
+        >
+          <Settings className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
+          <span>{isTvFlow ? 'Nastavenia TV' : 'Nastavenia'}</span>
+        </button>
+
+        {isTvFlow && (
+          <button
+            type="button"
+            data-tv-id="set-default-launcher-btn"
+            onClick={handleSetDefaultLauncher}
+            className="tv-focusable inline-flex items-center gap-1.5 px-3 py-2 min-h-[38px] text-xs font-medium rounded-lg bg-white/[0.06] text-zinc-200 hover:bg-white/[0.13] border border-white/10 whitespace-nowrap"
+          >
+            <Home className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
+            <span>Systémový výber</span>
+          </button>
+        )}
+      </div>
 
       {feedback && (
         <p
