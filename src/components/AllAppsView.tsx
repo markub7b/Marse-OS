@@ -82,10 +82,10 @@ export function AllAppsView({
               aria-selected={active}
               data-tv-id={`filter-${tab}`}
               onClick={() => setCategory(tab)}
-              className={`tv-focusable px-4 py-2 text-xs font-medium rounded-lg whitespace-nowrap shrink-0 ${
+              className={`tv-focusable px-4 py-2 text-xs font-medium rounded-full whitespace-nowrap shrink-0 transition-colors ${
                 active
                   ? 'bg-white text-zinc-950 font-semibold'
-                  : 'text-zinc-400 hover:text-white hover:bg-white/[0.06] border border-transparent hover:border-white/[0.08]'
+                  : 'bg-white/[0.05] text-zinc-300 hover:text-white hover:bg-white/[0.11] border border-white/[0.08]'
               }`}
             >
               {CATEGORY_LABELS[tab]}
@@ -136,8 +136,9 @@ export function AllAppsView({
               <article
                 key={app.id}
                 data-testid={`catalog-app-${app.id}`}
-                className="marse-surface rounded-2xl p-5 flex flex-col justify-between gap-4"
+                className="marse-surface relative overflow-hidden rounded-[24px] p-5 flex flex-col justify-between gap-4"
               >
+                <span aria-hidden="true" className="pointer-events-none absolute inset-x-6 top-0 h-px bg-gradient-to-r from-transparent via-white/25 to-transparent" />
                 <div className="flex items-start justify-between gap-3">
                   <div className="flex items-center gap-3.5 min-w-0">
                     <div
@@ -170,7 +171,7 @@ export function AllAppsView({
                     data-tv-id={`launch-${app.id}`}
                     onClick={() => onLaunchApp(app)}
                     aria-label={`Spustiť ${app.name}`}
-                    className="tv-focusable flex-1 inline-flex items-center justify-center gap-1.5 py-2 px-3 text-xs font-semibold rounded-lg bg-white/[0.09] text-white hover:bg-white/[0.17] whitespace-nowrap"
+                    className="tv-focusable flex-1 inline-flex items-center justify-center gap-1.5 py-2 px-3.5 text-xs font-semibold rounded-full bg-white/[0.10] text-white hover:bg-white/[0.18] whitespace-nowrap"
                   >
                     <Play className="w-3.5 h-3.5" aria-hidden="true" />
                     <span>Spustiť</span>
@@ -184,10 +185,10 @@ export function AllAppsView({
                         ? `Odopnúť ${app.name} z plochy`
                         : `Pripnúť ${app.name} na plochu`
                     }
-                    className={`tv-focusable inline-flex items-center justify-center gap-1.5 py-2 px-3 text-xs font-medium rounded-lg whitespace-nowrap shrink-0 border ${
+                    className={`tv-focusable inline-flex items-center justify-center gap-1.5 py-2 px-3.5 text-xs font-medium rounded-full whitespace-nowrap shrink-0 border ${
                       pinned
                         ? 'bg-white text-zinc-950 border-white font-semibold hover:bg-zinc-200'
-                        : 'bg-transparent text-zinc-300 border-white/[0.10] hover:text-white hover:bg-white/[0.07]'
+                        : 'bg-white/[0.04] text-zinc-300 border-white/[0.12] hover:text-white hover:bg-white/[0.09]'
                     }`}
                   >
                     {pinned ? (
@@ -208,7 +209,7 @@ export function AllAppsView({
                       data-tv-id={`delete-custom-${app.id}`}
                       onClick={() => onDeleteCustomApp(app.id)}
                       aria-label={`Vymazať vlastnú aplikáciu ${app.name}`}
-                      className="tv-focusable p-2 rounded-lg bg-red-500/15 text-red-300 hover:bg-red-500/30 shrink-0"
+                      className="tv-focusable p-2 rounded-full bg-red-500/15 text-red-300 hover:bg-red-500/30 shrink-0"
                     >
                       <Trash2 className="w-3.5 h-3.5" aria-hidden="true" />
                     </button>

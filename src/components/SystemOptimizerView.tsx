@@ -1,11 +1,15 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import {
+  Activity,
   CheckCircle2,
+  ChevronDown,
+  ChevronUp,
   Cpu,
   FolderX,
   Gauge,
   HardDrive,
   Info,
+  PackageX,
   RefreshCw,
   RotateCcw,
   Search,
@@ -20,14 +24,18 @@ import { getNativeBridge } from '../logic/androidBridge';
 import {
   ADB_HOST_STORAGE_KEY,
   ensureNativeAdbConnected,
+  fetchRunningProcesses,
   formatBytesSk,
   ManageablePackage,
+  OptimizeResult,
   readManageablePackages,
   readNativeAdbConnectionState,
   readSavedAdbEndpoint,
   readSystemHealth,
   runNativeAdbAction,
   runNativeQuickOptimize,
+  RunningProcessItem,
+  stopRunningProcessViaAdb,
   SystemHealthSnapshot,
 } from '../logic/systemTools';
 import { TvTextInput } from './TvTextInput';
@@ -47,6 +55,13 @@ export function SystemOptimizerView({ onShowToast }: SystemOptimizerViewProps) {
   const [includeDownloads, setIncludeDownloads] = useState(true);
   const [optimizing, setOptimizing] = useState(false);
   const [lastCleanSummary, setLastCleanSummary] = useState<string | null>(null);
+  const [lastOptimizeResult, setLastOptimizeResult] = useState<OptimizeResult | null>(null);
+  const [showVerifyLog, setShowVerifyLog] = useState(false);
+
+  const [runningProcs, setRunningProcs] = useState<RunningProcessItem[]>([]);
+  const [procsLoading, setProcsLoading] = useState(false);
+  const [procsAdbUsed, setProcsAdbUsed] = useState(false);
+  const [stoppingPkg, setStoppingPkg] = useState<string | null>(null);
 
   const [adbHost, setAdbHost] = useState(initialEndpoint.host || initialAdbState.host);
   const [adbPort, setAdbPort] = useState(String(initialEndpoint.port || initialAdbState.port));
@@ -97,18 +112,59 @@ export function SystemOptimizerView({ onShowToast }: SystemOptimizerViewProps) {
     }
   }, []);
 
+  const loadRunningProcesses = useCallback(async () => {
+    setProcsLoading(true);
+    const res = await fetchRunningProcesses(cleanHost, parsedPort);
+    setProcsLoading(false);
+    if (res.ok) {
+      setRunningProcs(res.processes);
+      setProcsAdbUsed(res.adbUsed);
+    }
+  }, [cleanHost, parsedPort]);
+
+  useEffect(() => {
+    void loadRunningProcesses();
+  }, [loadRunningProcesses]);
+
   const refreshSystemData = useCallback(() => {
     const bridge = getNativeBridge();
     if (bridge) {
       setHealth(readSystemHealth());
       setPackages(readManageablePackages());
     }
-  }, []);
+    void loadRunningProcesses();
+  }, [loadRunningProcesses]);
+
+  const handleStopProcess = async (proc: RunningProcessItem) => {
+    if (stoppingPkg === proc.packageId) return;
+    setStoppingPkg(proc.packageId);
+    saveEndpoint(cleanHost, parsedPort);
+    const res = await stopRunningProcessViaAdb(proc.packageId, proc.name, cleanHost, parsedPort);
+    setStoppingPkg(null);
+    setAdbMessage({ ok: res.ok, text: res.message });
+    if (res.ok) {
+      const bridge = getNativeBridge();
+      setRunningProcs((prev) => prev.filter((item) => item.packageId !== proc.packageId));
+      if (bridge) {
+        setHealth(readSystemHealth());
+        void loadRunningProcesses();
+      } else {
+        setHealth((prev) => ({
+          ...prev,
+          usedRamMb: Math.max(520, prev.usedRamMb - proc.ramMb),
+          availRamMb: Math.min(prev.totalRamMb - 520, prev.availRamMb + proc.ramMb),
+        }));
+      }
+      onShowToast?.(`${proc.name} zastavená`);
+    }
+  };
 
   const handleQuickOptimize = async () => {
     if (optimizing) return;
     setOptimizing(true);
     setLastCleanSummary(null);
+    setLastOptimizeResult(null);
+    setShowVerifyLog(false);
     saveEndpoint(cleanHost, parsedPort);
 
     const res = await runNativeQuickOptimize(includeDownloads, cleanHost, parsedPort);
@@ -116,6 +172,7 @@ export function SystemOptimizerView({ onShowToast }: SystemOptimizerViewProps) {
 
     if (res.ok) {
       if (res.adbUsed) setAdbConnected(true);
+      setLastOptimizeResult(res);
       const bridge = getNativeBridge();
       if (bridge) {
         refreshSystemData();
@@ -126,8 +183,13 @@ export function SystemOptimizerView({ onShowToast }: SystemOptimizerViewProps) {
           availRamMb: Math.min(prev.totalRamMb - 520, prev.availRamMb + res.freedRamMb),
           downloadsFileCount: includeDownloads ? 0 : prev.downloadsFileCount,
           downloadsBytes: includeDownloads ? 0 : prev.downloadsBytes,
+          junkFileCount: 0,
+          junkBytes: 0,
+          oldApkCount: 0,
+          oldApkBytes: 0,
           appCacheBytes: 0,
         }));
+        setRunningProcs([]);
       }
       const metrics: string[] = [];
       if (res.freedBytes > 0) metrics.push(`uvoľnených ${formatBytesSk(res.freedBytes)}`);
@@ -137,6 +199,7 @@ export function SystemOptimizerView({ onShowToast }: SystemOptimizerViewProps) {
       setLastCleanSummary(msg);
       onShowToast?.('Televízor bol vyčistený a zrýchlený');
     } else {
+      setLastOptimizeResult(res);
       setLastCleanSummary(res.error || res.summary);
     }
   };
@@ -324,19 +387,20 @@ export function SystemOptimizerView({ onShowToast }: SystemOptimizerViewProps) {
           type="button"
           data-tv-id="opt-refresh-btn"
           onClick={refreshSystemData}
-          className="tv-focusable inline-flex items-center gap-2 px-4 py-2 min-h-[42px] text-xs font-medium rounded-lg bg-white/[0.04] text-zinc-200 hover:text-white hover:bg-white/[0.10] border border-white/[0.12] whitespace-nowrap shrink-0 self-start sm:self-auto"
+          className="tv-focusable inline-flex items-center gap-2 px-4 py-2 min-h-[42px] text-xs font-medium rounded-full bg-white/[0.06] text-zinc-200 hover:text-white hover:bg-white/[0.12] border border-white/[0.12] whitespace-nowrap shrink-0 self-start sm:self-auto"
         >
           <RefreshCw className="w-3.5 h-3.5" aria-hidden="true" />
           <span>Obnoviť údaje</span>
         </button>
       </div>
 
-      {/* 1. Hero 1-Click Cleaner & Hairline System Health Metrics (zero nested boxes) */}
+      {/* 1. Hero 1-Click Cleaner & Hairline System Health Metrics */}
       <div
         data-testid="optimizer-hero-card"
-        className="marse-surface rounded-2xl p-6 sm:p-7 space-y-6"
+        className="marse-surface relative overflow-hidden rounded-[24px] p-6 sm:p-7 space-y-6"
       >
-        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 divide-y sm:divide-y-0 lg:divide-x divide-white/[0.08]">
+        <span aria-hidden="true" className="pointer-events-none absolute inset-x-10 top-0 h-px bg-gradient-to-r from-transparent via-white/30 to-transparent" />
+        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 divide-y sm:divide-y-0 lg:divide-x divide-white/[0.08]">
           {/* RAM */}
           <div className="py-4 sm:py-2 lg:pr-6 space-y-2.5">
             <div className="flex items-center justify-between text-xs text-zinc-400">
@@ -401,12 +465,12 @@ export function SystemOptimizerView({ onShowToast }: SystemOptimizerViewProps) {
           </div>
 
           {/* Cache & Disabled apps */}
-          <div className="py-4 sm:py-2 sm:pl-6 lg:pl-6 space-y-2.5">
+          <div className="py-4 sm:py-2 sm:pl-6 lg:px-5 space-y-2.5">
             <div className="flex items-center justify-between text-xs text-zinc-400">
               <span>Dočasná pamäť (Cache)</span>
               <Zap className="w-4 h-4 text-zinc-400" aria-hidden="true" />
             </div>
-            <p className="font-display text-2xl sm:text-3xl font-medium text-white tabular-nums">
+            <p className="font-display text-2xl font-medium text-white tabular-nums">
               {formatBytesSk(health.appCacheBytes)}
             </p>
             <p className="text-xs text-zinc-400 tabular-nums">
@@ -415,17 +479,36 @@ export function SystemOptimizerView({ onShowToast }: SystemOptimizerViewProps) {
                 : 'S ADB vyčistí cache všetkých aplikácií'}
             </p>
           </div>
+
+          {/* Junk & old APK */}
+          <div className="py-4 sm:py-2 lg:pl-5 space-y-2.5">
+            <div className="flex items-center justify-between text-xs text-zinc-400">
+              <span>Odpad a staré APK</span>
+              <PackageX className="w-4 h-4 text-zinc-400" aria-hidden="true" />
+            </div>
+            <p
+              data-testid="junk-apk-metric"
+              className="font-display text-2xl font-medium text-white tabular-nums"
+            >
+              {formatBytesSk(health.junkBytes + health.oldApkBytes)}
+            </p>
+            <p className="text-xs text-zinc-400 tabular-nums">
+              {health.oldApkCount + health.junkFileCount === 0
+                ? 'Čisté — žiadny odpad'
+                : `${health.oldApkCount} APK · ${health.junkFileCount} dočasných súborov`}
+            </p>
+          </div>
         </div>
 
         {/* Primary 1-Click Clean Controls */}
-        <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-4 pt-2 border-t border-white/[0.08]">
+        <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-4 pt-3 border-t border-white/[0.08]">
           <div className="flex flex-wrap items-center gap-3">
             <button
               type="button"
               data-tv-id="opt-quick-clean-btn"
               aria-disabled={optimizing}
               onClick={handleQuickOptimize}
-              className={`tv-focusable inline-flex items-center justify-center gap-2.5 px-6 py-3.5 min-h-[52px] text-sm font-semibold rounded-2xl bg-white text-zinc-950 hover:bg-zinc-200 whitespace-nowrap ${
+              className={`tv-focusable inline-flex items-center justify-center gap-2.5 px-6 py-3.5 min-h-[50px] text-sm font-semibold rounded-full bg-white text-zinc-950 hover:bg-zinc-200 whitespace-nowrap ${
                 optimizing ? 'opacity-65' : ''
               }`}
             >
@@ -438,7 +521,7 @@ export function SystemOptimizerView({ onShowToast }: SystemOptimizerViewProps) {
               data-tv-id="opt-clean-downloads-btn"
               aria-disabled={adbBusy === 'downloads'}
               onClick={handleCleanDownloadsOnly}
-              className={`tv-focusable inline-flex items-center justify-center gap-2 px-4 py-3 min-h-[52px] text-sm font-medium rounded-2xl bg-white/[0.08] text-zinc-100 hover:bg-white/[0.15] border border-white/12 whitespace-nowrap ${
+              className={`tv-focusable inline-flex items-center justify-center gap-2 px-4 py-3 min-h-[50px] text-sm font-medium rounded-full bg-white/[0.08] text-zinc-100 hover:bg-white/[0.15] border border-white/12 whitespace-nowrap ${
                 adbBusy === 'downloads' ? 'opacity-60' : ''
               }`}
             >
@@ -450,7 +533,7 @@ export function SystemOptimizerView({ onShowToast }: SystemOptimizerViewProps) {
               type="button"
               data-tv-id="opt-storage-settings-btn"
               onClick={handleOpenStorageSettings}
-              className="tv-focusable inline-flex items-center justify-center gap-2 px-4 py-3 min-h-[52px] text-sm font-medium rounded-2xl bg-white/[0.05] text-zinc-300 hover:text-white hover:bg-white/[0.12] border border-white/10 whitespace-nowrap"
+              className="tv-focusable inline-flex items-center justify-center gap-2 px-4 py-3 min-h-[50px] text-sm font-medium rounded-full bg-white/[0.05] text-zinc-300 hover:text-white hover:bg-white/[0.12] border border-white/10 whitespace-nowrap"
             >
               <HardDrive className="w-4 h-4 shrink-0" aria-hidden="true" />
               <span>Úložisko TV</span>
@@ -463,7 +546,7 @@ export function SystemOptimizerView({ onShowToast }: SystemOptimizerViewProps) {
             aria-checked={includeDownloads}
             data-tv-id="opt-include-downloads-toggle"
             onClick={() => setIncludeDownloads((v) => !v)}
-            className="tv-focusable inline-flex items-center gap-3 px-3.5 py-2.5 rounded-xl bg-white/[0.04] border border-white/10 text-xs text-zinc-200 hover:bg-white/[0.09] self-start lg:self-auto"
+            className="tv-focusable inline-flex items-center gap-3 px-4 py-2.5 rounded-full bg-white/[0.05] border border-white/10 text-xs text-zinc-200 hover:bg-white/[0.10] self-start lg:self-auto"
           >
             <span>Pri optimalizácii vymazať aj Download</span>
             <span
@@ -480,14 +563,173 @@ export function SystemOptimizerView({ onShowToast }: SystemOptimizerViewProps) {
           </button>
         </div>
 
-        {lastCleanSummary && (
+        {/* Itemized Before -> After Proof Panel */}
+        {lastOptimizeResult && lastOptimizeResult.ok && (
           <div
             role="status"
             data-testid="optimizer-summary"
-            className="flex items-start gap-2.5 px-4 py-3 rounded-2xl bg-emerald-500/12 border border-emerald-400/25 text-sm text-emerald-100"
+            className="marse-liquid-inset rounded-[20px] p-4 sm:p-5 space-y-4 border border-emerald-400/20"
           >
-            <CheckCircle2 className="w-4 h-4 text-emerald-400 shrink-0 mt-0.5" aria-hidden="true" />
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <div className="flex items-center gap-2 text-sm font-medium text-emerald-100">
+                <CheckCircle2 className="w-4 h-4 text-emerald-400 shrink-0" aria-hidden="true" />
+                <span>{lastOptimizeResult.summary}</span>
+              </div>
+              <span className="text-[11px] font-medium px-2.5 py-1 rounded-full bg-white/[0.07] text-zinc-300">
+                {lastOptimizeResult.isPreview
+                  ? 'Ukážkový režim'
+                  : lastOptimizeResult.adbUsed
+                    ? 'Overené cez ADB'
+                    : 'Štandardný režim (bez ADB)'}
+              </span>
+            </div>
+
+            <div className="grid grid-cols-2 lg:grid-cols-4 gap-3 text-xs">
+              <div className="rounded-2xl bg-white/[0.04] border border-white/[0.07] p-3 space-y-1">
+                <p className="text-zinc-400">Voľná RAM</p>
+                <p className="text-sm font-semibold text-white tabular-nums">
+                  {lastOptimizeResult.ramBeforeAvailMb} → {lastOptimizeResult.ramAfterAvailMb} MB
+                </p>
+                <p className="text-emerald-300 tabular-nums">+{lastOptimizeResult.freedRamMb} MB</p>
+              </div>
+              <div className="rounded-2xl bg-white/[0.04] border border-white/[0.07] p-3 space-y-1">
+                <p className="text-zinc-400">Voľné úložisko</p>
+                <p className="text-sm font-semibold text-white tabular-nums">
+                  {formatBytesSk(lastOptimizeResult.storageBeforeFreeBytes)} →{' '}
+                  {formatBytesSk(lastOptimizeResult.storageAfterFreeBytes)}
+                </p>
+                <p className="text-emerald-300 tabular-nums">
+                  +{formatBytesSk(lastOptimizeResult.freedBytes)}
+                </p>
+              </div>
+              <div className="rounded-2xl bg-white/[0.04] border border-white/[0.07] p-3 space-y-1">
+                <p className="text-zinc-400">Ukončené procesy</p>
+                <p className="text-sm font-semibold text-white tabular-nums">
+                  {lastOptimizeResult.killedBgCount} aplikácií
+                </p>
+                <p className="text-zinc-400 tabular-nums">
+                  Cache: {formatBytesSk(lastOptimizeResult.freedCacheBytes)}
+                </p>
+              </div>
+              <div className="rounded-2xl bg-white/[0.04] border border-white/[0.07] p-3 space-y-1">
+                <p className="text-zinc-400">Súbory a odpad</p>
+                <p className="text-sm font-semibold text-white tabular-nums">
+                  DL {lastOptimizeResult.deletedDownloads} · APK {lastOptimizeResult.deletedApkCount} · Odpad {lastOptimizeResult.deletedJunkCount}
+                </p>
+                <p className="text-zinc-400 tabular-nums">
+                  Zostáva v Download: {lastOptimizeResult.remainingDownloadCount}
+                </p>
+              </div>
+            </div>
+
+            {lastOptimizeResult.verificationLog.length > 0 && (
+              <div>
+                <button
+                  type="button"
+                  onClick={() => setShowVerifyLog((v) => !v)}
+                  className="tv-focusable inline-flex items-center gap-1.5 text-xs text-zinc-300 hover:text-white px-2 py-1 rounded-full"
+                >
+                  {showVerifyLog ? (
+                    <ChevronUp className="w-3.5 h-3.5" aria-hidden="true" />
+                  ) : (
+                    <ChevronDown className="w-3.5 h-3.5" aria-hidden="true" />
+                  )}
+                  <span>{showVerifyLog ? 'Skryť záznam overenia' : 'Zobraziť záznam overenia'}</span>
+                </button>
+                {showVerifyLog && (
+                  <ul className="mt-2 space-y-1 text-xs font-mono text-zinc-300 bg-black/30 rounded-xl p-3 border border-white/[0.06]">
+                    {lastOptimizeResult.verificationLog.map((line, i) => (
+                      <li key={i}>• {line}</li>
+                    ))}
+                  </ul>
+                )}
+              </div>
+            )}
+          </div>
+        )}
+
+        {lastCleanSummary && (!lastOptimizeResult || !lastOptimizeResult.ok) && (
+          <div
+            role="status"
+            data-testid="optimizer-summary"
+            className="flex items-start gap-2.5 px-4 py-3 rounded-2xl bg-amber-500/12 border border-amber-400/25 text-sm text-amber-100"
+          >
+            <ShieldAlert className="w-4 h-4 text-amber-300 shrink-0 mt-0.5" aria-hidden="true" />
             <span>{lastCleanSummary}</span>
+          </div>
+        )}
+      </div>
+
+      {/* 1.5 Live Running Background Processes */}
+      <div className="marse-surface relative overflow-hidden rounded-[24px] p-6 space-y-4">
+        <span aria-hidden="true" className="pointer-events-none absolute inset-x-10 top-0 h-px bg-gradient-to-r from-transparent via-white/25 to-transparent" />
+        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+          <div className="flex items-center gap-2.5">
+            <Activity className="w-5 h-5 text-sky-300 shrink-0" aria-hidden="true" />
+            <div>
+              <h2 className="font-display text-xl font-medium text-white">
+                Bežiace aplikácie na pozadí
+              </h2>
+              <p className="text-xs text-zinc-400 mt-0.5">
+                {procsAdbUsed
+                  ? 'Skutočné aktívne procesy zistené cez ADB (aktívna aplikácia sa nezastavuje).'
+                  : getNativeBridge()
+                    ? 'Bez ADB vidí Android len obmedzený zoznam procesov.'
+                    : 'Ukážka procesov na pozadí — na TV sa čítajú priamo z pamäte.'}
+              </p>
+            </div>
+          </div>
+
+          <button
+            type="button"
+            data-tv-id="opt-refresh-procs-btn"
+            onClick={() => void loadRunningProcesses()}
+            className="tv-focusable inline-flex items-center gap-1.5 px-3.5 py-2 min-h-[38px] text-xs font-medium rounded-full bg-white/[0.06] text-zinc-200 hover:bg-white/[0.12] border border-white/[0.10] whitespace-nowrap shrink-0 self-start sm:self-auto"
+          >
+            <RefreshCw
+              className={`w-3.5 h-3.5 ${procsLoading ? 'animate-spin' : ''}`}
+              aria-hidden="true"
+            />
+            <span>{procsLoading ? 'Načítavam...' : 'Obnoviť procesy'}</span>
+          </button>
+        </div>
+
+        {runningProcs.length === 0 ? (
+          <p className="text-sm text-zinc-400 py-4">
+            {procsLoading
+              ? 'Zisťujem aktívne procesy v pamäti TV...'
+              : 'Momentálne na pozadí nebežia žiadne zbytočné aplikácie.'}
+          </p>
+        ) : (
+          <div className="divide-y divide-white/[0.07] border-t border-white/[0.07]">
+            {runningProcs.slice(0, 12).map((proc) => {
+              const busy = stoppingPkg === proc.packageId;
+              return (
+                <div
+                  key={proc.packageId}
+                  className="py-3 flex items-center justify-between gap-3"
+                >
+                  <div className="min-w-0">
+                    <p className="text-sm font-medium text-white truncate">{proc.name}</p>
+                    <p className="text-xs text-zinc-400 tabular-nums mt-0.5">
+                      {proc.ramMb > 0 ? `${proc.ramMb} MB RAM` : 'Aktívny proces'}
+                      {proc.isSystem ? ' · Systémová' : ''}
+                    </p>
+                  </div>
+                  <button
+                    type="button"
+                    data-tv-id={`stop-proc-${proc.packageId}`}
+                    aria-disabled={busy}
+                    onClick={() => void handleStopProcess(proc)}
+                    className={`tv-focusable px-3.5 py-2 min-h-[38px] text-xs font-semibold rounded-full whitespace-nowrap shrink-0 bg-white/[0.08] text-zinc-100 hover:bg-red-500/25 hover:text-red-100 border border-white/12 ${
+                      busy ? 'opacity-60' : ''
+                    }`}
+                  >
+                    {busy ? 'Zastavujem...' : 'Zastaviť'}
+                  </button>
+                </div>
+              );
+            })}
           </div>
         )}
       </div>
@@ -495,7 +737,8 @@ export function SystemOptimizerView({ onShowToast }: SystemOptimizerViewProps) {
       {/* 2. Two-column ADB Power Tools: Local ADB Connection + Stock Launcher Disabler & Speed */}
       <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
         {/* Local ADB Connection Card */}
-        <div className="marse-surface rounded-2xl p-6 space-y-4">
+        <div className="marse-surface relative overflow-hidden rounded-[24px] p-6 space-y-4">
+          <span aria-hidden="true" className="pointer-events-none absolute inset-x-8 top-0 h-px bg-gradient-to-r from-transparent via-white/25 to-transparent" />
           <div className="flex items-center justify-between gap-3">
             <div className="flex items-center gap-2.5">
               <Terminal className="w-5 h-5 text-white shrink-0" aria-hidden="true" />
@@ -592,7 +835,8 @@ export function SystemOptimizerView({ onShowToast }: SystemOptimizerViewProps) {
         </div>
 
         {/* Safe Stock Launcher Protection Card */}
-        <div className="marse-surface rounded-2xl p-6 space-y-5 flex flex-col justify-between">
+        <div className="marse-surface relative overflow-hidden rounded-[24px] p-6 space-y-5 flex flex-col justify-between">
+          <span aria-hidden="true" className="pointer-events-none absolute inset-x-8 top-0 h-px bg-gradient-to-r from-transparent via-white/25 to-transparent" />
           <div className="space-y-4">
             <div className="flex items-center justify-between gap-3">
               <div className="flex items-center gap-2.5">
@@ -687,7 +931,8 @@ export function SystemOptimizerView({ onShowToast }: SystemOptimizerViewProps) {
       )}
 
       {/* 3. System App & Bloatware Manager (Debloater via ADB) */}
-      <div className="marse-surface rounded-2xl p-6 space-y-5">
+      <div className="marse-surface relative overflow-hidden rounded-[24px] p-6 space-y-5">
+        <span aria-hidden="true" className="pointer-events-none absolute inset-x-10 top-0 h-px bg-gradient-to-r from-transparent via-white/25 to-transparent" />
         <div className="flex flex-col md:flex-row md:items-end justify-between gap-4">
           <div>
             <h2 className="font-display text-xl font-medium text-white">

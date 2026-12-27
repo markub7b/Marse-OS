@@ -135,7 +135,7 @@ export function AppearanceView({
           type="button"
           data-tv-id="reset-launcher-btn"
           onClick={onResetAll}
-          className="tv-focusable inline-flex items-center gap-2 px-4 py-2 min-h-[42px] text-xs font-medium rounded-lg bg-white/[0.04] text-zinc-200 hover:text-white hover:bg-white/[0.10] border border-white/[0.12] whitespace-nowrap shrink-0 self-start sm:self-auto"
+          className="tv-focusable inline-flex items-center gap-2 px-4 py-2 min-h-[42px] text-xs font-medium rounded-full bg-white/[0.06] text-zinc-200 hover:text-white hover:bg-white/[0.12] border border-white/[0.12] whitespace-nowrap shrink-0 self-start sm:self-auto"
         >
           <RotateCcw className="w-3.5 h-3.5" aria-hidden="true" />
           <span>Obnoviť predvolené</span>
@@ -143,7 +143,8 @@ export function AppearanceView({
       </div>
 
       {/* Automatic TV vs Phone Device Detection Panel */}
-      <div className="marse-surface p-6 rounded-2xl space-y-4">
+      <div className="marse-surface relative overflow-hidden p-6 rounded-[24px] space-y-4">
+        <span aria-hidden="true" className="pointer-events-none absolute inset-x-8 top-0 h-px bg-gradient-to-r from-transparent via-white/25 to-transparent" />
         <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
           <div className="flex items-center gap-2.5">
             {deviceMode === 'phone' ? (
@@ -196,10 +197,11 @@ export function AppearanceView({
 
       {/* Dedicated Senior-Friendly Accessibility Mode Panel */}
       <div
-        className={`marse-surface p-6 rounded-2xl border flex flex-col md:flex-row md:items-center justify-between gap-6 ${
+        className={`marse-surface relative overflow-hidden p-6 rounded-[24px] border flex flex-col md:flex-row md:items-center justify-between gap-6 ${
           settings.seniorMode ? 'border-white/35' : ''
         }`}
       >
+        <span aria-hidden="true" className="pointer-events-none absolute inset-x-8 top-0 h-px bg-gradient-to-r from-transparent via-white/25 to-transparent" />
         <div className="space-y-1.5 max-w-2xl">
           <div className="flex items-center gap-2.5">
             <Eye className="w-5 h-5 text-white shrink-0" aria-hidden="true" />
@@ -220,7 +222,7 @@ export function AppearanceView({
           aria-checked={settings.seniorMode}
           data-tv-id="senior-mode-settings-toggle"
           onClick={() => onToggleSeniorMode(!settings.seniorMode)}
-          className={`tv-focusable px-5 py-3 min-h-[46px] text-sm font-semibold rounded-lg whitespace-nowrap shrink-0 ${
+          className={`tv-focusable px-5 py-3 min-h-[46px] text-sm font-semibold rounded-full whitespace-nowrap shrink-0 ${
             settings.seniorMode
               ? 'bg-white text-zinc-950 hover:bg-zinc-200'
               : 'bg-white/[0.08] text-white border border-white/[0.18] hover:bg-white/[0.16]'
@@ -278,7 +280,8 @@ export function AppearanceView({
 
       {/* Grid, Typography & Visibility preferences */}
       <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
-        <div className="marse-surface p-6 rounded-2xl space-y-6">
+        <div className="marse-surface relative overflow-hidden p-6 rounded-[24px] space-y-6">
+          <span aria-hidden="true" className="pointer-events-none absolute inset-x-8 top-0 h-px bg-gradient-to-r from-transparent via-white/25 to-transparent" />
           <div className="space-y-3">
             <div>
               <h2 className="font-display text-lg font-medium text-zinc-100">
@@ -400,7 +403,8 @@ export function AppearanceView({
           </div>
         </div>
 
-        <div className="marse-surface p-6 rounded-2xl space-y-3">
+        <div className="marse-surface relative overflow-hidden p-6 rounded-[24px] space-y-3">
+          <span aria-hidden="true" className="pointer-events-none absolute inset-x-8 top-0 h-px bg-gradient-to-r from-transparent via-white/25 to-transparent" />
           <h2 className="font-display text-lg font-medium text-zinc-100">
             Zobrazenie a kontrast
           </h2>

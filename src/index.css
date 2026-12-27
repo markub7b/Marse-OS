@@ -7,12 +7,13 @@
 }
 
 :root {
-  --marse-obsidian: #030406;
-  --marse-graphite: #0b0d12;
-  --marse-surface: rgba(13, 15, 21, 0.80);
-  --marse-surface-strong: rgba(16, 19, 27, 0.90);
-  --marse-hairline: rgba(255, 255, 255, 0.085);
-  --marse-hairline-strong: rgba(255, 255, 255, 0.16);
+  --marse-obsidian: #050609;
+  --marse-graphite: #0c0f16;
+  --marse-surface: rgba(17, 21, 31, 0.56);
+  --marse-surface-strong: rgba(20, 24, 36, 0.78);
+  --marse-hairline: rgba(255, 255, 255, 0.11);
+  --marse-hairline-strong: rgba(255, 255, 255, 0.22);
+  --marse-ice-tint: rgba(168, 206, 255, 0.14);
   --marse-safe-top: env(safe-area-inset-top, 0px);
   --marse-safe-bottom: env(safe-area-inset-bottom, 0px);
   --marse-safe-left: env(safe-area-inset-left, 0px);
@@ -24,7 +25,7 @@
   body {
     font-family: var(--font-sans);
     background-color: var(--marse-obsidian);
-    color: #f4f4f6;
+    color: #f5f7fb;
     overflow-x: hidden;
     -webkit-tap-highlight-color: transparent;
     text-rendering: optimizeLegibility;
@@ -62,45 +63,123 @@
   padding-bottom: calc(var(--marse-safe-bottom) + 92px);
 }
 
-/* Obsidian Atelier architectural surfaces (single-elevation, zero blur stalls on TV) */
+/* Apple tvOS / visionOS Dark Liquid Glass surfaces (Mali-safe single-elevation depth + top specular rim) */
 .marse-surface {
   contain: layout style paint;
-  background: linear-gradient(170deg, rgba(16, 19, 27, 0.86) 0%, rgba(8, 10, 14, 0.92) 100%);
+  background: linear-gradient(
+    168deg,
+    rgba(28, 34, 48, 0.62) 0%,
+    rgba(13, 16, 24, 0.72) 55%,
+    rgba(9, 11, 17, 0.80) 100%
+  );
   border: 1px solid var(--marse-hairline);
-  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.065);
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.16),
+    inset 0 0 0 0.5px rgba(255, 255, 255, 0.04),
+    0 20px 44px -30px rgba(0, 0, 0, 0.92);
 }
 
 .marse-glass {
   contain: layout style paint;
-  background: linear-gradient(170deg, rgba(17, 20, 29, 0.84) 0%, rgba(9, 11, 16, 0.92) 100%);
+  background: linear-gradient(
+    168deg,
+    rgba(30, 36, 52, 0.64) 0%,
+    rgba(13, 16, 24, 0.76) 100%
+  );
   border: 1px solid var(--marse-hairline);
-  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.07);
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.17),
+    0 22px 48px -32px rgba(0, 0, 0, 0.94);
+}
+
+/* Elevated visionOS frosted glass sheet for modals & Home Quick Optimize card */
+.marse-vision-modal {
+  background: linear-gradient(
+    165deg,
+    rgba(32, 38, 54, 0.86) 0%,
+    rgba(13, 16, 25, 0.94) 55%,
+    rgba(8, 10, 16, 0.97) 100%
+  );
+  border: 1px solid rgba(255, 255, 255, 0.18);
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.24),
+    0 42px 110px -20px rgba(0, 0, 0, 0.94),
+    0 0 0 0.5px rgba(255, 255, 255, 0.06);
+}
+
+/* Quiet inset glass tray inside cards & modals */
+.marse-liquid-inset {
+  background: linear-gradient(
+    170deg,
+    rgba(255, 255, 255, 0.055) 0%,
+    rgba(255, 255, 255, 0.025) 100%
+  );
+  border: 1px solid rgba(255, 255, 255, 0.09);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.09);
+}
+
+/* Floating tvOS/visionOS navigation rail */
+.marse-floating-nav {
+  background: linear-gradient(
+    180deg,
+    rgba(32, 38, 52, 0.68) 0%,
+    rgba(14, 17, 26, 0.72) 100%
+  );
+  border: 1px solid rgba(255, 255, 255, 0.14);
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.20),
+    0 18px 40px -24px rgba(0, 0, 0, 0.92);
+}
+
+/* Translucent sliding active segment inside floating nav */
+.marse-nav-pill {
+  will-change: transform, width;
+  background: linear-gradient(
+    180deg,
+    rgba(255, 255, 255, 0.22) 0%,
+    rgba(255, 255, 255, 0.11) 100%
+  );
+  border: 1px solid rgba(255, 255, 255, 0.22);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.32);
+  transition:
+    transform 210ms cubic-bezier(0.16, 1, 0.3, 1),
+    width 210ms cubic-bezier(0.16, 1, 0.3, 1),
+    opacity 150ms ease;
 }
 
 .marse-app-tile {
   contain: layout style paint;
-  background: linear-gradient(160deg, rgba(18, 22, 31, 0.88) 0%, rgba(7, 8, 12, 0.96) 100%);
+  background: linear-gradient(
+    162deg,
+    rgba(28, 34, 48, 0.76) 0%,
+    rgba(10, 12, 18, 0.90) 100%
+  );
   box-shadow:
-    inset 0 1px 0 rgba(255, 255, 255, 0.11),
-    0 18px 34px -26px rgba(0, 0, 0, 0.95);
+    inset 0 1px 0 rgba(255, 255, 255, 0.20),
+    inset 0 0 0 0.5px rgba(255, 255, 255, 0.05),
+    0 22px 42px -28px rgba(0, 0, 0, 0.95);
 }
 
 /* Subtle top bar fade into obsidian canvas (never feels like a heavy sticky slab) */
 .marse-tv-header {
-  background: linear-gradient(180deg, rgba(3, 4, 6, 0.88) 0%, rgba(3, 4, 6, 0.44) 72%, transparent 100%);
+  background: linear-gradient(180deg, rgba(5, 6, 9, 0.76) 0%, rgba(5, 6, 9, 0.28) 68%, transparent 100%);
 }
 
-/* Crisp frosted glass strictly on compact mobile surfaces */
+/* Crisp frosted glass strictly on compact mobile & high-res desktop surfaces */
 [data-device-mode="phone"] .marse-glass,
 [data-device-mode="phone"] .marse-surface {
-  background: linear-gradient(170deg, rgba(15, 18, 26, 0.72) 0%, rgba(8, 9, 14, 0.82) 100%);
-  backdrop-filter: blur(16px) saturate(135%);
-  -webkit-backdrop-filter: blur(16px) saturate(135%);
+  background: linear-gradient(
+    168deg,
+    rgba(26, 32, 46, 0.60) 0%,
+    rgba(10, 13, 20, 0.78) 100%
+  );
+  backdrop-filter: blur(22px) saturate(150%);
+  -webkit-backdrop-filter: blur(22px) saturate(150%);
 }
 
 /* Living Ambilight Cinema Aura — pure GPU opacity shift */
 .marse-ambilight {
-  transition: opacity 360ms cubic-bezier(0.16, 1, 0.3, 1);
+  transition: opacity 420ms cubic-bezier(0.16, 1, 0.3, 1);
   will-change: opacity;
 }
 
@@ -108,12 +187,12 @@
 .marse-focus-cursor {
   will-change: transform;
   transition:
-    transform 135ms cubic-bezier(0.16, 1, 0.3, 1),
-    width 135ms cubic-bezier(0.16, 1, 0.3, 1),
-    height 135ms cubic-bezier(0.16, 1, 0.3, 1);
+    transform 140ms cubic-bezier(0.16, 1, 0.3, 1),
+    width 140ms cubic-bezier(0.16, 1, 0.3, 1),
+    height 140ms cubic-bezier(0.16, 1, 0.3, 1);
 }
 
-/* Razor-thin sliding underline beneath active TopBar nav item */
+/* Razor-thin sliding underline beneath active TopBar nav item (legacy helper) */
 .marse-nav-line {
   will-change: transform, width;
   transition:
@@ -125,12 +204,12 @@
 /* GPU-only micro-feedback for interactive controls */
 .tv-focusable {
   transition-property: transform, opacity, background-color, border-color, color;
-  transition-duration: 150ms;
+  transition-duration: 160ms;
   transition-timing-function: cubic-bezier(0.16, 1, 0.3, 1);
 }
 
 .tv-focusable:active {
-  transform: scale(0.975);
+  transform: scale(0.972);
 }
 
 /* Crisp keyboard focus ring on Phone only */
@@ -149,16 +228,18 @@
 
 /* High-contrast surface calibration */
 .marse-high-contrast .marse-surface,
-.marse-high-contrast .marse-glass {
-  background: #08090d !important;
-  border-color: rgba(255, 255, 255, 0.28) !important;
+.marse-high-contrast .marse-glass,
+.marse-high-contrast .marse-floating-nav,
+.marse-high-contrast .marse-vision-modal {
+  background: #080a0f !important;
+  border-color: rgba(255, 255, 255, 0.32) !important;
 }
 
-/* Widescreen Cinema App Posters — sculpted depth, fast Mali-safe transforms */
+/* Widescreen Apple tvOS Liquid Glass App Tiles — sculpted lift & diagonal specular gloss */
 .tv-tile {
   contain: layout style paint;
   transform: translate3d(0, 0, 0) scale(1);
-  transition: transform 165ms cubic-bezier(0.16, 1, 0.3, 1);
+  transition: transform 180ms cubic-bezier(0.16, 1, 0.3, 1);
 }
 
 .tv-tile::after {
@@ -169,12 +250,13 @@
   pointer-events: none;
   opacity: 0;
   background: linear-gradient(
-    148deg,
-    rgba(255, 255, 255, 0.16) 0%,
-    rgba(255, 255, 255, 0.03) 36%,
-    transparent 65%
+    142deg,
+    rgba(255, 255, 255, 0.24) 0%,
+    rgba(210, 228, 255, 0.08) 28%,
+    rgba(255, 255, 255, 0.02) 48%,
+    transparent 68%
   );
-  transition: opacity 165ms cubic-bezier(0.16, 1, 0.3, 1);
+  transition: opacity 180ms cubic-bezier(0.16, 1, 0.3, 1);
 }
 
 .tv-tile:hover::after,
@@ -188,7 +270,7 @@
 .tv-tile:focus-visible,
 .tv-tile[data-tv-focused="true"] {
   will-change: transform;
-  transform: translate3d(0, -5px, 0) scale(1.042);
+  transform: translate3d(0, -6px, 0) scale(1.048);
   z-index: 8;
 }
 
@@ -197,20 +279,20 @@
 }
 
 .tv-tile-bloom {
-  opacity: 0.50;
-  transition: opacity 200ms cubic-bezier(0.16, 1, 0.3, 1);
+  opacity: 0.56;
+  transition: opacity 220ms cubic-bezier(0.16, 1, 0.3, 1);
 }
 
 .tv-tile:hover .tv-tile-bloom,
 .tv-tile:focus .tv-tile-bloom,
 .tv-tile:focus-visible .tv-tile-bloom,
 .tv-tile[data-tv-focused="true"] .tv-tile-bloom {
-  opacity: 0.96;
+  opacity: 1;
 }
 
 .tv-tile-icon {
   transform: translate3d(0, 0, 0) scale(1);
-  transition: transform 175ms cubic-bezier(0.16, 1, 0.3, 1);
+  transition: transform 185ms cubic-bezier(0.16, 1, 0.3, 1);
 }
 
 .tv-tile:hover .tv-tile-icon,
@@ -218,31 +300,31 @@
 .tv-tile:focus-visible .tv-tile-icon,
 .tv-tile[data-tv-focused="true"] .tv-tile-icon {
   will-change: transform;
-  transform: translate3d(0, -2px, 0) scale(1.07);
+  transform: translate3d(0, -2px, 0) scale(1.08);
 }
 
 .tv-tile-whisper {
   opacity: 0;
   transform: translate3d(-4px, 0, 0);
   transition:
-    opacity 150ms cubic-bezier(0.16, 1, 0.3, 1),
-    transform 170ms cubic-bezier(0.16, 1, 0.3, 1);
+    opacity 160ms cubic-bezier(0.16, 1, 0.3, 1),
+    transform 180ms cubic-bezier(0.16, 1, 0.3, 1);
 }
 
 .tv-tile:hover .tv-tile-whisper,
 .tv-tile:focus .tv-tile-whisper,
 .tv-tile:focus-visible .tv-tile-whisper,
 .tv-tile[data-tv-focused="true"] .tv-tile-whisper {
-  opacity: 0.9;
+  opacity: 0.94;
   transform: translate3d(0, 0, 0);
 }
 
 .tv-tile-accent-bar {
   opacity: 0;
-  transform: scaleX(0.28);
+  transform: scaleX(0.32);
   transition:
-    opacity 160ms cubic-bezier(0.16, 1, 0.3, 1),
-    transform 190ms cubic-bezier(0.16, 1, 0.3, 1);
+    opacity 170ms cubic-bezier(0.16, 1, 0.3, 1),
+    transform 210ms cubic-bezier(0.16, 1, 0.3, 1);
 }
 
 .tv-tile:hover .tv-tile-accent-bar,

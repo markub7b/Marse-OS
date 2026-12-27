@@ -39,6 +39,8 @@ export interface NativeAndroidBridge {
   openStorageSettings?(): boolean;
   getSystemHealthJson?(): string;
   getManageablePackagesJson?(): string;
+  getRunningProcessesJson?(host: string, port: number, requestId: string): void;
+  stopProcessViaAdb?(packageId: string, host: string, port: number, requestId: string): void;
   runQuickOptimize?(includeDownloads: boolean, host: string, port: number, requestId: string): void;
   cleanDownloadsOnly?(host: string, port: number, requestId: string): void;
   connectLocalAdb?(host: string, port: number, requestId: string): void;

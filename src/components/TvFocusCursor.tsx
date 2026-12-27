@@ -228,17 +228,17 @@ export function TvFocusCursor({ highContrast }: TvFocusCursorProps) {
   if (!rect.visible) return null;
 
   const boxShadow = highContrast
-    ? '0 0 0 2px rgba(255, 255, 255, 0.45)'
+    ? '0 0 0 2px rgba(255, 255, 255, 0.55)'
     : rect.isTile
-      ? `0 0 28px -6px ${rect.accent}62`
-      : '0 0 14px -4px rgba(255, 255, 255, 0.24)';
+      ? `0 0 36px -8px ${rect.accent}78, inset 0 1px 0 rgba(255, 255, 255, 0.35)`
+      : '0 0 22px -6px rgba(186, 218, 255, 0.38), inset 0 1px 0 rgba(255, 255, 255, 0.25)';
 
   return (
     <div
       aria-hidden="true"
       data-testid="tv-focus-cursor"
       className={`marse-focus-cursor fixed top-0 left-0 z-[70] pointer-events-none ${
-        highContrast ? 'border-[2.5px] border-white' : 'border-[1.5px] border-white/95'
+        highContrast ? 'border-[2.5px] border-white' : 'border-[1.5px] border-white/90'
       }`}
       style={{
         width: `${rect.width}px`,

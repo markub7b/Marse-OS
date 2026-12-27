@@ -15,7 +15,12 @@ export interface SystemHealthSnapshot {
   freeStorageBytes: number;
   downloadsFileCount: number;
   downloadsBytes: number;
+  junkFileCount: number;
+  junkBytes: number;
+  oldApkCount: number;
+  oldApkBytes: number;
   appCacheBytes: number;
+  adbConnected: boolean;
   stockLaunchers: StockLauncherEntry[];
   anyStockLauncherEnabled: boolean;
 }
@@ -29,13 +34,45 @@ export interface ManageablePackage {
   isRecommendedBloat: boolean;
 }
 
+export interface StoppedAppEntry {
+  packageId: string;
+  name: string;
+  ramMb: number;
+}
+
+export interface RunningProcessItem {
+  packageId: string;
+  name: string;
+  ramMb: number;
+  isSystem: boolean;
+  isRecommendedStop: boolean;
+}
+
 export interface OptimizeResult {
   ok: boolean;
   adbUsed: boolean;
-  freedBytes: number;
+  isPreview?: boolean;
+  ramTotalMb: number;
+  ramBeforeAvailMb: number;
+  ramAfterAvailMb: number;
   freedRamMb: number;
+  storageTotalBytes: number;
+  storageBeforeFreeBytes: number;
+  storageAfterFreeBytes: number;
+  freedBytes: number;
+  freedCacheBytes: number;
   deletedDownloads: number;
+  freedDownloadBytes: number;
+  deletedApkCount: number;
+  freedApkBytes: number;
+  deletedJunkCount: number;
+  freedJunkBytes: number;
   killedBgCount: number;
+  stoppedApps: StoppedAppEntry[];
+  remainingDownloadCount: number;
+  remainingApkCount: number;
+  remainingJunkCount: number;
+  verificationLog: string[];
   summary: string;
   error?: string;
 }
@@ -89,10 +126,25 @@ export function createPreviewSystemHealth(): SystemHealthSnapshot {
     freeStorageBytes: 5.4 * gb,
     downloadsFileCount: 7,
     downloadsBytes: 412 * mb,
+    junkFileCount: 41,
+    junkBytes: 38 * mb,
+    oldApkCount: 2,
+    oldApkBytes: 54 * mb,
     appCacheBytes: 286 * mb,
+    adbConnected: false,
     stockLaunchers: [{ packageId: 'com.google.android.apps.tv.launcherx', enabled: true }],
     anyStockLauncherEnabled: true,
   };
+}
+
+export function createPreviewRunningProcesses(): RunningProcessItem[] {
+  return [
+    { packageId: 'com.google.android.youtube.tv', name: 'YouTube', ramMb: 214, isSystem: false, isRecommendedStop: true },
+    { packageId: 'com.spotify.tv.android', name: 'Spotify', ramMb: 128, isSystem: false, isRecommendedStop: true },
+    { packageId: 'com.tcl.channel', name: 'TCL Channel', ramMb: 94, isSystem: true, isRecommendedStop: true },
+    { packageId: 'com.netflix.ninja', name: 'Netflix', ramMb: 162, isSystem: false, isRecommendedStop: true },
+    { packageId: 'com.google.android.tvrecommendations', name: 'Odporúčania Google TV', ramMb: 68, isSystem: true, isRecommendedStop: true },
+  ];
 }
 
 export function createPreviewManageablePackages(): ManageablePackage[] {
@@ -184,7 +236,12 @@ export function parseSystemHealthJson(rawJson: string): SystemHealthSnapshot {
       freeStorageBytes: Math.max(0, Number(parsed.freeStorageBytes) || 0),
       downloadsFileCount: Math.max(0, Number(parsed.downloadsFileCount) || 0),
       downloadsBytes: Math.max(0, Number(parsed.downloadsBytes) || 0),
+      junkFileCount: Math.max(0, Number(parsed.junkFileCount) || 0),
+      junkBytes: Math.max(0, Number(parsed.junkBytes) || 0),
+      oldApkCount: Math.max(0, Number(parsed.oldApkCount) || 0),
+      oldApkBytes: Math.max(0, Number(parsed.oldApkBytes) || 0),
       appCacheBytes: Math.max(0, Number(parsed.appCacheBytes) || 0),
+      adbConnected: Boolean(parsed.adbConnected),
       stockLaunchers,
       anyStockLauncherEnabled:
         typeof parsed.anyStockLauncherEnabled === 'boolean'
@@ -279,6 +336,85 @@ function awaitNativeEvent<T extends { requestId?: string }>(
   });
 }
 
+export function normalizeOptimizeResult(raw: Partial<OptimizeResult> | null | undefined): OptimizeResult {
+  if (!raw || typeof raw !== 'object') {
+    return {
+      ok: false,
+      adbUsed: false,
+      ramTotalMb: 2048,
+      ramBeforeAvailMb: 0,
+      ramAfterAvailMb: 0,
+      freedRamMb: 0,
+      storageTotalBytes: 1,
+      storageBeforeFreeBytes: 0,
+      storageAfterFreeBytes: 0,
+      freedBytes: 0,
+      freedCacheBytes: 0,
+      deletedDownloads: 0,
+      freedDownloadBytes: 0,
+      deletedApkCount: 0,
+      freedApkBytes: 0,
+      deletedJunkCount: 0,
+      freedJunkBytes: 0,
+      killedBgCount: 0,
+      stoppedApps: [],
+      remainingDownloadCount: 0,
+      remainingApkCount: 0,
+      remainingJunkCount: 0,
+      verificationLog: [],
+      summary: 'Optimalizácia vypršala. Skúste to znova.',
+    };
+  }
+  const stoppedApps: StoppedAppEntry[] = Array.isArray(raw.stoppedApps)
+    ? raw.stoppedApps
+        .filter(
+          (item): item is StoppedAppEntry =>
+            Boolean(item) &&
+            typeof item.packageId === 'string' &&
+            item.packageId.trim().length > 0 &&
+            typeof item.name === 'string' &&
+            item.name.trim().length > 0
+        )
+        .map((item) => ({
+          packageId: item.packageId.trim(),
+          name: item.name.trim(),
+          ramMb: Math.max(0, Math.round(Number(item.ramMb) || 0)),
+        }))
+    : [];
+  const verificationLog = Array.isArray(raw.verificationLog)
+    ? raw.verificationLog.filter((line): line is string => typeof line === 'string' && line.trim().length > 0)
+    : [];
+
+  return {
+    ok: Boolean(raw.ok),
+    adbUsed: Boolean(raw.adbUsed),
+    isPreview: Boolean(raw.isPreview),
+    ramTotalMb: Math.max(1, Math.round(Number(raw.ramTotalMb) || 2048)),
+    ramBeforeAvailMb: Math.max(0, Math.round(Number(raw.ramBeforeAvailMb) || 0)),
+    ramAfterAvailMb: Math.max(0, Math.round(Number(raw.ramAfterAvailMb) || 0)),
+    freedRamMb: Math.max(0, Math.round(Number(raw.freedRamMb) || 0)),
+    storageTotalBytes: Math.max(1, Number(raw.storageTotalBytes) || 1),
+    storageBeforeFreeBytes: Math.max(0, Number(raw.storageBeforeFreeBytes) || 0),
+    storageAfterFreeBytes: Math.max(0, Number(raw.storageAfterFreeBytes) || 0),
+    freedBytes: Math.max(0, Number(raw.freedBytes) || 0),
+    freedCacheBytes: Math.max(0, Number(raw.freedCacheBytes) || 0),
+    deletedDownloads: Math.max(0, Math.round(Number(raw.deletedDownloads) || 0)),
+    freedDownloadBytes: Math.max(0, Number(raw.freedDownloadBytes) || 0),
+    deletedApkCount: Math.max(0, Math.round(Number(raw.deletedApkCount) || 0)),
+    freedApkBytes: Math.max(0, Number(raw.freedApkBytes) || 0),
+    deletedJunkCount: Math.max(0, Math.round(Number(raw.deletedJunkCount) || 0)),
+    freedJunkBytes: Math.max(0, Number(raw.freedJunkBytes) || 0),
+    killedBgCount: Math.max(0, Math.round(Number(raw.killedBgCount) || stoppedApps.length)),
+    stoppedApps,
+    remainingDownloadCount: Math.max(0, Math.round(Number(raw.remainingDownloadCount) || 0)),
+    remainingApkCount: Math.max(0, Math.round(Number(raw.remainingApkCount) || 0)),
+    remainingJunkCount: Math.max(0, Math.round(Number(raw.remainingJunkCount) || 0)),
+    verificationLog,
+    summary: typeof raw.summary === 'string' && raw.summary.trim() ? raw.summary.trim() : 'Optimalizácia dokončená.',
+    error: typeof raw.error === 'string' && raw.error.trim() ? raw.error.trim() : undefined,
+  };
+}
+
 export async function runNativeQuickOptimize(
   includeDownloads: boolean,
   host: string,
@@ -286,37 +422,111 @@ export async function runNativeQuickOptimize(
 ): Promise<OptimizeResult> {
   const bridge = getNativeBridge();
   if (!bridge || typeof bridge.runQuickOptimize !== 'function') {
+    const mb = 1024 * 1024;
+    const gb = 1024 * mb;
+    const dlBytes = includeDownloads ? 358 * mb : 0;
+    const apkBytes = 54 * mb;
+    const junkBytes = 38 * mb;
+    const cacheBytes = 286 * mb;
+    const totalFreed = dlBytes + apkBytes + junkBytes + cacheBytes;
+    const previewStopped = createPreviewRunningProcesses();
+    const previewFreedRam = previewStopped.reduce((sum, p) => sum + p.ramMb, 0);
     return {
       ok: true,
-      adbUsed: false,
-      freedBytes: (includeDownloads ? 698 : 286) * 1024 * 1024,
-      freedRamMb: 340,
-      deletedDownloads: includeDownloads ? 7 : 0,
-      killedBgCount: 11,
-      summary: includeDownloads
-        ? 'Ukážkové vyčistenie: dočasná pamäť, pozadie aj priečinok Download sú čisté.'
-        : 'Ukážkové vyčistenie: dočasná pamäť a aplikácie na pozadí boli uvoľnené.',
+      adbUsed: true,
+      isPreview: true,
+      ramTotalMb: 2048,
+      ramBeforeAvailMb: 668,
+      ramAfterAvailMb: Math.min(1820, 668 + previewFreedRam),
+      freedRamMb: Math.min(1152, previewFreedRam),
+      storageTotalBytes: 16 * gb,
+      storageBeforeFreeBytes: 5.4 * gb,
+      storageAfterFreeBytes: 5.4 * gb + totalFreed,
+      freedBytes: totalFreed,
+      freedCacheBytes: cacheBytes,
+      deletedDownloads: includeDownloads ? 5 : 0,
+      freedDownloadBytes: dlBytes,
+      deletedApkCount: 2,
+      freedApkBytes: apkBytes,
+      deletedJunkCount: 41,
+      freedJunkBytes: junkBytes,
+      killedBgCount: previewStopped.length,
+      stoppedApps: previewStopped.map(({ packageId, name, ramMb }) => ({ packageId, name, ramMb })),
+      remainingDownloadCount: 0,
+      remainingApkCount: 0,
+      remainingJunkCount: 0,
+      verificationLog: [
+        `Ukončených ${previewStopped.length} bežiacich aplikácií na pozadí (ukážka)`,
+        'Systémová cache všetkých aplikácií orezaná (ukážka)',
+        ...(includeDownloads ? ['Priečinok Download overený — zostáva 0 súborov (ukážka)'] : []),
+        'Odstránené staré APK inštalátory (2 ks · 54 MB)',
+        'Vyčistené miniatúry a odpad (41 ks · 38 MB)',
+      ],
+      summary: 'Ukážka výsledku hĺbkovej optimalizácie (na Android TV sa použijú skutočné ADB merania).',
     };
   }
 
   const reqId = `opt-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`;
-  const detail = await awaitNativeEvent<OptimizeResult & { requestId?: string }>(
+  const detail = await awaitNativeEvent<Partial<OptimizeResult> & { requestId?: string }>(
     'marse-optimize-result',
     reqId,
-    () => bridge.runQuickOptimize?.(includeDownloads, host, port, reqId)
+    () => bridge.runQuickOptimize?.(includeDownloads, host, port, reqId),
+    35000
   );
-  if (!detail) {
-    return {
-      ok: false,
-      adbUsed: false,
-      freedBytes: 0,
-      freedRamMb: 0,
-      deletedDownloads: 0,
-      killedBgCount: 0,
-      summary: 'Optimalizácia vypršala. Skúste to znova.',
-    };
+  return normalizeOptimizeResult(detail);
+}
+
+export async function fetchRunningProcesses(
+  host: string,
+  port: number
+): Promise<{ ok: boolean; adbUsed: boolean; processes: RunningProcessItem[] }> {
+  const bridge = getNativeBridge();
+  if (!bridge || typeof bridge.getRunningProcessesJson !== 'function') {
+    return { ok: true, adbUsed: false, processes: createPreviewRunningProcesses() };
   }
-  return detail;
+  const reqId = `proc-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`;
+  const detail = await awaitNativeEvent<{
+    requestId?: string;
+    ok?: boolean;
+    adbUsed?: boolean;
+    processes?: RunningProcessItem[];
+  }>(
+    'marse-running-processes',
+    reqId,
+    () => bridge.getRunningProcessesJson?.(host, port, reqId),
+    12000
+  );
+  if (!detail || !detail.ok) {
+    return { ok: false, adbUsed: false, processes: [] };
+  }
+  const items = Array.isArray(detail.processes)
+    ? detail.processes
+        .filter((p) => Boolean(p) && typeof p.packageId === 'string' && typeof p.name === 'string')
+        .map((p) => ({
+          packageId: p.packageId.trim(),
+          name: p.name.trim(),
+          ramMb: Math.max(0, Math.round(Number(p.ramMb) || 0)),
+          isSystem: Boolean(p.isSystem),
+          isRecommendedStop: Boolean(p.isRecommendedStop),
+        }))
+    : [];
+  return { ok: true, adbUsed: Boolean(detail.adbUsed), processes: items };
+}
+
+export async function stopRunningProcessViaAdb(
+  packageId: string,
+  name: string,
+  host: string,
+  port: number
+): Promise<AdbActionResult> {
+  const bridge = getNativeBridge();
+  if (!bridge || typeof bridge.stopProcessViaAdb !== 'function') {
+    return { ok: true, message: `Ukončená aplikácia ${name} (ukážkový režim).` };
+  }
+  return runNativeAdbAction(
+    (reqId) => bridge.stopProcessViaAdb?.(packageId, host, port, reqId),
+    `Ukončená aplikácia ${name}.`
+  );
 }
 
 export async function runNativeAdbAction(

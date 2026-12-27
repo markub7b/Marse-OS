@@ -496,15 +496,15 @@ export const WidgetDeck = memo(function WidgetDeck({
 
   return (
     <section aria-labelledby="widgets-heading" className="space-y-4">
-      <div className="flex flex-wrap items-center justify-between gap-3 border-b border-white/[0.07] pb-3">
+      <div className="flex flex-wrap items-center justify-between gap-3 pb-1">
         <div className="flex items-baseline gap-2.5 min-w-0">
           <h2
             id="widgets-heading"
-            className="font-display text-lg sm:text-[19px] font-medium tracking-[-0.015em] text-zinc-100"
+            className="font-display text-lg sm:text-[20px] font-medium tracking-[-0.02em] text-white"
           >
-            Widgety a ovládanie TV
+            Widgety a ovládanie
           </h2>
-          <span className="text-xs text-zinc-500 tabular-nums whitespace-nowrap shrink-0">
+          <span className="text-xs text-zinc-400 tabular-nums whitespace-nowrap shrink-0">
             {widgets.length} z {WIDGET_CATALOG.length}
           </span>
         </div>
@@ -513,11 +513,11 @@ export const WidgetDeck = memo(function WidgetDeck({
           type="button"
           data-tv-id="add-widget-btn"
           onClick={onOpenAddWidget}
-          className={`tv-focusable inline-flex items-center gap-1.5 font-medium text-zinc-200 hover:text-white rounded-lg whitespace-nowrap shrink-0 transition-colors ${
+          className={`tv-focusable inline-flex items-center gap-1.5 font-medium text-zinc-200 hover:text-white rounded-full whitespace-nowrap shrink-0 transition-colors ${
             highContrast
-              ? 'border border-white/30 bg-white/[0.06]'
-              : 'border border-white/[0.12] hover:border-white/25 bg-white/[0.03] hover:bg-white/[0.08]'
-          } ${seniorMode ? 'px-4 py-2 text-sm' : 'px-3.5 py-1.5 text-xs'}`}
+              ? 'border border-white/35 bg-white/[0.08]'
+              : 'marse-floating-nav hover:bg-white/[0.12]'
+          } ${seniorMode ? 'px-4 py-2 text-sm' : 'px-4 py-1.5 text-xs'}`}
         >
           <Plus className="w-3.5 h-3.5" aria-hidden="true" />
           <span>Pridať widget</span>
@@ -525,7 +525,7 @@ export const WidgetDeck = memo(function WidgetDeck({
       </div>
 
       {widgets.length === 0 ? (
-        <div className="marse-surface flex flex-col sm:flex-row sm:items-center justify-between gap-4 p-6 rounded-2xl border-dashed border-white/[0.18]">
+        <div className="marse-surface flex flex-col sm:flex-row sm:items-center justify-between gap-4 p-6 rounded-[24px] border-dashed border-white/[0.20]">
           <div className="flex items-center gap-3">
             <Clock className="w-5 h-5 text-zinc-400 shrink-0" aria-hidden="true" />
             <div>
@@ -539,7 +539,7 @@ export const WidgetDeck = memo(function WidgetDeck({
             type="button"
             data-tv-id="empty-add-widget-btn"
             onClick={onOpenAddWidget}
-            className="tv-focusable px-4 py-2 text-xs font-semibold rounded-lg bg-white text-zinc-950 hover:bg-zinc-200 whitespace-nowrap shrink-0"
+            className="tv-focusable px-5 py-2 text-xs font-semibold rounded-full bg-white text-zinc-950 hover:bg-zinc-200 whitespace-nowrap shrink-0"
           >
             Pridať prvý widget
           </button>
@@ -559,14 +559,20 @@ export const WidgetDeck = memo(function WidgetDeck({
               <article
                 key={widget.id}
                 data-testid={`widget-card-${widget.type}`}
-                className={`relative rounded-2xl p-5 sm:p-6 border transition-colors min-h-[214px] flex flex-col ${
+                className={`relative rounded-[24px] p-5 sm:p-6 border transition-colors min-h-[214px] flex flex-col overflow-hidden ${
                   highContrast
                     ? 'bg-[#08090D] border-white/28'
                     : editMode
-                      ? 'bg-[#0E1118]/95 border-white/28'
-                      : 'marse-surface border-white/[0.085]'
+                      ? 'bg-[#0E121B]/95 border-white/28'
+                      : 'marse-surface border-white/[0.11]'
                 }`}
               >
+                {!highContrast && (
+                  <span
+                    aria-hidden="true"
+                    className="pointer-events-none absolute inset-x-7 top-0 h-px bg-gradient-to-r from-transparent via-white/30 to-transparent"
+                  />
+                )}
                 {editMode && (
                   <div className="flex items-center justify-between gap-2 pb-3 mb-3 border-b border-white/12">
                     <span className="text-xs font-medium text-zinc-300 truncate">

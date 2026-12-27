@@ -1324,6 +1324,8 @@ class MarseAndroidBridge(
                 })
             }
 
+            val junkScan = scanJunkAndApkMetrics()
+
             obj.put("totalRamMb", totalRamMb)
             obj.put("usedRamMb", usedRamMb)
             obj.put("availRamMb", availRamMb)
@@ -1332,7 +1334,12 @@ class MarseAndroidBridge(
             obj.put("freeStorageBytes", freeStorageBytes)
             obj.put("downloadsFileCount", downloadScan.first)
             obj.put("downloadsBytes", downloadScan.second)
+            obj.put("junkFileCount", junkScan.junkCount)
+            obj.put("junkBytes", junkScan.junkBytes)
+            obj.put("oldApkCount", junkScan.apkCount)
+            obj.put("oldApkBytes", junkScan.apkBytes)
             obj.put("appCacheBytes", appCacheBytes)
+            obj.put("adbConnected", adbConnected)
             obj.put("stockLaunchers", stockLauncherArr)
             obj.put("anyStockLauncherEnabled", anyStockEnabled)
         } catch (e: Exception) {
@@ -1403,87 +1410,338 @@ class MarseAndroidBridge(
     }
 
     @JavascriptInterface
-    @Suppress("DEPRECATION")
-    fun runQuickOptimize(includeDownloads: Boolean, host: String, port: Int, requestId: String) {
+    fun getRunningProcessesJson(host: String, port: Int, requestId: String) {
+        val cleanHost = host.trim().ifEmpty { "127.0.0.1" }
+        val cleanPort = port.coerceIn(1, 65535)
+        adbExecutor.execute {
+            try {
+                val res = adbClient.runShell(
+                    cleanHost,
+                    cleanPort,
+                    "ps -A -o RSS,NAME 2>/dev/null || ps -o RSS,NAME 2>/dev/null",
+                    connectTimeoutMs = 1800,
+                    authTimeoutMs = 3500
+                )
+                val processArr = JSONArray()
+                val adbUsed = res.ok && res.output.isNotBlank()
+                if (adbUsed) {
+                    adbConnected = true
+                    val found = scanStoppableRunningAppsFromPs(res.output, foregroundPkg = null)
+                    for (entry in found) {
+                        processArr.put(JSONObject().apply {
+                            put("packageId", entry.packageId)
+                            put("name", entry.name)
+                            put("ramMb", entry.ramMb)
+                            put("isSystem", entry.isSystem)
+                            put("isRecommendedStop", entry.isRecommendedStop)
+                        })
+                    }
+                }
+                val payload = JSONObject().apply {
+                    put("requestId", requestId)
+                    put("ok", true)
+                    put("adbUsed", adbUsed)
+                    put("processes", processArr)
+                }
+                emitNativeEvent("marse-running-processes", payload)
+            } catch (e: Exception) {
+                val payload = JSONObject().apply {
+                    put("requestId", requestId)
+                    put("ok", false)
+                    put("adbUsed", false)
+                    put("processes", JSONArray())
+                    put("error", e.localizedMessage ?: "Nepodarilo sa načítať bežiace procesy.")
+                }
+                emitNativeEvent("marse-running-processes", payload)
+            }
+        }
+    }
+
+    @JavascriptInterface
+    fun stopProcessViaAdb(packageId: String, host: String, port: Int, requestId: String) {
+        val cleanPkg = packageId.trim()
+        val cleanHost = host.trim().ifEmpty { "127.0.0.1" }
+        val cleanPort = port.coerceIn(1, 65535)
+        if (!PACKAGE_REGEX.matches(cleanPkg) || cleanPkg == context.packageName || isProtectedForForceStop(cleanPkg)) {
+            emitAdbError(requestId, "Tento systémový proces je chránený a nie je možné ho ukončiť.")
+            return
+        }
         adbExecutor.execute {
             try {
                 val am = context.getSystemService(Context.ACTIVITY_SERVICE) as? ActivityManager
                 val memBefore = ActivityManager.MemoryInfo()
                 am?.getMemoryInfo(memBefore)
 
+                val res = adbClient.runShell(
+                    cleanHost,
+                    cleanPort,
+                    "am force-stop $cleanPkg 2>/dev/null; echo stopped",
+                    connectTimeoutMs = 1800,
+                    authTimeoutMs = 4000
+                )
+                if (!res.ok) {
+                    emitAdbError(requestId, res.error.ifEmpty { "Nepodarilo sa zastaviť aplikáciu cez ADB." })
+                    return@execute
+                }
+                try { Thread.sleep(220) } catch (_: Exception) {}
+                val memAfter = ActivityManager.MemoryInfo()
+                am?.getMemoryInfo(memAfter)
+                val freedMb = ((memAfter.availMem - memBefore.availMem) / (1024L * 1024L)).toInt().coerceAtLeast(0)
+                val label = resolveFriendlyAppName(cleanPkg)
+                val payload = JSONObject().apply {
+                    put("requestId", requestId)
+                    put("ok", true)
+                    put("message", if (freedMb > 0) "Ukončená aplikácia $label (+$freedMb MB RAM)." else "Ukončená aplikácia $label.")
+                }
+                emitNativeEvent("marse-adb-action", payload)
+            } catch (e: Exception) {
+                emitAdbError(requestId, e.localizedMessage ?: "Zastavenie aplikácie zlyhalo.")
+            }
+        }
+    }
+
+    @JavascriptInterface
+    @Suppress("DEPRECATION")
+    fun runQuickOptimize(includeDownloads: Boolean, host: String, port: Int, requestId: String) {
+        val cleanHost = host.trim().ifEmpty { "127.0.0.1" }
+        val cleanPort = port.coerceIn(1, 65535)
+        adbExecutor.execute {
+            try {
+                val am = context.getSystemService(Context.ACTIVITY_SERVICE) as? ActivityManager
+                val memBefore = ActivityManager.MemoryInfo()
+                am?.getMemoryInfo(memBefore)
+                val ramTotalMb = (memBefore.totalMem / (1024L * 1024L)).toInt().coerceAtLeast(1)
+                val ramBeforeAvailMb = (memBefore.availMem / (1024L * 1024L)).toInt().coerceAtLeast(0)
+
                 val statBefore = StatFs(Environment.getDataDirectory().path)
-                val freeBeforeBytes = statBefore.availableBytes
+                val totalStorageBytes = statBefore.totalBytes.coerceAtLeast(1L)
+                val freeBeforeBytes = statBefore.availableBytes.coerceAtLeast(0L)
 
-                // 1. Clean Marse OS local cache & leftover update APKs
-                var freedLocalBytes = clearDirectoryContents(context.cacheDir)
-                context.externalCacheDir?.let { freedLocalBytes += clearDirectoryContents(it) }
+                var freedLocalCacheBytes = clearDirectoryContents(context.cacheDir)
+                context.externalCacheDir?.let { freedLocalCacheBytes += clearDirectoryContents(it) }
 
-                // 2. Clean Download folder directly where Android permits
                 var deletedDownloads = 0
-                if (includeDownloads) {
-                    val dlDir = Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_DOWNLOADS)
-                    val dlClean = clearDirectoryWithCount(dlDir)
-                    deletedDownloads += dlClean.first
-                    freedLocalBytes += dlClean.second
+                var freedDownloadBytes = 0L
+                var deletedApkCount = 0
+                var freedApkBytes = 0L
+                var deletedJunkCount = 0
+                var freedJunkBytes = 0L
+
+                val log = ArrayList<String>()
+                if (freedLocalCacheBytes > 0L) {
+                    log.add("Vyčistená vlastná cache Marse OS (${formatLogBytes(freedLocalCacheBytes)})")
                 }
 
-                // 3. Free background processes via ActivityManager
-                var killedBgCount = 0
-                if (am != null) {
-                    val installed = context.packageManager.getInstalledApplications(0)
-                    for (app in installed) {
-                        val pkg = app.packageName ?: continue
-                        if (pkg == context.packageName || isProtectedCorePackage(pkg)) continue
-                        try {
-                            am.killBackgroundProcesses(pkg)
-                            killedBgCount++
-                        } catch (e: Exception) {
-                            // Ignore restricted processes
+                // 1. Direct local scan & cleanup where Android grants access
+                val dlDir = Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_DOWNLOADS)
+                if (includeDownloads) {
+                    val dlRes = clearDownloadsSeparatingApks(dlDir)
+                    deletedDownloads += dlRes.otherCount
+                    freedDownloadBytes += dlRes.otherBytes
+                    deletedApkCount += dlRes.apkCount
+                    freedApkBytes += dlRes.apkBytes
+                } else {
+                    val apkRes = deleteApksInDir(dlDir)
+                    deletedApkCount += apkRes.first
+                    freedApkBytes += apkRes.second
+                }
+
+                val localJunkRes = cleanLocalJunkDirs()
+                deletedJunkCount += localJunkRes.first
+                freedJunkBytes += localJunkRes.second
+
+                // 2. Deep ADB verification, real process discovery & force-stop, and full storage sweep
+                var adbUsed = false
+                val stoppedArr = JSONArray()
+                var stoppedCount = 0
+                var adbCacheBytes = 0L
+                var remainingDownloads = 0
+                var remainingApks = 0
+                var remainingJunk = 0
+
+                val psRes = adbClient.runShell(
+                    cleanHost,
+                    cleanPort,
+                    "ps -A -o RSS,NAME 2>/dev/null || ps -o RSS,NAME 2>/dev/null",
+                    connectTimeoutMs = 1800,
+                    authTimeoutMs = 4000
+                )
+
+                if (psRes.ok && psRes.output.isNotBlank()) {
+                    adbUsed = true
+                    adbConnected = true
+
+                    val fgRes = adbClient.runShell(
+                        cleanHost,
+                        cleanPort,
+                        "dumpsys activity activities 2>/dev/null | grep -E 'mResumedActivity|topResumedActivity' | head -n 2",
+                        connectTimeoutMs = 1200,
+                        authTimeoutMs = 2500
+                    )
+                    val fgPkg = if (fgRes.ok) extractForegroundPackage(fgRes.output) else null
+
+                    val candidates = scanStoppableRunningAppsFromPs(psRes.output, fgPkg)
+                    val forceStopCmd = StringBuilder()
+                    for (proc in candidates.take(28)) {
+                        if (PACKAGE_REGEX.matches(proc.packageId) && !isProtectedForForceStop(proc.packageId)) {
+                            forceStopCmd.append("am force-stop ").append(proc.packageId).append(" 2>/dev/null; ")
                         }
                     }
-                }
-                Runtime.getRuntime().gc()
+                    forceStopCmd.append("am kill-all 2>/dev/null; echo MARSE_PROC_DONE")
 
-                // 4. Supercharge via Local ADB if enabled & connected on TV
-                var adbUsed = false
-                val adbNotes = ArrayList<String>()
-                val trimRes = adbClient.runShell(host, port, "pm trim-caches 999999999999", connectTimeoutMs = 1800, authTimeoutMs = 4000)
-                if (trimRes.ok) {
-                    adbUsed = true
-                    adbNotes.add("Systémová vyrovnávacia pamäť všetkých aplikácií vyčistená (ADB)")
-                    adbClient.runShell(host, port, "am kill-all", connectTimeoutMs = 1500, authTimeoutMs = 3000)
-                    if (includeDownloads) {
-                        adbClient.runShell(
-                            host,
-                            port,
-                            "rm -rf /sdcard/Download/* /sdcard/Downloads/* 2>/dev/null; echo ok",
-                            connectTimeoutMs = 1500,
-                            authTimeoutMs = 4000
-                        )
-                        adbNotes.add("Priečinok Download kompletne vyprázdnený (ADB)")
+                    val stopRes = adbClient.runShell(
+                        cleanHost,
+                        cleanPort,
+                        forceStopCmd.toString(),
+                        connectTimeoutMs = 2000,
+                        authTimeoutMs = 6000
+                    )
+                    if (stopRes.ok) {
+                        for (proc in candidates.take(28)) {
+                            stoppedCount++
+                            stoppedArr.put(JSONObject().apply {
+                                put("packageId", proc.packageId)
+                                put("name", proc.name)
+                                put("ramMb", proc.ramMb)
+                            })
+                        }
+                        if (stoppedCount > 0) {
+                            log.add("Ukončených $stoppedCount skutočne bežiacich aplikácií na pozadí")
+                        } else {
+                            log.add("Na pozadí nebežali žiadne zbytočné aplikácie")
+                        }
                     }
+
+                    val cleanScript = buildDeepCleanupScript(includeDownloads)
+                    val cleanRes = adbClient.runShell(
+                        cleanHost,
+                        cleanPort,
+                        cleanScript,
+                        connectTimeoutMs = 2000,
+                        authTimeoutMs = 10000
+                    )
+                    if (cleanRes.ok && cleanRes.output.isNotBlank()) {
+                        val m = parseKeyValueMarkers(cleanRes.output)
+                        val adbDlCount = (m["MARSE_DL_COUNT"] ?: 0L).toInt().coerceAtLeast(0)
+                        val adbDlBytes = (m["MARSE_DL_KB"] ?: 0L).coerceAtLeast(0L) * 1024L
+                        val adbApkCount = (m["MARSE_APK_COUNT"] ?: 0L).toInt().coerceAtLeast(0)
+                        val adbApkBytes = (m["MARSE_APK_KB"] ?: 0L).coerceAtLeast(0L) * 1024L
+                        val adbJunkCount = (m["MARSE_JUNK_COUNT"] ?: 0L).toInt().coerceAtLeast(0)
+                        val adbJunkBytes = (m["MARSE_JUNK_KB"] ?: 0L).coerceAtLeast(0L) * 1024L
+                        adbCacheBytes = (m["MARSE_CACHE_KB"] ?: 0L).coerceAtLeast(0L) * 1024L
+
+                        deletedDownloads += adbDlCount
+                        freedDownloadBytes += adbDlBytes
+                        deletedApkCount += adbApkCount
+                        freedApkBytes += adbApkBytes
+                        deletedJunkCount += adbJunkCount
+                        freedJunkBytes += adbJunkBytes
+
+                        remainingDownloads = (m["MARSE_REMAIN_DL"] ?: 0L).toInt().coerceAtLeast(0)
+                        remainingApks = (m["MARSE_REMAIN_APK"] ?: 0L).toInt().coerceAtLeast(0)
+                        remainingJunk = (m["MARSE_REMAIN_JUNK"] ?: 0L).toInt().coerceAtLeast(0)
+
+                        log.add("Systémová cache všetkých aplikácií orezaná (ADB trim-caches)")
+                        if (adbCacheBytes > 0L) {
+                            log.add("Vyčistená cache aplikácií v úložisku (${formatLogBytes(adbCacheBytes)})")
+                        }
+                        if (includeDownloads) {
+                            log.add(
+                                if (remainingDownloads == 0) {
+                                    "Priečinok Download overený — zostáva 0 súborov"
+                                } else {
+                                    "Priečinok Download vyčistený (zostáva $remainingDownloads položiek)"
+                                }
+                            )
+                        }
+                        if (deletedApkCount > 0) {
+                            log.add("Odstránené staré APK inštalátory ($deletedApkCount ks · ${formatLogBytes(freedApkBytes)})")
+                        }
+                        if (deletedJunkCount > 0) {
+                            log.add("Vyčistené miniatúry a odpad ($deletedJunkCount ks · ${formatLogBytes(freedJunkBytes)})")
+                        }
+                    }
+                } else {
+                    if (am != null) {
+                        val running = try { am.runningAppProcesses ?: emptyList() } catch (e: Exception) { emptyList() }
+                        val seen = HashSet<String>()
+                        for (proc in running) {
+                            val pkgs = proc.pkgList ?: continue
+                            for (pkg in pkgs) {
+                                if (pkg.isNullOrBlank() || pkg == context.packageName || isProtectedForForceStop(pkg) || !seen.add(pkg)) continue
+                                try {
+                                    am.killBackgroundProcesses(pkg)
+                                    val label = resolveFriendlyAppName(pkg)
+                                    stoppedCount++
+                                    stoppedArr.put(JSONObject().apply {
+                                        put("packageId", pkg)
+                                        put("name", label)
+                                        put("ramMb", 0)
+                                    })
+                                } catch (_: Exception) {}
+                            }
+                        }
+                    }
+                    log.add("Základný režim bez ADB: pripojte lokálne ADB v sekcii Údržba pre úplné force-stop a cache všetkých aplikácií")
+                    if (includeDownloads && deletedDownloads > 0) {
+                        log.add("Vymazaných $deletedDownloads súborov z prístupnej časti Download")
+                    }
+                    val dlRemain = scanFolderMetrics(dlDir)
+                    remainingDownloads = if (includeDownloads) dlRemain.first else 0
+                    val junkRemain = scanJunkAndApkMetrics()
+                    remainingApks = junkRemain.apkCount
+                    remainingJunk = junkRemain.junkCount
                 }
+
+                Runtime.getRuntime().gc()
+                try { Thread.sleep(320) } catch (_: Exception) {}
 
                 val memAfter = ActivityManager.MemoryInfo()
                 am?.getMemoryInfo(memAfter)
-                val freedRamMb = ((memAfter.availMem - memBefore.availMem) / (1024L * 1024L)).toInt().coerceAtLeast(0)
+                val ramAfterAvailMb = (memAfter.availMem / (1024L * 1024L)).toInt().coerceAtLeast(0)
+                val freedRamMb = (ramAfterAvailMb - ramBeforeAvailMb).coerceAtLeast(0)
 
                 val statAfter = StatFs(Environment.getDataDirectory().path)
-                val storageDelta = (statAfter.availableBytes - freeBeforeBytes).coerceAtLeast(0L)
-                val totalFreedBytes = maxOf(freedLocalBytes, storageDelta)
+                val storageAfterFreeBytes = statAfter.availableBytes.coerceAtLeast(0L)
+                val storageDelta = (storageAfterFreeBytes - freeBeforeBytes).coerceAtLeast(0L)
+
+                val accountedCacheBytes = freedLocalCacheBytes + adbCacheBytes
+                val accountedTotal = accountedCacheBytes + freedDownloadBytes + freedApkBytes + freedJunkBytes
+                val totalFreedBytes = maxOf(accountedTotal, storageDelta)
+                val inferredCacheBytes = maxOf(accountedCacheBytes, (totalFreedBytes - freedDownloadBytes - freedApkBytes - freedJunkBytes).coerceAtLeast(0L))
+
+                val logArr = JSONArray()
+                for (line in log) logArr.put(line)
 
                 val payload = JSONObject().apply {
                     put("requestId", requestId)
                     put("ok", true)
                     put("adbUsed", adbUsed)
-                    put("freedBytes", totalFreedBytes)
+                    put("ramTotalMb", ramTotalMb)
+                    put("ramBeforeAvailMb", ramBeforeAvailMb)
+                    put("ramAfterAvailMb", ramAfterAvailMb)
                     put("freedRamMb", freedRamMb)
+                    put("storageTotalBytes", totalStorageBytes)
+                    put("storageBeforeFreeBytes", freeBeforeBytes)
+                    put("storageAfterFreeBytes", storageAfterFreeBytes)
+                    put("freedBytes", totalFreedBytes)
+                    put("freedCacheBytes", inferredCacheBytes)
                     put("deletedDownloads", deletedDownloads)
-                    put("killedBgCount", killedBgCount)
+                    put("freedDownloadBytes", freedDownloadBytes)
+                    put("deletedApkCount", deletedApkCount)
+                    put("freedApkBytes", freedApkBytes)
+                    put("deletedJunkCount", deletedJunkCount)
+                    put("freedJunkBytes", freedJunkBytes)
+                    put("killedBgCount", stoppedCount)
+                    put("stoppedApps", stoppedArr)
+                    put("remainingDownloadCount", remainingDownloads)
+                    put("remainingApkCount", remainingApks)
+                    put("remainingJunkCount", remainingJunk)
+                    put("verificationLog", logArr)
                     put("summary", if (adbUsed) {
-                        "Televízor bol hĺbkovo vyčistený a zrýchlený cez ADB."
+                        "Hĺbková ADB optimalizácia dokončená a overená."
                     } else {
-                        "Dočasné súbory a procesy na pozadí boli vyčistené. Pre hĺbkové vyčistenie cache všetkých aplikácií pripojte lokálne ADB."
+                        "Základné čistenie dokončené. Pre úplné force-stop procesov a cache všetkých aplikácií pripojte lokálne ADB."
                     })
                 }
                 emitNativeEvent("marse-optimize-result", payload)
@@ -2303,6 +2561,325 @@ class MarseAndroidBridge(
             }
         }
         return Pair(deletedCount, freedBytes)
+    }
+
+    private data class JunkScanResult(
+        val junkCount: Int,
+        val junkBytes: Long,
+        val apkCount: Int,
+        val apkBytes: Long
+    )
+
+    private data class DownloadCleanResult(
+        val otherCount: Int,
+        val otherBytes: Long,
+        val apkCount: Int,
+        val apkBytes: Long
+    )
+
+    private data class RunningProcessEntry(
+        val packageId: String,
+        val name: String,
+        val ramMb: Int,
+        val isSystem: Boolean,
+        val isRecommendedStop: Boolean
+    )
+
+    @Suppress("DEPRECATION")
+    private fun scanJunkAndApkMetrics(): JunkScanResult {
+        var junkCount = 0
+        var junkBytes = 0L
+        var apkCount = 0
+        var apkBytes = 0L
+
+        val extRoot = Environment.getExternalStorageDirectory()
+        if (extRoot != null && extRoot.exists()) {
+            val thumbDirs = listOf(
+                File(extRoot, ".thumbnails"),
+                File(extRoot, "DCIM/.thumbnails"),
+                File(extRoot, "Pictures/.thumbnails"),
+                File(extRoot, "Movies/.thumbnails"),
+                File(extRoot, "LOST.DIR")
+            )
+            for (d in thumbDirs) {
+                val s = scanFolderMetrics(d)
+                junkCount += s.first
+                junkBytes += s.second
+            }
+            val dlDir = Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_DOWNLOADS)
+            val apkInDl = scanApksInDir(dlDir)
+            apkCount += apkInDl.first
+            apkBytes += apkInDl.second
+
+            val rootFiles = extRoot.listFiles() ?: emptyArray()
+            for (f in rootFiles) {
+                if (!f.isFile) continue
+                val n = f.name.lowercase()
+                if (n.endsWith(".apk")) {
+                    apkCount++
+                    apkBytes += f.length()
+                } else if (n.endsWith(".tmp") || n.endsWith(".log") || n.endsWith(".bak")) {
+                    junkCount++
+                    junkBytes += f.length()
+                }
+            }
+        }
+        return JunkScanResult(junkCount, junkBytes, apkCount, apkBytes)
+    }
+
+    private fun scanApksInDir(dir: File?): Pair<Int, Long> {
+        if (dir == null || !dir.exists() || !dir.isDirectory) return Pair(0, 0L)
+        var count = 0
+        var total = 0L
+        val files = dir.listFiles() ?: return Pair(0, 0L)
+        for (f in files) {
+            if (f.isDirectory) {
+                val sub = scanApksInDir(f)
+                count += sub.first
+                total += sub.second
+            } else if (f.name.lowercase().endsWith(".apk")) {
+                count++
+                total += f.length()
+            }
+        }
+        return Pair(count, total)
+    }
+
+    private fun deleteApksInDir(dir: File?): Pair<Int, Long> {
+        if (dir == null || !dir.exists() || !dir.isDirectory) return Pair(0, 0L)
+        var count = 0
+        var total = 0L
+        val files = dir.listFiles() ?: return Pair(0, 0L)
+        for (f in files) {
+            if (f.isDirectory) {
+                val sub = deleteApksInDir(f)
+                count += sub.first
+                total += sub.second
+            } else if (f.name.lowercase().endsWith(".apk")) {
+                val len = f.length()
+                if (f.delete()) {
+                    count++
+                    total += len
+                }
+            }
+        }
+        return Pair(count, total)
+    }
+
+    private fun clearDownloadsSeparatingApks(dir: File?): DownloadCleanResult {
+        if (dir == null || !dir.exists() || !dir.isDirectory) return DownloadCleanResult(0, 0L, 0, 0L)
+        var otherCount = 0
+        var otherBytes = 0L
+        var apkCount = 0
+        var apkBytes = 0L
+        val files = dir.listFiles() ?: return DownloadCleanResult(0, 0L, 0, 0L)
+        for (f in files) {
+            if (f.isDirectory) {
+                val sub = clearDownloadsSeparatingApks(f)
+                otherCount += sub.otherCount
+                otherBytes += sub.otherBytes
+                apkCount += sub.apkCount
+                apkBytes += sub.apkBytes
+                f.delete()
+            } else {
+                val len = f.length()
+                val isApk = f.name.lowercase().endsWith(".apk")
+                if (f.delete()) {
+                    if (isApk) {
+                        apkCount++
+                        apkBytes += len
+                    } else {
+                        otherCount++
+                        otherBytes += len
+                    }
+                }
+            }
+        }
+        return DownloadCleanResult(otherCount, otherBytes, apkCount, apkBytes)
+    }
+
+    @Suppress("DEPRECATION")
+    private fun cleanLocalJunkDirs(): Pair<Int, Long> {
+        var count = 0
+        var bytes = 0L
+        val extRoot = Environment.getExternalStorageDirectory() ?: return Pair(0, 0L)
+        val junkDirs = listOf(
+            File(extRoot, ".thumbnails"),
+            File(extRoot, "DCIM/.thumbnails"),
+            File(extRoot, "Pictures/.thumbnails"),
+            File(extRoot, "Movies/.thumbnails"),
+            File(extRoot, "LOST.DIR")
+        )
+        for (d in junkDirs) {
+            val res = clearDirectoryWithCount(d)
+            count += res.first
+            bytes += res.second
+        }
+        val rootFiles = extRoot.listFiles() ?: emptyArray()
+        for (f in rootFiles) {
+            if (!f.isFile) continue
+            val n = f.name.lowercase()
+            if (n.endsWith(".tmp") || n.endsWith(".log") || n.endsWith(".bak")) {
+                val len = f.length()
+                if (f.delete()) {
+                    count++
+                    bytes += len
+                }
+            }
+        }
+        return Pair(count, bytes)
+    }
+
+    private fun scanStoppableRunningAppsFromPs(psOutput: String, foregroundPkg: String?): List<RunningProcessEntry> {
+        val pm = context.packageManager
+        val selfPkg = context.packageName
+        val ramByPkg = HashMap<String, Long>()
+        for (rawLine in psOutput.lineSequence()) {
+            val line = rawLine.trim()
+            if (line.isEmpty() || line.startsWith("RSS") || line.startsWith("USER")) continue
+            val parts = line.split(Regex("\\s+"))
+            if (parts.size < 2) continue
+            val rssKb = parts[0].toLongOrNull() ?: continue
+            val procName = parts.last()
+            val basePkg = procName.substringBefore(':')
+            if (!PACKAGE_REGEX.matches(basePkg) || !basePkg.contains('.')) continue
+            if (basePkg == selfPkg || basePkg == foregroundPkg || isProtectedForForceStop(basePkg)) continue
+            ramByPkg[basePkg] = (ramByPkg[basePkg] ?: 0L) + rssKb
+        }
+
+        val entries = ArrayList<RunningProcessEntry>()
+        for ((pkg, rssKb) in ramByPkg) {
+            val appInfo = try {
+                pm.getApplicationInfo(pkg, 0)
+            } catch (e: Exception) {
+                continue
+            }
+            val isSystem = (appInfo.flags and ApplicationInfo.FLAG_SYSTEM) != 0
+            val isBloat = isRecommendedBloatPackage(pkg)
+            val hasLaunch = pm.getLeanbackLaunchIntentForPackage(pkg) != null ||
+                pm.getLaunchIntentForPackage(pkg) != null
+            // Only include launchable user apps, launchable system media/store apps, or known bloatware
+            if (isSystem && !hasLaunch && !isBloat) continue
+
+            val label = try {
+                pm.getApplicationLabel(appInfo)?.toString()?.trim().orEmpty().ifEmpty { pkg }
+            } catch (e: Exception) {
+                pkg
+            }
+            val ramMb = (rssKb / 1024L).toInt().coerceAtLeast(1)
+            entries.add(
+                RunningProcessEntry(
+                    packageId = pkg,
+                    name = label,
+                    ramMb = ramMb,
+                    isSystem = isSystem,
+                    isRecommendedStop = isBloat || !isSystem || ramMb >= 80
+                )
+            )
+        }
+        entries.sortWith(compareByDescending<RunningProcessEntry> { it.ramMb }.thenBy { it.name.lowercase() })
+        return entries
+    }
+
+    private fun extractForegroundPackage(dumpsysOutput: String): String? {
+        val m = Regex("([a-zA-Z0-9._]+)/[a-zA-Z0-9._$]+").find(dumpsysOutput)
+        val pkg = m?.groupValues?.getOrNull(1)
+        return if (!pkg.isNullOrBlank() && PACKAGE_REGEX.matches(pkg)) pkg else null
+    }
+
+    private fun resolveFriendlyAppName(pkg: String): String {
+        return try {
+            val pm = context.packageManager
+            val info = pm.getApplicationInfo(pkg, 0)
+            pm.getApplicationLabel(info)?.toString()?.trim().orEmpty().ifEmpty { pkg }
+        } catch (e: Exception) {
+            pkg
+        }
+    }
+
+    private fun isProtectedForForceStop(pkg: String): Boolean {
+        if (isProtectedCorePackage(pkg)) return true
+        if (STOCK_TV_LAUNCHERS.contains(pkg) || pkg == GOOGLE_TV_SETUP_WRAITH) return true
+        val lower = pkg.lowercase()
+        return lower.startsWith("com.android.inputmethod") ||
+            lower.startsWith("com.google.android.inputmethod") ||
+            lower.contains("accessibility") ||
+            lower.contains("tts") ||
+            lower.contains("marse") ||
+            lower.contains("katniss") ||
+            lower.contains("backdrop") ||
+            lower.contains("systemui") ||
+            lower.contains("mediaprovider") ||
+            lower.contains("cast.receiver") ||
+            lower.contains("tv.remote") ||
+            lower.contains("bluetooth") ||
+            lower.contains("sound") ||
+            lower.contains("audio") ||
+            lower.contains("hdmi") ||
+            lower.contains("cec") ||
+            lower.contains("wifi") ||
+            lower.contains("network")
+    }
+
+    private fun buildDeepCleanupScript(includeDownloads: Boolean): String {
+        val sb = StringBuilder()
+        sb.append("CACHE_KB=$(du -sk /sdcard/Android/data/*/cache 2>/dev/null | awk '{s+=\$1} END {print s+0}'); ")
+        sb.append("APK_COUNT=$(find /sdcard -maxdepth 3 -path '/sdcard/Android' -prune -o -type f -name '*.apk' -print 2>/dev/null | wc -l | tr -d ' '); ")
+        sb.append("APK_KB=$(find /sdcard -maxdepth 3 -path '/sdcard/Android' -prune -o -type f -name '*.apk' -exec du -k {} + 2>/dev/null | awk '{s+=\$1} END {print s+0}'); ")
+        sb.append("JUNK_COUNT=$(find /sdcard/.thumbnails /sdcard/DCIM/.thumbnails /sdcard/Pictures/.thumbnails /sdcard/Movies/.thumbnails /sdcard/LOST.DIR -type f 2>/dev/null | wc -l | tr -d ' '); ")
+        sb.append("TEMP_COUNT=$(find /sdcard -maxdepth 3 -path '/sdcard/Android' -prune -o -type f \\( -name '*.tmp' -o -name '*.log' -o -name '*.bak' \\) -print 2>/dev/null | wc -l | tr -d ' '); ")
+        sb.append("JUNK_TOTAL=\$((JUNK_COUNT + TEMP_COUNT)); ")
+        sb.append("JUNK_KB=$(du -sk /sdcard/.thumbnails /sdcard/DCIM/.thumbnails /sdcard/Pictures/.thumbnails /sdcard/Movies/.thumbnails /sdcard/LOST.DIR 2>/dev/null | awk '{s+=\$1} END {print s+0}'); ")
+        sb.append("pm trim-caches 999999999999 2>/dev/null; ")
+        sb.append("rm -rf /sdcard/Android/data/*/cache/* 2>/dev/null; ")
+        sb.append("rm -rf /sdcard/.thumbnails/* /sdcard/DCIM/.thumbnails/* /sdcard/Pictures/.thumbnails/* /sdcard/Movies/.thumbnails/* /sdcard/LOST.DIR/* 2>/dev/null; ")
+        sb.append("find /sdcard -maxdepth 3 -path '/sdcard/Android' -prune -o -type f \\( -name '*.tmp' -o -name '*.log' -o -name '*.bak' \\) -delete 2>/dev/null; ")
+        sb.append("find /sdcard -maxdepth 3 -path '/sdcard/Android' -prune -o -type f -name '*.apk' -delete 2>/dev/null; ")
+        if (includeDownloads) {
+            sb.append("DL_RAW_COUNT=$(find /sdcard/Download /sdcard/Downloads -type f 2>/dev/null | wc -l | tr -d ' '); ")
+            sb.append("DL_KB=$(du -sk /sdcard/Download /sdcard/Downloads 2>/dev/null | awk '{s+=\$1} END {print s+0}'); ")
+            sb.append("rm -rf /sdcard/Download/* /sdcard/Download/.[!.]* /sdcard/Downloads/* /sdcard/Downloads/.[!.]* 2>/dev/null; ")
+            sb.append("REMAIN_DL=$(find /sdcard/Download /sdcard/Downloads -type f 2>/dev/null | wc -l | tr -d ' '); ")
+        } else {
+            sb.append("DL_RAW_COUNT=0; DL_KB=0; REMAIN_DL=0; ")
+        }
+        sb.append("REMAIN_APK=$(find /sdcard -maxdepth 3 -path '/sdcard/Android' -prune -o -type f -name '*.apk' -print 2>/dev/null | wc -l | tr -d ' '); ")
+        sb.append("REMAIN_JUNK=$(find /sdcard/.thumbnails /sdcard/DCIM/.thumbnails /sdcard/Pictures/.thumbnails /sdcard/Movies/.thumbnails /sdcard/LOST.DIR -type f 2>/dev/null | wc -l | tr -d ' '); ")
+        sb.append("echo MARSE_CACHE_KB=\$CACHE_KB; ")
+        sb.append("echo MARSE_DL_COUNT=\$DL_RAW_COUNT; ")
+        sb.append("echo MARSE_DL_KB=\$DL_KB; ")
+        sb.append("echo MARSE_APK_COUNT=\$APK_COUNT; ")
+        sb.append("echo MARSE_APK_KB=\$APK_KB; ")
+        sb.append("echo MARSE_JUNK_COUNT=\$JUNK_TOTAL; ")
+        sb.append("echo MARSE_JUNK_KB=\$JUNK_KB; ")
+        sb.append("echo MARSE_REMAIN_DL=\$REMAIN_DL; ")
+        sb.append("echo MARSE_REMAIN_APK=\$REMAIN_APK; ")
+        sb.append("echo MARSE_REMAIN_JUNK=\$REMAIN_JUNK")
+        return sb.toString()
+    }
+
+    private fun parseKeyValueMarkers(output: String): Map<String, Long> {
+        val map = HashMap<String, Long>()
+        for (line in output.lineSequence()) {
+            val idx = line.indexOf('=')
+            if (idx <= 0) continue
+            val key = line.substring(0, idx).trim()
+            val valStr = line.substring(idx + 1).trim().takeWhile { it.isDigit() }
+            if (key.startsWith("MARSE_") && valStr.isNotEmpty()) {
+                map[key] = valStr.toLongOrNull() ?: 0L
+            }
+        }
+        return map
+    }
+
+    private fun formatLogBytes(bytes: Long): String {
+        val safe = bytes.coerceAtLeast(0L)
+        return when {
+            safe >= 1024L * 1024L * 1024L -> String.format("%.1f GB", safe / (1024.0 * 1024.0 * 1024.0))
+            safe >= 1024L * 1024L -> "${safe / (1024L * 1024L)} MB"
+            safe >= 1024L -> "${safe / 1024L} KB"
+            else -> "0 MB"
+        }
     }
 
     private fun isProtectedCorePackage(pkg: String): Boolean {

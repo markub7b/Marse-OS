@@ -48,7 +48,7 @@ export function createDefaultPhoneNotes(): NoteEntry[] {
 
 export function createDefaultSettings(): LauncherSettings {
   return {
-    wallpaper: 'horizon',
+    wallpaper: 'liquid',
     tileSize: 'standard',
     fontScale: 'normal',
     seniorMode: false,

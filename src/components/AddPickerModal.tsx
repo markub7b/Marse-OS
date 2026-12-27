@@ -192,12 +192,13 @@ export function AddPickerModal({
       aria-modal="true"
       aria-labelledby="picker-modal-title"
       data-testid="add-picker-modal"
-      className="fixed inset-0 z-50 flex items-center justify-center p-4 sm:p-6 bg-black/82"
+      className="fixed inset-0 z-50 flex items-center justify-center p-4 sm:p-6 bg-black/68 backdrop-blur-[18px]"
       onClick={(e) => {
         if (e.target === e.currentTarget) onClose();
       }}
     >
-      <div className="marse-modal-enter w-full max-w-3xl max-h-[86vh] flex flex-col rounded-2xl bg-[#090B10] border border-white/[0.14] shadow-[0_36px_96px_rgba(0,0,0,0.95)] overflow-hidden">
+      <div className="marse-modal-enter marse-vision-modal relative w-full max-w-3xl max-h-[86vh] flex flex-col rounded-[26px] overflow-hidden">
+        <span aria-hidden="true" className="pointer-events-none absolute inset-x-10 top-0 h-px bg-gradient-to-r from-transparent via-white/35 to-transparent" />
         {/* Header */}
         <div className="flex items-center justify-between gap-4 px-6 py-5 border-b border-white/[0.08] shrink-0">
           <div>
@@ -216,7 +217,7 @@ export function AddPickerModal({
             onClick={onClose}
             onKeyDown={mode === 'widgets' ? handleHeaderDownKey : undefined}
             aria-label="Zavrieť okno"
-            className="tv-focusable p-2.5 rounded-xl bg-white/[0.06] text-zinc-300 hover:text-white hover:bg-white/[0.14] border border-white/10 shrink-0"
+            className="tv-focusable p-2.5 rounded-full bg-white/[0.08] text-zinc-300 hover:text-white hover:bg-white/[0.15] border border-white/12 shrink-0"
           >
             <X className="w-5 h-5" aria-hidden="true" />
           </button>
@@ -246,7 +247,7 @@ export function AddPickerModal({
                   type="button"
                   data-tv-id="picker-custom-app-btn"
                   onClick={onOpenCustomApp}
-                  className="tv-focusable inline-flex items-center gap-1.5 px-4 py-2.5 text-xs font-medium rounded-xl bg-white/[0.08] text-zinc-100 hover:bg-white/[0.16] border border-white/12 whitespace-nowrap shrink-0"
+                  className="tv-focusable inline-flex items-center gap-1.5 px-4 py-2.5 text-xs font-medium rounded-full bg-white/[0.08] text-zinc-100 hover:bg-white/[0.16] border border-white/12 whitespace-nowrap shrink-0"
                 >
                   <Plus className="w-3.5 h-3.5" aria-hidden="true" />
                   <span>Vlastná</span>
@@ -272,10 +273,10 @@ export function AddPickerModal({
                         scrollContainerRef.current?.scrollTo({ top: 0 });
                       }}
                       onKeyDown={handleHeaderDownKey}
-                      className={`tv-focusable px-3.5 py-1.5 text-xs font-medium rounded-lg whitespace-nowrap shrink-0 ${
+                      className={`tv-focusable px-4 py-1.5 text-xs font-medium rounded-full whitespace-nowrap shrink-0 ${
                         active
-                          ? 'bg-white text-zinc-950'
-                          : 'bg-white/[0.05] text-zinc-300 hover:bg-white/[0.11] border border-white/[0.08]'
+                          ? 'bg-white text-zinc-950 font-semibold'
+                          : 'bg-white/[0.06] text-zinc-300 hover:bg-white/[0.12] border border-white/[0.09]'
                       }`}
                     >
                       {CATEGORY_LABELS[tab]}
@@ -431,7 +432,7 @@ export function AddPickerModal({
             data-tv-id="picker-done-btn"
             onClick={onClose}
             onKeyDown={handleDoneKeyDown}
-            className="tv-focusable px-5 py-2 text-sm font-medium rounded-xl bg-white text-zinc-950 hover:bg-zinc-200 shrink-0"
+            className="tv-focusable px-6 py-2.5 text-sm font-semibold rounded-full bg-white text-zinc-950 hover:bg-zinc-200 shrink-0"
           >
             Hotovo
           </button>

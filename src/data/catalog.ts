@@ -1,6 +1,8 @@
 import { AppCategory, AppIconKey, AppItem, WallpaperId, WidgetType } from '../types/launcher';
 
 export const WALLPAPER_ASSETS = {
+  liquid: '/src/assets/images/vision_liquid_silk_1798401057597.jpg',
+  fjord: '/src/assets/images/tvos_aerial_fjord_1798401058703.jpg',
   horizon: '/src/assets/images/cinema_dusk_peaks_1798397565929.jpg',
   architecture: '/src/assets/images/cinema_concrete_light_1798397566291.jpg',
   ocean: '/src/assets/images/cinema_midnight_water_1798397567715.jpg',
@@ -16,6 +18,18 @@ export interface WallpaperOption {
 }
 
 export const WALLPAPER_OPTIONS: WallpaperOption[] = [
+  {
+    id: 'liquid',
+    name: 'Tekuté sklo',
+    subtitle: 'Obsidiánové vrstvy s ľadovým lomom svetla',
+    imageUrl: WALLPAPER_ASSETS.liquid,
+  },
+  {
+    id: 'fjord',
+    name: 'Nočný fjord',
+    subtitle: 'Pokojný severský horizont pod mesiacom',
+    imageUrl: WALLPAPER_ASSETS.fjord,
+  },
   {
     id: 'horizon',
     name: 'Alpský súmrak',

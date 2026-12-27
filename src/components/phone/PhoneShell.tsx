@@ -26,6 +26,7 @@ import {
   Timer,
   Trash2,
   X,
+  Zap,
 } from 'lucide-react';
 import {
   BatteryStatus,
@@ -76,6 +77,7 @@ interface PhoneShellProps {
   onUpdateSettings: (patch: Partial<LauncherSettings>) => void;
   onToggleSeniorMode: (enabled: boolean) => void;
   onResetAll: () => void;
+  onOpenQuickOptimize?: () => void;
 }
 
 const FOCUS_PRESETS_MIN = [15, 25, 45];
@@ -114,6 +116,7 @@ export function PhoneShell({
   onUpdateSettings,
   onToggleSeniorMode,
   onResetAll,
+  onOpenQuickOptimize,
 }: PhoneShellProps) {
   const [editMode, setEditMode] = useState(false);
   const [searchQuery, setSearchQuery] = useState('');
@@ -250,7 +253,7 @@ export function PhoneShell({
               <div className="flex items-center gap-1">
                 <span
                   aria-label={`Batéria ${battery.level} percent${battery.isCharging ? ', nabíja sa' : ''}`}
-                  className="inline-flex items-center gap-1.5 text-xs font-medium text-zinc-300 tabular-nums mr-1.5"
+                  className="inline-flex items-center gap-1.5 text-xs font-medium text-zinc-300 tabular-nums mr-1"
                 >
                   {battery.isCharging ? (
                     <BatteryCharging className="w-4 h-4 text-emerald-400" aria-hidden="true" />
@@ -260,12 +263,24 @@ export function PhoneShell({
                   <span>{battery.level} %</span>
                 </span>
 
+                {onOpenQuickOptimize && (
+                  <button
+                    type="button"
+                    onClick={onOpenQuickOptimize}
+                    aria-label="Zrýchliť a vyčistiť zariadenie"
+                    className="min-h-[38px] inline-flex items-center gap-1.5 px-3 rounded-full bg-white/[0.08] border border-white/[0.14] text-xs font-medium text-zinc-100 hover:bg-white/[0.15] active:scale-[0.97] transition-all whitespace-nowrap shrink-0 mr-0.5"
+                  >
+                    <Zap className="w-3.5 h-3.5 text-sky-300" aria-hidden="true" />
+                    <span>Zrýchliť</span>
+                  </button>
+                )}
+
                 <button
                   type="button"
                   onClick={() => setEditMode((v) => !v)}
                   aria-pressed={editMode}
                   aria-label={editMode ? 'Ukončiť úpravy plochy' : 'Upraviť plochu telefónu'}
-                  className={`min-h-[44px] min-w-[44px] inline-flex items-center justify-center rounded-xl transition-colors ${
+                  className={`min-h-[42px] min-w-[42px] inline-flex items-center justify-center rounded-full transition-colors ${
                     editMode
                       ? 'bg-white text-zinc-950'
                       : 'text-zinc-300 hover:bg-white/[0.08] hover:text-white'
@@ -285,7 +300,7 @@ export function PhoneShell({
                     onChangeView('settings');
                   }}
                   aria-label="Nastavenia Marse OS"
-                  className="min-h-[44px] min-w-[44px] inline-flex items-center justify-center rounded-xl text-zinc-300 hover:bg-white/[0.08] hover:text-white transition-colors"
+                  className="min-h-[42px] min-w-[42px] inline-flex items-center justify-center rounded-full text-zinc-300 hover:bg-white/[0.08] hover:text-white transition-colors"
                 >
                   <SlidersHorizontal className="w-4 h-4" aria-hidden="true" />
                 </button>
@@ -328,17 +343,18 @@ export function PhoneShell({
               </section>
             )}
 
-            {/* Refined Borderless Quick Actions Bar */}
+            {/* Refined Dark Liquid Glass Quick Actions Bar */}
             <section aria-label="Rýchle nástroje telefónu" className="space-y-3">
-              <div className="marse-surface grid grid-cols-4 rounded-2xl p-1.5 gap-1">
+              <div className="marse-surface relative overflow-hidden grid grid-cols-4 rounded-[24px] p-1.5 gap-1">
+                <span aria-hidden="true" className="pointer-events-none absolute inset-x-4 top-0 h-px bg-gradient-to-r from-transparent via-white/25 to-transparent" />
                 <button
                   type="button"
                   onClick={handleToggleFlashlight}
                   aria-pressed={torchOn}
-                  className={`min-h-[58px] px-1.5 py-2 rounded-xl flex flex-col items-center justify-center gap-1 transition-all active:scale-[0.96] ${
+                  className={`min-h-[58px] px-1.5 py-2 rounded-[18px] flex flex-col items-center justify-center gap-1 transition-all active:scale-[0.96] ${
                     torchOn
                       ? 'bg-amber-200 text-zinc-950'
-                      : 'text-zinc-200 hover:bg-white/[0.07]'
+                      : 'text-zinc-200 hover:bg-white/[0.08]'
                   }`}
                 >
                   <Flashlight className="w-[18px] h-[18px]" aria-hidden="true" />
@@ -384,10 +400,10 @@ export function PhoneShell({
                   role="switch"
                   aria-checked={seniorMode}
                   onClick={() => onToggleSeniorMode(!seniorMode)}
-                  className={`min-h-[58px] px-1.5 py-2 rounded-xl flex flex-col items-center justify-center gap-1 transition-all active:scale-[0.96] ${
+                  className={`min-h-[58px] px-1.5 py-2 rounded-[18px] flex flex-col items-center justify-center gap-1 transition-all active:scale-[0.96] ${
                     seniorMode
                       ? 'bg-white text-zinc-950'
-                      : 'text-zinc-200 hover:bg-white/[0.07]'
+                      : 'text-zinc-200 hover:bg-white/[0.08]'
                   }`}
                 >
                   <Eye className="w-[18px] h-[18px]" aria-hidden="true" />
@@ -938,51 +954,51 @@ export function PhoneShell({
         </main>
       )}
 
-      {/* Compact Frosted Bottom Quick Dock (68px height + gesture bar safe area) */}
+      {/* Floating visionOS Dark Liquid Glass Bottom Dock */}
       <nav
         aria-label="Spodný panel telefónu"
-        className="fixed bottom-0 left-0 right-0 z-30 pb-safe-dock bg-[#040508]/88 backdrop-blur-xl border-t border-white/[0.08]"
+        className="fixed bottom-3 left-3 right-3 z-30 pb-safe-dock pointer-events-none"
       >
-        <div className="max-w-xl mx-auto grid grid-cols-4 items-center h-[68px] px-2">
+        <div className="marse-floating-nav pointer-events-auto max-w-md mx-auto grid grid-cols-4 items-center h-[64px] px-1.5 rounded-full gap-1">
           <button
             type="button"
             onClick={() => handleDockLaunch('dialer')}
-            className="min-h-[52px] flex flex-col items-center justify-center gap-1 rounded-xl text-zinc-300 hover:text-white hover:bg-white/[0.06] active:scale-95 transition-all"
+            className="min-h-[50px] flex flex-col items-center justify-center gap-0.5 rounded-full text-zinc-300 hover:text-white hover:bg-white/[0.08] active:scale-95 transition-all"
           >
-            <Phone className="w-[19px] h-[19px]" aria-hidden="true" />
-            <span className="text-[11px] font-medium">Telefón</span>
+            <Phone className="w-[18px] h-[18px]" aria-hidden="true" />
+            <span className="text-[10px] font-medium">Telefón</span>
           </button>
 
           <button
             type="button"
             onClick={() => handleDockLaunch('messages')}
-            className="min-h-[52px] flex flex-col items-center justify-center gap-1 rounded-xl text-zinc-300 hover:text-white hover:bg-white/[0.06] active:scale-95 transition-all"
+            className="min-h-[50px] flex flex-col items-center justify-center gap-0.5 rounded-full text-zinc-300 hover:text-white hover:bg-white/[0.08] active:scale-95 transition-all"
           >
-            <MessageSquare className="w-[19px] h-[19px]" aria-hidden="true" />
-            <span className="text-[11px] font-medium">Správy</span>
+            <MessageSquare className="w-[18px] h-[18px]" aria-hidden="true" />
+            <span className="text-[10px] font-medium">Správy</span>
           </button>
 
           <button
             type="button"
             onClick={() => handleDockLaunch('camera')}
-            className="min-h-[52px] flex flex-col items-center justify-center gap-1 rounded-xl text-zinc-300 hover:text-white hover:bg-white/[0.06] active:scale-95 transition-all"
+            className="min-h-[50px] flex flex-col items-center justify-center gap-0.5 rounded-full text-zinc-300 hover:text-white hover:bg-white/[0.08] active:scale-95 transition-all"
           >
-            <Camera className="w-[19px] h-[19px]" aria-hidden="true" />
-            <span className="text-[11px] font-medium">Fotoaparát</span>
+            <Camera className="w-[18px] h-[18px]" aria-hidden="true" />
+            <span className="text-[10px] font-medium">Fotoaparát</span>
           </button>
 
           <button
             type="button"
             onClick={() => onChangeView(activeView === 'drawer' ? 'home' : 'drawer')}
             aria-current={activeView === 'drawer' ? 'page' : undefined}
-            className={`min-h-[52px] flex flex-col items-center justify-center gap-1 rounded-xl active:scale-95 transition-all ${
+            className={`min-h-[50px] flex flex-col items-center justify-center gap-0.5 rounded-full active:scale-95 transition-all ${
               activeView === 'drawer'
                 ? 'bg-white text-zinc-950'
-                : 'text-zinc-200 hover:text-white hover:bg-white/[0.06]'
+                : 'text-zinc-200 hover:text-white hover:bg-white/[0.08]'
             }`}
           >
-            <LayoutGrid className="w-[19px] h-[19px]" aria-hidden="true" />
-            <span className="text-[11px] font-medium">Aplikácie</span>
+            <LayoutGrid className="w-[18px] h-[18px]" aria-hidden="true" />
+            <span className="text-[10px] font-medium">Aplikácie</span>
           </button>
         </div>
       </nav>

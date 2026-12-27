@@ -35,8 +35,8 @@ export function TopBar({
     const navRect = navEl.getBoundingClientRect();
     const tabRect = activeEl.getBoundingClientRect();
     setLine({
-      left: Math.round(tabRect.left - navRect.left + 8),
-      width: Math.max(16, Math.round(tabRect.width - 16)),
+      left: Math.round(tabRect.left - navRect.left),
+      width: Math.max(48, Math.round(tabRect.width)),
       ready: true,
     });
   };
@@ -52,23 +52,33 @@ export function TopBar({
 
   return (
     <header className="marse-tv-header relative z-20 w-full">
-      <div className="max-w-[1400px] mx-auto flex items-center justify-between gap-4 sm:gap-8 px-4 sm:px-10 lg:px-16 h-16 sm:h-[76px] border-b border-white/[0.07]">
+      <div className="max-w-[1440px] mx-auto flex items-center justify-between gap-4 sm:gap-8 px-4 sm:px-10 lg:px-16 h-[74px] sm:h-[88px]">
         {/* Zone 1: Pure 1-line brand wordmark */}
         <button
           type="button"
           data-tv-id="nav-brand"
           onClick={() => onTabChange('home')}
-          className="tv-focusable font-display text-lg sm:text-[21px] font-semibold tracking-[-0.025em] text-white whitespace-nowrap shrink-0 rounded-lg px-2 py-1"
+          className="tv-focusable font-display text-lg sm:text-[22px] font-semibold tracking-[-0.03em] text-white whitespace-nowrap shrink-0 rounded-full px-3 py-1.5"
         >
           Marse OS
         </button>
 
-        {/* Zone 2: Unboxed typographic navigation with razor-thin sliding underline */}
+        {/* Zone 2: Floating Apple visionOS Dark Liquid Glass Navigation Capsule */}
         <nav
           ref={navRef}
           aria-label="Hlavná navigácia"
-          className="relative flex items-center gap-1 sm:gap-5"
+          className="marse-floating-nav relative flex items-center p-1.5 rounded-full gap-0.5 sm:gap-1"
         >
+          <span
+            aria-hidden="true"
+            className="marse-nav-pill pointer-events-none absolute top-1.5 bottom-1.5 left-0 rounded-full"
+            style={{
+              width: `${line.width}px`,
+              opacity: line.ready ? 1 : 0,
+              transform: `translate3d(${line.left}px, 0, 0)`,
+            }}
+          />
+
           {NAV_ITEMS.map((item) => {
             const isActive = activeTab === item.id;
             return (
@@ -81,7 +91,7 @@ export function TopBar({
                 data-tv-id={`nav-${item.id}`}
                 aria-current={isActive ? 'page' : undefined}
                 onClick={() => onTabChange(item.id)}
-                className={`tv-focusable relative z-10 py-2 px-2.5 sm:px-3 text-xs sm:text-[14px] font-medium whitespace-nowrap shrink-0 rounded-lg ${
+                className={`tv-focusable relative z-10 py-2 px-3.5 sm:px-5 text-xs sm:text-[13.5px] font-medium whitespace-nowrap shrink-0 rounded-full ${
                   isActive ? 'text-white' : 'text-zinc-400 hover:text-zinc-100'
                 }`}
               >
@@ -89,19 +99,9 @@ export function TopBar({
               </button>
             );
           })}
-
-          <span
-            aria-hidden="true"
-            className="marse-nav-line pointer-events-none absolute bottom-0 left-0 h-[1.5px] rounded-full bg-white"
-            style={{
-              width: `${line.width}px`,
-              opacity: line.ready ? 1 : 0,
-              transform: `translate3d(${line.left}px, 0, 0)`,
-            }}
-          />
         </nav>
 
-        {/* Zone 3: Single contextual action */}
+        {/* Zone 3: Single contextual liquid glass action */}
         <div className="flex items-center shrink-0">
           {activeTab === 'apps' ? (
             <button
@@ -109,7 +109,7 @@ export function TopBar({
               data-tv-id="nav-primary-action"
               onClick={onOpenCustomAppModal}
               aria-label="Vlastná aplikácia"
-              className="tv-focusable inline-flex items-center gap-2 px-4 py-2 text-xs sm:text-[13px] font-semibold rounded-lg bg-white text-zinc-950 hover:bg-zinc-200 whitespace-nowrap shrink-0"
+              className="tv-focusable inline-flex items-center gap-2 px-4 sm:px-5 py-2.5 text-xs sm:text-[13px] font-semibold rounded-full bg-white text-zinc-950 hover:bg-zinc-200 whitespace-nowrap shrink-0"
             >
               <Plus className="w-4 h-4" aria-hidden="true" />
               <span className="hidden sm:inline">Vlastná aplikácia</span>
@@ -120,10 +120,10 @@ export function TopBar({
               data-tv-id="nav-primary-action"
               onClick={onToggleEditMode}
               aria-label={editMode ? 'Hotovo' : 'Upraviť plochu'}
-              className={`tv-focusable inline-flex items-center gap-2 px-4 py-2 text-xs sm:text-[13px] font-medium rounded-lg whitespace-nowrap shrink-0 ${
+              className={`tv-focusable inline-flex items-center gap-2 px-4 sm:px-5 py-2.5 text-xs sm:text-[13px] font-medium rounded-full whitespace-nowrap shrink-0 ${
                 editMode
                   ? 'bg-white text-zinc-950 hover:bg-zinc-200 font-semibold'
-                  : 'text-zinc-200 hover:text-white border border-white/[0.14] hover:border-white/30 bg-white/[0.03]'
+                  : 'marse-floating-nav text-zinc-100 hover:text-white'
               }`}
             >
               {editMode ? (
@@ -134,7 +134,7 @@ export function TopBar({
               ) : (
                 <>
                   <SlidersHorizontal className="w-3.5 h-3.5" aria-hidden="true" />
-                  <span className="hidden sm:inline">Upraviť plochu</span>
+                  <span className="hidden sm:inline">Upraviť</span>
                 </>
               )}
             </button>
