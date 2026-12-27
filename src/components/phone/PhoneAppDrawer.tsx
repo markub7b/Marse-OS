@@ -88,9 +88,9 @@ export function PhoneAppDrawer({
           type="button"
           onClick={onClose}
           aria-label="Späť na plochu telefónu"
-          className="min-h-[44px] min-w-[44px] -ml-1.5 inline-flex items-center justify-center rounded-xl text-zinc-200 hover:bg-white/[0.08] transition-colors"
+          className="min-h-[42px] min-w-[42px] -ml-1 inline-flex items-center justify-center rounded-full bg-white/[0.06] border border-white/[0.10] text-zinc-200 hover:bg-white/[0.12] transition-colors"
         >
-          <ArrowLeft className="w-5 h-5" aria-hidden="true" />
+          <ArrowLeft className="w-4 h-4" aria-hidden="true" />
         </button>
 
         <div className="flex-1 min-w-0">
@@ -105,9 +105,9 @@ export function PhoneAppDrawer({
         <button
           type="button"
           onClick={onOpenCustomApp}
-          className="min-h-[44px] inline-flex items-center gap-1.5 px-3.5 rounded-xl bg-white/[0.06] border border-white/[0.10] text-zinc-100 hover:bg-white/[0.12] text-xs font-medium whitespace-nowrap shrink-0"
+          className="min-h-[40px] inline-flex items-center gap-1.5 px-3.5 rounded-full bg-white/[0.08] border border-white/[0.13] text-zinc-100 hover:bg-white/[0.15] text-xs font-medium whitespace-nowrap shrink-0"
         >
-          <Plus className="w-4 h-4 shrink-0" aria-hidden="true" />
+          <Plus className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
           <span>Vlastná</span>
         </button>
       </div>
@@ -130,7 +130,7 @@ export function PhoneAppDrawer({
           }}
           aria-label="Vyhľadať aplikáciu v telefóne"
           placeholder="Hľadať aplikáciu..."
-          className="marse-surface w-full min-h-[46px] pl-10 pr-10 py-2.5 rounded-2xl text-sm text-white placeholder:text-zinc-500 focus:outline-none focus:border-white/35"
+          className="marse-surface w-full min-h-[46px] pl-10 pr-10 py-2.5 rounded-full text-sm text-white placeholder:text-zinc-500 focus:outline-none focus:border-white/35"
         />
         {query && (
           <button
@@ -262,7 +262,7 @@ export function PhoneAppDrawer({
         {letters.length > 1 && (
           <nav
             aria-label="Abecedný register aplikácií"
-            className="fixed right-1.5 top-1/2 -translate-y-1/2 z-20 flex flex-col items-center py-2 px-1 rounded-2xl bg-zinc-950/75 border border-white/[0.08] backdrop-blur-md"
+            className="marse-floating-nav fixed right-2 top-1/2 -translate-y-1/2 z-20 flex flex-col items-center py-2 px-1 rounded-full backdrop-blur-xl"
           >
             {letters.map((letter) => (
               <button
@@ -270,7 +270,7 @@ export function PhoneAppDrawer({
                 type="button"
                 onClick={() => jumpToLetter(letter)}
                 aria-label={`Prejsť na písmeno ${letter}`}
-                className={`w-7 h-6 flex items-center justify-center rounded-lg text-[11px] font-semibold transition-colors ${
+                className={`w-7 h-6 flex items-center justify-center rounded-full text-[11px] font-semibold transition-colors ${
                   activeLetter === letter
                     ? 'bg-white text-zinc-950'
                     : 'text-zinc-400 hover:text-white'

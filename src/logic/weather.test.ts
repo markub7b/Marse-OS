@@ -41,6 +41,12 @@ test('parseOpenMeteoForecast parses live Poprad temperature and next 3-hour slot
       ],
       temperature_2m: [-2, -2, -3, -3.4, -4, -4, -5.1, -5, -6, -6.2],
     },
+    daily: {
+      time: ['2026-12-27', '2026-12-28', '2026-12-29', '2026-12-30'],
+      weather_code: [71, 2, 0, 61],
+      temperature_2m_max: [-1, 2, 4, 3],
+      temperature_2m_min: [-6, -3, -2, -1],
+    },
   };
 
   const parsed = parseOpenMeteoForecast(sample, 'Poprad', 'auto', true);
@@ -50,6 +56,7 @@ test('parseOpenMeteoForecast parses live Poprad temperature and next 3-hour slot
   assert.equal(parsed.isLive, true);
   assert.equal(parsed.tempC, -2);
   assert.equal(parsed.feelsLikeC, -4);
+  assert.equal(parsed.weatherCode, 71);
   assert.equal(parsed.condition, 'Sneženie');
   assert.equal(parsed.windKmh, 14);
   assert.deepEqual(parsed.forecast, [
@@ -57,6 +64,12 @@ test('parseOpenMeteoForecast parses live Poprad temperature and next 3-hour slot
     { time: '20:00', tempC: -5 },
     { time: '23:00', tempC: -6 },
   ]);
+  assert.equal(parsed.dailyForecast.length, 3);
+  assert.equal(parsed.dailyForecast[0].dayLabel, 'Zajtra');
+  assert.equal(parsed.dailyForecast[0].maxTempC, 2);
+  assert.equal(parsed.dailyForecast[0].minTempC, -3);
+  assert.equal(parsed.dailyForecast[1].condition, 'Jasno');
+  assert.equal(parsed.dailyForecast[2].condition, 'Dážď');
 });
 
 test('parseOpenMeteoForecast rejects malformed payloads safely', () => {

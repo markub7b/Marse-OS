@@ -44,6 +44,7 @@ import {
 } from '../../types/launcher';
 import { AppBrandIcon } from '../AppBrandIcon';
 import { AppearanceView } from '../AppearanceView';
+import { WeatherGlyph } from '../WeatherGlyph';
 import { PhoneAppDrawer } from './PhoneAppDrawer';
 
 export type PhoneView = 'home' | 'drawer' | 'settings';
@@ -117,6 +118,7 @@ export function PhoneShell({
   onToggleSeniorMode,
   onResetAll,
   onOpenQuickOptimize,
+  now,
 }: PhoneShellProps) {
   const [editMode, setEditMode] = useState(false);
   const [searchQuery, setSearchQuery] = useState('');
@@ -307,33 +309,77 @@ export function PhoneShell({
               </div>
             </header>
 
-            {/* Monumental Editorial Clock + Single-Line Context */}
+            {/* Monumental Editorial Clock + Animated Weather & Minimalist 3-Day Forecast */}
             {settings.showClockHero && (
-              <section aria-label="Čas a počasie" className="space-y-2">
-                <h1 className="font-display text-[62px] sm:text-[72px] font-medium tracking-[-0.045em] text-white tabular-nums leading-[0.94]">
-                  {timeString}
-                </h1>
-                <div className="flex flex-wrap items-center gap-x-2 gap-y-1 text-[13px] text-zinc-300">
-                  <span>{greeting}</span>
-                  <span aria-hidden="true" className="text-zinc-600">·</span>
-                  <span>{dateString}</span>
-                  <span aria-hidden="true" className="text-zinc-600">·</span>
+              <section aria-label="Čas a počasie" className="space-y-3.5">
+                <div className="flex items-end justify-between gap-3">
+                  <div className="min-w-0">
+                    <h1 className="font-display text-[58px] sm:text-[68px] font-medium tracking-[-0.048em] text-white tabular-nums leading-[0.90]">
+                      {timeString}
+                    </h1>
+                    <p className="text-[13px] text-zinc-300/90 mt-2 truncate">
+                      <span>{greeting}</span>
+                      <span aria-hidden="true" className="mx-1.5 text-zinc-500">·</span>
+                      <span>{dateString}</span>
+                    </p>
+                  </div>
+
                   <button
                     type="button"
                     onClick={cycleWeatherCity}
                     aria-label={`Počasie ${liveWeather.name} ${liveWeather.tempC} stupňov, kliknutím zmeníte mesto`}
-                    className="text-white font-medium hover:underline underline-offset-4 tabular-nums"
+                    className="marse-surface relative overflow-hidden shrink-0 rounded-[22px] px-3.5 py-2.5 flex items-center gap-2.5 text-left active:scale-[0.97] transition-transform"
                   >
-                    {liveWeather.tempC}° {liveWeather.name}
+                    <span aria-hidden="true" className="pointer-events-none absolute inset-x-3 top-0 h-px bg-gradient-to-r from-transparent via-white/30 to-transparent" />
+                    <WeatherGlyph
+                      code={liveWeather.weatherCode}
+                      size="md"
+                      isNight={now.getHours() >= 19 || now.getHours() < 6}
+                    />
+                    <div>
+                      <p className="font-display text-2xl font-medium leading-none text-white tabular-nums">
+                        {liveWeather.tempC}°
+                      </p>
+                      <p className="text-[11px] text-zinc-300 mt-0.5 max-w-[82px] truncate">
+                        {liveWeather.name}
+                      </p>
+                    </div>
                   </button>
                 </div>
 
+                {/* Minimalist 3-day phone forecast strip */}
+                {liveWeather.dailyForecast.length > 0 && (
+                  <button
+                    type="button"
+                    onClick={cycleWeatherCity}
+                    aria-label="Predpoveď počasia na 3 dni, klepnutím prepnete mesto"
+                    className="marse-surface relative overflow-hidden w-full rounded-[20px] px-3.5 py-2.5 grid grid-cols-3 divide-x divide-white/[0.08] text-left active:scale-[0.99] transition-transform"
+                  >
+                    <span aria-hidden="true" className="pointer-events-none absolute inset-x-6 top-0 h-px bg-gradient-to-r from-transparent via-white/22 to-transparent" />
+                    {liveWeather.dailyForecast.slice(0, 3).map((day) => (
+                      <span
+                        key={day.date}
+                        className="flex items-center justify-center gap-1.5 px-1.5 text-xs"
+                      >
+                        <span className="text-zinc-400 font-medium">{day.dayLabel}</span>
+                        <WeatherGlyph code={day.weatherCode} size="sm" />
+                        <span className="tabular-nums text-white font-medium">
+                          {day.maxTempC}°
+                        </span>
+                        <span className="tabular-nums text-zinc-500">
+                          {day.minTempC}°
+                        </span>
+                      </span>
+                    ))}
+                  </button>
+                )}
+
                 {availableRelease && (
-                  <div className="pt-2">
+                  <div className="pt-1">
                     <button
                       type="button"
                       onClick={() => onChangeView('settings')}
-                      className="min-h-[44px] inline-flex items-center gap-2 px-4 py-2 rounded-xl bg-white text-zinc-950 text-xs font-semibold hover:bg-zinc-200 transition-colors"
+                      className="min-h-[42px] inline-flex items-center gap-2 px-4 py-2 rounded-full bg-white text-zinc-950 text-xs font-semibold hover:bg-zinc-200 transition-colors"
                     >
                       <Download className="w-4 h-4 shrink-0" aria-hidden="true" />
                       <span>Nová aktualizácia v{availableRelease.version}</span>
@@ -415,7 +461,8 @@ export function PhoneShell({
 
               {/* Expandable Focus Timer Drawer */}
               {openTool === 'focus' && (
-                <div className="marse-modal-enter marse-surface p-4 rounded-2xl space-y-3">
+                <div className="marse-modal-enter marse-surface relative overflow-hidden p-4 rounded-[24px] space-y-3">
+                  <span aria-hidden="true" className="pointer-events-none absolute inset-x-6 top-0 h-px bg-gradient-to-r from-transparent via-white/25 to-transparent" />
                   <div className="flex items-center justify-between gap-2">
                     <div>
                       <p className="text-sm font-medium text-white">Režim sústredenia</p>
@@ -487,7 +534,8 @@ export function PhoneShell({
 
               {/* Expandable Quick Phone Notes Drawer */}
               {openTool === 'notes' && (
-                <div className="marse-modal-enter marse-surface p-4 rounded-2xl space-y-3">
+                <div className="marse-modal-enter marse-surface relative overflow-hidden p-4 rounded-[24px] space-y-3">
+                  <span aria-hidden="true" className="pointer-events-none absolute inset-x-6 top-0 h-px bg-gradient-to-r from-transparent via-white/25 to-transparent" />
                   <div className="flex items-center justify-between">
                     <p className="text-sm font-medium text-white">Rýchle poznámky</p>
                     <span className="text-xs text-zinc-400 tabular-nums">
@@ -790,33 +838,34 @@ export function PhoneShell({
                   </div>
                 ) : (
                   <div
-                    className={`grid gap-2.5 ${
+                    className={`grid gap-3 ${
                       seniorMode ? 'grid-cols-3' : 'grid-cols-4'
                     }`}
                   >
                     {favoriteApps.map((app) => (
                       <div
                         key={app.id}
-                        className={`rounded-2xl border transition-colors overflow-hidden flex flex-col ${
+                        className={`relative rounded-[22px] border transition-all overflow-hidden flex flex-col ${
                           settings.highContrast
                             ? 'bg-[#08090D] border-white/25'
                             : editMode
                               ? 'bg-[#0D1017]/92 border-white/22'
-                              : 'marse-surface border-white/[0.08]'
+                              : 'marse-surface border-white/[0.11]'
                         }`}
                       >
+                        <span aria-hidden="true" className="pointer-events-none absolute inset-x-3 top-0 h-px bg-gradient-to-r from-transparent via-white/26 to-transparent" />
                         <button
                           type="button"
                           onClick={() => {
                             if (editMode) return;
                             onLaunchApp(app);
                           }}
-                          className={`w-full px-1.5 flex flex-col items-center justify-center gap-2 transition-transform active:scale-[0.96] ${
-                            editMode ? 'pt-3 pb-2' : 'py-3.5'
+                          className={`relative w-full px-1.5 flex flex-col items-center justify-center gap-2 transition-transform active:scale-[0.94] ${
+                            editMode ? 'pt-3.5 pb-2' : 'py-3.5'
                           }`}
                         >
                           <span
-                            className={`rounded-xl flex items-center justify-center border border-white/[0.13] overflow-hidden ${
+                            className={`rounded-[15px] flex items-center justify-center border border-white/[0.18] overflow-hidden shadow-[0_8px_20px_-10px_rgba(0,0,0,0.85)] ${
                               seniorMode ? 'w-12 h-12' : 'w-11 h-11'
                             }`}
                             style={{ backgroundColor: app.surfaceHex }}
@@ -865,7 +914,7 @@ export function PhoneShell({
                         key={`recent-${app.id}`}
                         type="button"
                         onClick={() => onLaunchApp(app)}
-                        className="min-h-[36px] px-2.5 rounded-lg bg-white/[0.05] hover:bg-white/[0.11] text-xs text-zinc-200 whitespace-nowrap shrink-0"
+                        className="min-h-[34px] px-3 rounded-full bg-white/[0.06] border border-white/[0.09] hover:bg-white/[0.12] text-xs text-zinc-200 whitespace-nowrap shrink-0"
                       >
                         {app.name}
                       </button>
@@ -895,7 +944,7 @@ export function PhoneShell({
                 }}
                 aria-label="Rýchle spustenie aplikácie"
                 placeholder="Rýchlo vyhľadať a spustiť aplikáciu..."
-                className="marse-surface w-full min-h-[48px] pl-11 pr-10 py-2.5 rounded-2xl text-sm text-white placeholder:text-zinc-500 focus:outline-none focus:border-white/35"
+                className="marse-surface w-full min-h-[48px] pl-11 pr-10 py-2.5 rounded-full text-sm text-white placeholder:text-zinc-500 focus:outline-none focus:border-white/35"
               />
               {searchQuery && (
                 <button

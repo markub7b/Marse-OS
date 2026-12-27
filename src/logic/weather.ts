@@ -3,6 +3,15 @@ export interface WeatherForecastSlot {
   tempC: number;
 }
 
+export interface WeatherDayForecast {
+  date: string;
+  dayLabel: string;
+  weatherCode: number;
+  condition: string;
+  minTempC: number;
+  maxTempC: number;
+}
+
 export interface LiveWeatherSnapshot {
   cityId: string;
   name: string;
@@ -10,9 +19,11 @@ export interface LiveWeatherSnapshot {
   isLive: boolean;
   tempC: number;
   feelsLikeC: number;
+  weatherCode: number;
   condition: string;
   windKmh: number;
   forecast: WeatherForecastSlot[];
+  dailyForecast: WeatherDayForecast[];
   updatedAt: number;
 }
 
@@ -38,8 +49,23 @@ export const WEATHER_CITY_PRESETS: WeatherCityPreset[] = [
   { id: 'vieden', name: 'Viedeň', lat: 48.2082, lon: 16.3738 },
 ];
 
-export const WEATHER_CACHE_KEY = 'marse-os.weather.cache.v2';
+export const WEATHER_CACHE_KEY = 'marse-os.weather.cache.v3';
 const CACHE_TTL_MS = 20 * 60 * 1000;
+
+const SHORT_WEEKDAYS_SK = ['Ne', 'Po', 'Ut', 'St', 'Št', 'Pi', 'So'];
+
+function formatShortDayLabel(dateIso: string, dayOffset: number): string {
+  if (dayOffset === 0) return 'Dnes';
+  if (dayOffset === 1) return 'Zajtra';
+  const match = /^(\d{4})-(\d{2})-(\d{2})/.exec(dateIso);
+  if (match) {
+    const dt = new Date(Number(match[1]), Number(match[2]) - 1, Number(match[3]));
+    if (!Number.isNaN(dt.getTime())) {
+      return SHORT_WEEKDAYS_SK[dt.getDay()];
+    }
+  }
+  return `+${dayOffset}d`;
+}
 
 export function mapWmoCodeToSlovak(code: number): string {
   if (code === 0) return 'Jasno';
@@ -73,12 +99,18 @@ export function createFallbackWeather(cityId = 'auto'): LiveWeatherSnapshot {
     isLive: false,
     tempC: 2,
     feelsLikeC: 0,
+    weatherCode: 2,
     condition: 'Polojasno',
     windKmh: 10,
     forecast: [
       { time: '+3h', tempC: 1 },
       { time: '+6h', tempC: 0 },
       { time: '+9h', tempC: -1 },
+    ],
+    dailyForecast: [
+      { date: 'd+1', dayLabel: 'Zajtra', weatherCode: 2, condition: 'Polojasno', minTempC: -2, maxTempC: 3 },
+      { date: 'd+2', dayLabel: 'Pozajtra', weatherCode: 3, condition: 'Oblačno', minTempC: -1, maxTempC: 4 },
+      { date: 'd+3', dayLabel: '+3d', weatherCode: 1, condition: 'Prevažne jasno', minTempC: 0, maxTempC: 5 },
     ],
     updatedAt: 0,
   };
@@ -95,6 +127,12 @@ interface RawOpenMeteoPayload {
   hourly?: {
     time?: string[];
     temperature_2m?: number[];
+  };
+  daily?: {
+    time?: string[];
+    weather_code?: number[];
+    temperature_2m_max?: number[];
+    temperature_2m_min?: number[];
   };
 }
 
@@ -118,7 +156,8 @@ export function parseOpenMeteoForecast(
     typeof data.current.wind_speed_10m === 'number'
       ? Math.max(0, Math.round(data.current.wind_speed_10m))
       : 0;
-  const condition = mapWmoCodeToSlovak(Number(data.current.weather_code ?? 2));
+  const weatherCode = Number(data.current.weather_code ?? 2);
+  const condition = mapWmoCodeToSlovak(weatherCode);
 
   const forecast: WeatherForecastSlot[] = [];
   const times = Array.isArray(data.hourly?.time) ? data.hourly.time : [];
@@ -149,6 +188,30 @@ export function parseOpenMeteoForecast(
     }
   }
 
+  const dailyForecast: WeatherDayForecast[] = [];
+  const dTimes = Array.isArray(data.daily?.time) ? data.daily.time : [];
+  const dCodes = Array.isArray(data.daily?.weather_code) ? data.daily.weather_code : [];
+  const dMax = Array.isArray(data.daily?.temperature_2m_max) ? data.daily.temperature_2m_max : [];
+  const dMin = Array.isArray(data.daily?.temperature_2m_min) ? data.daily.temperature_2m_min : [];
+
+  if (dTimes.length > 0 && dMax.length === dTimes.length && dMin.length === dTimes.length) {
+    const startDay = dTimes.length >= 4 ? 1 : 0;
+    const endDay = Math.min(dTimes.length, startDay + 3);
+    for (let i = startDay; i < endDay; i++) {
+      if (typeof dMax[i] !== 'number' || typeof dMin[i] !== 'number') continue;
+      const code = Number(dCodes[i] ?? 2);
+      const dateStr = typeof dTimes[i] === 'string' ? dTimes[i] : `d+${i}`;
+      dailyForecast.push({
+        date: dateStr,
+        dayLabel: formatShortDayLabel(dateStr, i),
+        weatherCode: code,
+        condition: mapWmoCodeToSlovak(code),
+        minTempC: Math.round(dMin[i]),
+        maxTempC: Math.round(dMax[i]),
+      });
+    }
+  }
+
   return {
     cityId,
     name: cityName.trim() || 'Aktuálna poloha',
@@ -156,6 +219,7 @@ export function parseOpenMeteoForecast(
     isLive: true,
     tempC,
     feelsLikeC,
+    weatherCode,
     condition,
     windKmh,
     forecast:
@@ -165,6 +229,14 @@ export function parseOpenMeteoForecast(
             { time: '+3h', tempC },
             { time: '+6h', tempC: tempC - 1 },
             { time: '+9h', tempC: tempC - 2 },
+          ],
+    dailyForecast:
+      dailyForecast.length > 0
+        ? dailyForecast
+        : [
+            { date: 'd+1', dayLabel: 'Zajtra', weatherCode, condition, minTempC: tempC - 3, maxTempC: tempC + 2 },
+            { date: 'd+2', dayLabel: '+2d', weatherCode, condition, minTempC: tempC - 2, maxTempC: tempC + 3 },
+            { date: 'd+3', dayLabel: '+3d', weatherCode, condition, minTempC: tempC - 1, maxTempC: tempC + 4 },
           ],
     updatedAt: now.getTime(),
   };
@@ -180,7 +252,11 @@ export function readCachedWeather(cityId = 'auto'): LiveWeatherSnapshot | null {
     if (!entry || typeof entry.tempC !== 'number' || typeof entry.name !== 'string') {
       return null;
     }
-    return entry;
+    return {
+      ...entry,
+      weatherCode: typeof entry.weatherCode === 'number' ? entry.weatherCode : 2,
+      dailyForecast: Array.isArray(entry.dailyForecast) ? entry.dailyForecast : [],
+    };
   } catch {
     return null;
   }
@@ -311,7 +387,9 @@ export async function fetchLiveWeather(
     `https://api.open-meteo.com/v1/forecast?latitude=${encodeURIComponent(lat.toFixed(4))}` +
     `&longitude=${encodeURIComponent(lon.toFixed(4))}` +
     `&current=temperature_2m,apparent_temperature,weather_code,wind_speed_10m` +
-    `&hourly=temperature_2m&forecast_days=2&timezone=auto`;
+    `&hourly=temperature_2m` +
+    `&daily=weather_code,temperature_2m_max,temperature_2m_min` +
+    `&forecast_days=4&timezone=auto`;
 
   const payload = await fetchJsonWithTimeout(meteoUrl, 5500, signal);
   const parsed = parseOpenMeteoForecast(payload, targetCity, cityId, isAuto);

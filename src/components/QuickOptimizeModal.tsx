@@ -6,6 +6,7 @@ import {
   Cpu,
   FolderX,
   HardDrive,
+  Loader2,
   PackageX,
   RefreshCw,
   ShieldAlert,
@@ -40,9 +41,21 @@ export function QuickOptimizeModal({ onClose, onComplete }: QuickOptimizeModalPr
   const [showLog, setShowLog] = useState(false);
   const [showApps, setShowApps] = useState(false);
   const previouslyFocusedRef = useRef<HTMLElement | null>(null);
+  const onCompleteRef = useRef(onComplete);
+  onCompleteRef.current = onComplete;
   const activeRunIdRef = useRef(0);
+  const timersRef = useRef<number[]>([]);
+  const mountedRef = useRef(false);
+
+  const clearPhaseTimers = useCallback(() => {
+    for (const id of timersRef.current) {
+      window.clearTimeout(id);
+    }
+    timersRef.current = [];
+  }, []);
 
   const runOptimization = useCallback(async () => {
+    clearPhaseTimers();
     const runId = ++activeRunIdRef.current;
     setResult(null);
     setShowLog(false);
@@ -51,22 +64,22 @@ export function QuickOptimizeModal({ onClose, onComplete }: QuickOptimizeModalPr
 
     const t1 = window.setTimeout(() => {
       if (activeRunIdRef.current === runId) setPhase('stopping');
-    }, 450);
+    }, 520);
     const t2 = window.setTimeout(() => {
       if (activeRunIdRef.current === runId) setPhase('cleaning');
-    }, 1050);
+    }, 1150);
+    timersRef.current = [t1, t2];
 
     const { host, port } = readSavedAdbEndpoint();
     const res = await runNativeQuickOptimize(true, host, port);
 
-    window.clearTimeout(t1);
-    window.clearTimeout(t2);
     if (activeRunIdRef.current !== runId) return;
+    clearPhaseTimers();
 
     setResult(res);
     setPhase(res.ok ? 'done' : 'error');
     if (res.ok) {
-      onComplete?.(res);
+      onCompleteRef.current?.(res);
     }
 
     window.requestAnimationFrame(() => {
@@ -76,10 +89,13 @@ export function QuickOptimizeModal({ onClose, onComplete }: QuickOptimizeModalPr
         window.dispatchEvent(new CustomEvent('marse-tv-focus-refresh'));
       }
     });
-  }, [onComplete]);
+  }, [clearPhaseTimers]);
 
   useEffect(() => {
-    previouslyFocusedRef.current = document.activeElement as HTMLElement | null;
+    if (!mountedRef.current) {
+      mountedRef.current = true;
+      previouslyFocusedRef.current = document.activeElement as HTMLElement | null;
+    }
     const prevOverflow = document.body.style.overflow;
     document.body.style.overflow = 'hidden';
 
@@ -87,6 +103,7 @@ export function QuickOptimizeModal({ onClose, onComplete }: QuickOptimizeModalPr
 
     return () => {
       activeRunIdRef.current++;
+      clearPhaseTimers();
       document.body.style.overflow = prevOverflow;
       const restore = previouslyFocusedRef.current;
       if (restore && restore.isConnected) {
@@ -96,10 +113,12 @@ export function QuickOptimizeModal({ onClose, onComplete }: QuickOptimizeModalPr
         });
       }
     };
-  }, [runOptimization]);
+  }, [clearPhaseTimers, runOptimization]);
 
   const isRunning = phase === 'scanning' || phase === 'stopping' || phase === 'cleaning';
   const currentStepIndex = isRunning ? PHASE_STEPS.findIndex((s) => s.id === phase) : 3;
+  const progressPct =
+    phase === 'scanning' ? 28 : phase === 'stopping' ? 62 : phase === 'cleaning' ? 88 : 100;
 
   const ramBeforePct = result ? Math.round(((result.ramTotalMb - result.ramBeforeAvailMb) / result.ramTotalMb) * 100) : 0;
   const ramAfterPct = result ? Math.round(((result.ramTotalMb - result.ramAfterAvailMb) / result.ramTotalMb) * 100) : 0;
@@ -185,35 +204,50 @@ export function QuickOptimizeModal({ onClose, onComplete }: QuickOptimizeModalPr
         >
           {isRunning && (
             <div className="py-5 space-y-4">
-              {PHASE_STEPS.map((step, idx) => {
-                const done = idx < currentStepIndex;
-                const active = idx === currentStepIndex;
-                return (
-                  <div
-                    key={step.id}
-                    className={`flex items-center gap-3.5 px-4 py-3.5 rounded-[18px] border transition-colors duration-200 ${
-                      active
-                        ? 'bg-white/[0.07] border-white/[0.18] text-white'
-                        : done
-                          ? 'bg-emerald-400/[0.08] border-emerald-300/20 text-emerald-200'
-                          : 'bg-white/[0.025] border-white/[0.06] text-zinc-500'
-                    }`}
-                  >
-                    <span
-                      className={`w-6 h-6 rounded-full flex items-center justify-center text-xs font-medium shrink-0 ${
-                        done
-                          ? 'bg-emerald-400 text-zinc-950'
-                          : active
-                            ? 'bg-white text-zinc-950'
-                            : 'bg-white/[0.08] text-zinc-500'
+              <div className="h-1.5 w-full rounded-full bg-white/[0.08] overflow-hidden">
+                <div
+                  className="h-full rounded-full bg-gradient-to-r from-sky-300 via-white to-emerald-300 transition-[width] duration-500 ease-out"
+                  style={{ width: `${progressPct}%` }}
+                />
+              </div>
+
+              <div className="space-y-3">
+                {PHASE_STEPS.map((step, idx) => {
+                  const done = idx < currentStepIndex;
+                  const active = idx === currentStepIndex;
+                  return (
+                    <div
+                      key={step.id}
+                      className={`flex items-center gap-3.5 px-4 py-3.5 rounded-[18px] border transition-colors duration-300 ${
+                        active
+                          ? 'bg-white/[0.08] border-white/[0.20] text-white'
+                          : done
+                            ? 'bg-emerald-400/[0.09] border-emerald-300/22 text-emerald-200'
+                            : 'bg-white/[0.025] border-white/[0.06] text-zinc-500'
                       }`}
                     >
-                      {done ? <CheckCircle2 className="w-4 h-4" aria-hidden="true" /> : idx + 1}
-                    </span>
-                    <span className="text-sm font-medium">{step.label}</span>
-                  </div>
-                );
-              })}
+                      <span
+                        className={`w-6 h-6 rounded-full flex items-center justify-center text-xs font-medium shrink-0 ${
+                          done
+                            ? 'bg-emerald-400 text-zinc-950'
+                            : active
+                              ? 'bg-white text-zinc-950'
+                              : 'bg-white/[0.08] text-zinc-500'
+                        }`}
+                      >
+                        {done ? (
+                          <CheckCircle2 className="w-4 h-4" aria-hidden="true" />
+                        ) : active ? (
+                          <Loader2 className="w-3.5 h-3.5 animate-spin" aria-hidden="true" />
+                        ) : (
+                          idx + 1
+                        )}
+                      </span>
+                      <span className="text-sm font-medium">{step.label}</span>
+                    </div>
+                  );
+                })}
+              </div>
             </div>
           )}
 

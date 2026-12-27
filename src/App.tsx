@@ -59,10 +59,12 @@ import { AppearanceView } from './components/AppearanceView';
 import { AppLaunchOverlay } from './components/AppLaunchOverlay';
 import { CustomAppModal } from './components/CustomAppModal';
 import { FavoriteAppsGrid } from './components/FavoriteAppsGrid';
+import { MarseBootSplash } from './components/MarseBootSplash';
 import { QuickOptimizeModal } from './components/QuickOptimizeModal';
 import { SystemOptimizerView } from './components/SystemOptimizerView';
 import { TopBar } from './components/TopBar';
 import { TvFocusCursor } from './components/TvFocusCursor';
+import { WeatherGlyph } from './components/WeatherGlyph';
 import { WidgetDeck } from './components/WidgetDeck';
 import { PhoneShell, PhoneView } from './components/phone/PhoneShell';
 
@@ -176,11 +178,59 @@ export default function App() {
     return Math.min(100, Math.round((h.usedRamMb / Math.max(1, h.totalRamMb)) * 100));
   });
   const [now, setNow] = useState(() => new Date());
+  const [splashRunId, setSplashRunId] = useState(1);
+  const [splashVisible, setSplashVisible] = useState(true);
+  const hiddenAtRef = useRef<number | null>(null);
   const lastFocusedTvRef = useRef<{ id: string; rect: SpatialRect } | null>(null);
 
   const showToast = useCallback((message: string) => {
     setToastMessage(message);
   }, []);
+
+  const triggerWakeSplash = useCallback(() => {
+    setSplashRunId((id) => id + 1);
+    setSplashVisible(true);
+  }, []);
+
+  const handleSplashDone = useCallback(() => {
+    setSplashVisible(false);
+  }, []);
+
+  const handleQuickOptimizeComplete = useCallback(
+    (res: { ramTotalMb: number; ramAfterAvailMb: number; freedRamMb: number }) => {
+      setHomeRamPercent(
+        Math.min(100, Math.round(((res.ramTotalMb - res.ramAfterAvailMb) / res.ramTotalMb) * 100))
+      );
+      showToast(
+        res.freedRamMb > 0 ? `Optimalizované (+${res.freedRamMb} MB RAM)` : 'Televízor je optimalizovaný'
+      );
+    },
+    [showToast]
+  );
+
+  // Replay Marse OS intro animation when waking TV / phone from standby
+  useEffect(() => {
+    const onNativeWake = () => {
+      triggerWakeSplash();
+    };
+    const onVisibilityForWake = () => {
+      if (document.visibilityState === 'hidden') {
+        hiddenAtRef.current = Date.now();
+      } else if (document.visibilityState === 'visible') {
+        const hiddenMs = hiddenAtRef.current ? Date.now() - hiddenAtRef.current : 0;
+        hiddenAtRef.current = null;
+        if (!getNativeBridge() && hiddenMs >= 15000) {
+          triggerWakeSplash();
+        }
+      }
+    };
+    window.addEventListener('marse-wake-splash', onNativeWake);
+    document.addEventListener('visibilitychange', onVisibilityForWake);
+    return () => {
+      window.removeEventListener('marse-wake-splash', onNativeWake);
+      document.removeEventListener('visibilitychange', onVisibilityForWake);
+    };
+  }, [triggerWakeSplash]);
 
   useEffect(() => {
     if (!toastMessage) return;
@@ -750,6 +800,7 @@ export default function App() {
   const timeString = formatClock(now, state.settings.clock24h, state.settings.showSeconds);
   const dateString = formatSlovakDate(now);
   const greeting = getGreeting(now.getHours());
+  const isNight = now.getHours() >= 19 || now.getHours() < 6;
 
   const resumeApp = useMemo(() => {
     if (lastNativeAppPkg) {
@@ -891,7 +942,7 @@ export default function App() {
                     className="grid grid-cols-1 lg:grid-cols-12 gap-7 items-end pt-3 pb-3"
                   >
                     <div className="lg:col-span-7 space-y-5">
-                      <div>
+                      <div className="space-y-3">
                         <p
                           data-testid="tv-hero-weather"
                           className="text-xs sm:text-[14px] text-zinc-200/90 tracking-[0.005em]"
@@ -900,14 +951,58 @@ export default function App() {
                           <span aria-hidden="true" className="mx-2 text-zinc-500">·</span>
                           <span>{dateString}</span>
                           <span aria-hidden="true" className="mx-2 text-zinc-500">·</span>
-                          <span className="text-white font-medium tabular-nums">
-                            {liveWeather.tempC}° {liveWeather.name}
-                          </span>
-                          <span className="text-zinc-300/80"> · {liveWeather.condition}</span>
+                          <span className="text-white font-medium">{liveWeather.name}</span>
                         </p>
-                        <h1 className="font-display text-[64px] sm:text-[94px] lg:text-[106px] font-medium tracking-[-0.05em] text-white tabular-nums mt-2 leading-[0.90]">
-                          {timeString}
-                        </h1>
+
+                        <div className="flex flex-wrap items-center gap-x-6 gap-y-3">
+                          <h1 className="font-display text-[64px] sm:text-[94px] lg:text-[106px] font-medium tracking-[-0.05em] text-white tabular-nums leading-[0.88]">
+                            {timeString}
+                          </h1>
+
+                          {/* Animated current weather beside the clock */}
+                          <div className="flex items-center gap-3 pl-1 sm:pl-5 sm:border-l sm:border-white/[0.12]">
+                            <WeatherGlyph
+                              code={liveWeather.weatherCode}
+                              size="lg"
+                              isNight={isNight}
+                              className="w-12 h-12 sm:w-14 sm:h-14"
+                            />
+                            <div>
+                              <p className="font-display text-3xl sm:text-[38px] font-medium leading-none tracking-[-0.03em] text-white tabular-nums">
+                                {liveWeather.tempC}°
+                              </p>
+                              <p className="text-xs sm:text-[13px] text-zinc-300/90 mt-1">
+                                {liveWeather.condition}
+                              </p>
+                            </div>
+                          </div>
+                        </div>
+
+                        {/* Minimalist 3-day forecast strip */}
+                        {liveWeather.dailyForecast.length > 0 && (
+                          <div
+                            aria-label="Predpoveď počasia na 3 dni"
+                            className="inline-flex flex-wrap items-center gap-x-4 gap-y-1.5 px-3.5 py-2 rounded-full bg-white/[0.045] border border-white/[0.09] backdrop-blur-md"
+                          >
+                            {liveWeather.dailyForecast.slice(0, 3).map((day, idx) => (
+                              <span
+                                key={day.date}
+                                className={`inline-flex items-center gap-1.5 text-xs ${
+                                  idx > 0 ? 'pl-4 border-l border-white/[0.10]' : ''
+                                }`}
+                              >
+                                <span className="text-zinc-400 font-medium">{day.dayLabel}</span>
+                                <WeatherGlyph code={day.weatherCode} size="sm" />
+                                <span className="tabular-nums text-white font-medium">
+                                  {day.maxTempC}°
+                                </span>
+                                <span className="tabular-nums text-zinc-500">
+                                  {day.minTempC}°
+                                </span>
+                              </span>
+                            ))}
+                          </div>
+                        )}
                       </div>
 
                       <div className="flex flex-wrap items-center gap-2.5">
@@ -1156,16 +1251,7 @@ export default function App() {
       {quickOptimizeOpen && (
         <QuickOptimizeModal
           onClose={() => setQuickOptimizeOpen(false)}
-          onComplete={(res) => {
-            setHomeRamPercent(
-              Math.min(100, Math.round(((res.ramTotalMb - res.ramAfterAvailMb) / res.ramTotalMb) * 100))
-            );
-            showToast(
-              res.freedRamMb > 0
-                ? `Optimalizované (+${res.freedRamMb} MB RAM)`
-                : 'Televízor je optimalizovaný'
-            );
-          }}
+          onComplete={handleQuickOptimizeComplete}
         />
       )}
 
@@ -1212,10 +1298,15 @@ export default function App() {
           role="status"
           aria-live="polite"
           data-testid="marse-toast"
-          className="marse-toast-enter fixed bottom-6 left-1/2 z-[75] px-4 py-2.5 rounded-xl bg-[#161A24] border border-white/18 text-xs sm:text-sm font-medium text-white shadow-2xl pointer-events-none whitespace-nowrap"
+          className="marse-toast-enter marse-floating-nav fixed bottom-6 left-1/2 z-[75] px-5 py-2.5 rounded-full text-xs sm:text-sm font-medium text-white shadow-2xl pointer-events-none whitespace-nowrap"
         >
           {toastMessage}
         </div>
+      )}
+
+      {/* Cinematic Startup & Standby-Wake Intro */}
+      {splashVisible && (
+        <MarseBootSplash key={splashRunId} onDone={handleSplashDone} />
       )}
     </div>
   );

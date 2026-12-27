@@ -69,6 +69,8 @@ class MainActivity : AppCompatActivity() {
     private var safeRightDp: Int = 0
     private var webViewInitialized: Boolean = false
     private var unlockReceiver: BroadcastReceiver? = null
+    private var screenWakeReceiver: BroadcastReceiver? = null
+    private var wasScreenOffForWakeSplash: Boolean = false
 
     @SuppressLint("SetJavaScriptEnabled")
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -129,8 +131,64 @@ class MainActivity : AppCompatActivity() {
         }
     }
 
+    private fun registerScreenWakeReceiver() {
+        if (screenWakeReceiver != null) return
+        val receiver = object : BroadcastReceiver() {
+            override fun onReceive(context: Context?, intent: Intent?) {
+                when (intent?.action) {
+                    Intent.ACTION_SCREEN_OFF -> {
+                        wasScreenOffForWakeSplash = true
+                    }
+                    Intent.ACTION_SCREEN_ON -> {
+                        if (wasScreenOffForWakeSplash) {
+                            dispatchWakeSplashDelayed()
+                        }
+                    }
+                }
+            }
+        }
+        screenWakeReceiver = receiver
+        try {
+            val filter = IntentFilter().apply {
+                addAction(Intent.ACTION_SCREEN_OFF)
+                addAction(Intent.ACTION_SCREEN_ON)
+            }
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+                registerReceiver(receiver, filter, Context.RECEIVER_NOT_EXPORTED)
+            } else {
+                registerReceiver(receiver, filter)
+            }
+        } catch (e: Exception) {
+            // Ignore registration failures on restricted builds
+        }
+    }
+
+    private fun unregisterScreenWakeReceiver() {
+        val receiver = screenWakeReceiver ?: return
+        screenWakeReceiver = null
+        try {
+            unregisterReceiver(receiver)
+        } catch (e: Exception) {
+            // Ignore if already unregistered
+        }
+    }
+
+    private fun dispatchWakeSplashDelayed() {
+        if (!wasScreenOffForWakeSplash || !::webView.isInitialized) return
+        wasScreenOffForWakeSplash = false
+        webView.postDelayed({
+            if (!isFinishing && !isDestroyed && ::webView.isInitialized) {
+                webView.evaluateJavascript(
+                    "window.dispatchEvent(new CustomEvent('marse-wake-splash', { detail: { reason: 'standby' } }));",
+                    null
+                )
+            }
+        }, 120L)
+    }
+
     override fun onDestroy() {
         unregisterUnlockReceiver()
+        unregisterScreenWakeReceiver()
         super.onDestroy()
     }
 
@@ -207,6 +265,7 @@ class MainActivity : AppCompatActivity() {
         }
 
         setContentView(webView)
+        registerScreenWakeReceiver()
         if (!isTvHardware) {
             ViewCompat.requestApplyInsets(webView)
         }
@@ -236,6 +295,9 @@ class MainActivity : AppCompatActivity() {
                 "window.dispatchEvent(new CustomEvent('marse-launcher-status-changed'));",
                 null
             )
+            if (wasScreenOffForWakeSplash) {
+                dispatchWakeSplashDelayed()
+            }
             webView.requestFocus()
         }
     }

@@ -4,7 +4,6 @@ import {
   ChevronLeft,
   ChevronRight,
   Clock,
-  Cloud,
   Globe2,
   ListChecks,
   MapPin,
@@ -31,6 +30,7 @@ import {
   TvControlsCard,
 } from './ComfortWidgets';
 import { TvTextInput } from './TvTextInput';
+import { WeatherGlyph } from './WeatherGlyph';
 
 interface WidgetDeckProps {
   widgets: WidgetInstance[];
@@ -91,10 +91,10 @@ function WeatherCard({
             <span className="truncate">{liveWeather.name}</span>
           </button>
         </div>
-        <Cloud className="w-5 h-5 text-zinc-300 shrink-0" aria-hidden="true" />
+        <WeatherGlyph code={liveWeather.weatherCode} size="md" />
       </div>
 
-      <div className="my-4 flex items-baseline justify-between gap-4">
+      <div className="my-3.5 flex items-baseline justify-between gap-4">
         <span
           className={`font-display font-medium tracking-tight text-white tabular-nums ${
             seniorMode ? 'text-5xl' : 'text-4xl'
@@ -110,15 +110,32 @@ function WeatherCard({
         </div>
       </div>
 
-      <div className="grid grid-cols-3 gap-2 pt-3 border-t border-white/[0.08]">
-        {liveWeather.forecast.map((slot) => (
-          <div key={slot.time} className="text-center">
-            <p className="text-xs text-zinc-400 tabular-nums">{slot.time}</p>
-            <p className="mt-0.5 text-sm font-medium text-zinc-100 tabular-nums">
-              {slot.tempC}°
-            </p>
+      <div className="space-y-2.5 pt-3 border-t border-white/[0.08]">
+        <div className="grid grid-cols-3 gap-2">
+          {liveWeather.forecast.map((slot) => (
+            <div key={slot.time} className="text-center">
+              <p className="text-[11px] text-zinc-400 tabular-nums">{slot.time}</p>
+              <p className="mt-0.5 text-sm font-medium text-zinc-100 tabular-nums">
+                {slot.tempC}°
+              </p>
+            </div>
+          ))}
+        </div>
+
+        {liveWeather.dailyForecast.length > 0 && (
+          <div className="grid grid-cols-3 gap-2 pt-2.5 border-t border-white/[0.07]">
+            {liveWeather.dailyForecast.slice(0, 3).map((day) => (
+              <div key={day.date} className="flex flex-col items-center gap-0.5 text-center">
+                <span className="text-[11px] text-zinc-400 font-medium">{day.dayLabel}</span>
+                <WeatherGlyph code={day.weatherCode} size="sm" />
+                <span className="text-[11px] tabular-nums text-zinc-200">
+                  <span className="font-semibold text-white">{day.maxTempC}°</span>{' '}
+                  <span className="text-zinc-500">{day.minTempC}°</span>
+                </span>
+              </div>
+            ))}
           </div>
-        ))}
+        )}
       </div>
     </div>
   );
