@@ -17,7 +17,12 @@ import {
   X,
 } from 'lucide-react';
 import { SLEEP_END_ACTION_LABELS } from '../data/catalog';
-import { syncNativeVolumeIfAvailable } from '../logic/androidBridge';
+import { getNativeBridge, syncNativeVolumeIfAvailable } from '../logic/androidBridge';
+import {
+  cancelNativeTvSleepTimer,
+  readNativeSleepTimerState,
+  scheduleNativeTvSleepTimer,
+} from '../logic/systemTools';
 import {
   ReminderEntry,
   SleepEndAction,
@@ -37,7 +42,7 @@ function formatTimerClock(sec: number): string {
 }
 
 const SLEEP_PRESETS = [15, 30, 45, 60, 90, 120];
-const SLEEP_ACTIONS: SleepEndAction[] = ['sleep', 'screenOff', 'fadeSleep'];
+const SLEEP_ACTIONS: SleepEndAction[] = ['sleep', 'fadeSleep', 'screenOff'];
 
 export function SleepTimerCard({
   widget,
@@ -48,17 +53,43 @@ export function SleepTimerCard({
   widget: WidgetInstance;
   seniorMode: boolean;
   onUpdate: (patch: Partial<WidgetConfig>) => void;
-  onTriggerScreenOff: (reason: string) => void;
+  onTriggerScreenOff: (reason: string, action?: SleepEndAction) => void;
 }) {
   const presetMinutes = widget.config.presetMinutes ?? 30;
   const endAction: SleepEndAction = widget.config.endAction ?? 'sleep';
-  const [remainingSec, setRemainingSec] = useState(presetMinutes * 60);
-  const [running, setRunning] = useState(false);
+  const [remainingSec, setRemainingSec] = useState(() => {
+    const nativeState = readNativeSleepTimerState();
+    return nativeState?.running ? nativeState.remainingSec : presetMinutes * 60;
+  });
+  const [running, setRunning] = useState(() => {
+    const nativeState = readNativeSleepTimerState();
+    return Boolean(nativeState?.running);
+  });
 
+  // Keep UI countdown synced with the native Android TV background timer when returning from apps
   useEffect(() => {
-    setRemainingSec(presetMinutes * 60);
-    setRunning(false);
-  }, [presetMinutes]);
+    const syncFromNative = () => {
+      const nativeState = readNativeSleepTimerState();
+      if (!nativeState) return;
+      if (nativeState.running) {
+        setRemainingSec(nativeState.remainingSec);
+        setRunning(true);
+      } else {
+        setRunning(false);
+      }
+    };
+    const handleVisibility = () => {
+      if (document.visibilityState === 'visible') {
+        syncFromNative();
+      }
+    };
+    window.addEventListener('focus', syncFromNative);
+    document.addEventListener('visibilitychange', handleVisibility);
+    return () => {
+      window.removeEventListener('focus', syncFromNative);
+      document.removeEventListener('visibilitychange', handleVisibility);
+    };
+  }, []);
 
   useEffect(() => {
     if (!running) return;
@@ -66,7 +97,11 @@ export function SleepTimerCard({
       setRemainingSec((prev) => {
         if (prev <= 1) {
           setRunning(false);
-          onTriggerScreenOff(SLEEP_END_ACTION_LABELS[endAction]);
+          // On native Android TV, the background Kotlin scheduler already executes standby;
+          // in web preview (no bridge), trigger the preview fallback directly.
+          if (!getNativeBridge()) {
+            onTriggerScreenOff(SLEEP_END_ACTION_LABELS[endAction], endAction);
+          }
           return 0;
         }
         return prev - 1;
@@ -75,14 +110,58 @@ export function SleepTimerCard({
     return () => window.clearInterval(timer);
   }, [running, endAction, onTriggerScreenOff]);
 
+  const handleSelectPreset = (min: number) => {
+    onUpdate({ presetMinutes: min });
+    const nextSec = min * 60;
+    setRemainingSec(nextSec);
+    if (running) {
+      scheduleNativeTvSleepTimer(nextSec, endAction);
+    } else {
+      cancelNativeTvSleepTimer();
+    }
+  };
+
   const adjustMinutes = (deltaMin: number) => {
-    setRemainingSec((prev) => Math.max(60, Math.min(180 * 60, prev + deltaMin * 60)));
+    setRemainingSec((prev) => {
+      const next = Math.max(60, Math.min(180 * 60, prev + deltaMin * 60));
+      if (running) {
+        scheduleNativeTvSleepTimer(next, endAction);
+      }
+      return next;
+    });
   };
 
   const cycleEndAction = () => {
     const idx = SLEEP_ACTIONS.indexOf(endAction);
     const next = SLEEP_ACTIONS[(idx + 1) % SLEEP_ACTIONS.length];
     onUpdate({ endAction: next });
+    if (running && remainingSec > 0) {
+      scheduleNativeTvSleepTimer(remainingSec, next);
+    }
+  };
+
+  const handleToggleRunning = () => {
+    if (running) {
+      setRunning(false);
+      cancelNativeTvSleepTimer();
+    } else {
+      const nextSec = remainingSec > 0 ? remainingSec : presetMinutes * 60;
+      setRemainingSec(nextSec);
+      setRunning(true);
+      scheduleNativeTvSleepTimer(nextSec, endAction);
+    }
+  };
+
+  const handleReset = () => {
+    setRunning(false);
+    cancelNativeTvSleepTimer();
+    setRemainingSec(presetMinutes * 60);
+  };
+
+  const handleSleepNow = () => {
+    setRunning(false);
+    cancelNativeTvSleepTimer();
+    onTriggerScreenOff(SLEEP_END_ACTION_LABELS[endAction], endAction);
   };
 
   return (
@@ -94,10 +173,12 @@ export function SleepTimerCard({
           </p>
           <p className="mt-0.5 text-xs text-zinc-300">
             {running
-              ? `Aktívny · ${SLEEP_END_ACTION_LABELS[endAction]}`
+              ? `Aktívny aj na pozadí · ${SLEEP_END_ACTION_LABELS[endAction]}`
               : remainingSec === 0
                 ? 'Časovač skončil'
-                : 'Automatické vypnutie'}
+                : endAction === 'screenOff'
+                  ? 'Len zhasnutie obrazu'
+                  : 'Pohotovostný režim (rýchly štart)'}
           </p>
         </div>
         <Timer className="w-5 h-5 text-zinc-300 shrink-0" aria-hidden="true" />
@@ -143,7 +224,7 @@ export function SleepTimerCard({
               key={min}
               type="button"
               data-tv-id={`sleep-preset-${min}`}
-              onClick={() => onUpdate({ presetMinutes: min })}
+              onClick={() => handleSelectPreset(min)}
               aria-label={`Nastaviť časovač vypnutia na ${min} minút`}
               className={`tv-focusable py-1.5 text-xs font-medium rounded-md tabular-nums ${
                 active
@@ -174,8 +255,8 @@ export function SleepTimerCard({
         <button
           type="button"
           data-tv-id={`sleep-toggle-${widget.id}`}
-          onClick={() => setRunning((r) => !r)}
-          className={`tv-focusable flex-1 font-medium rounded-lg ${
+          onClick={handleToggleRunning}
+          className={`tv-focusable flex-1 font-medium rounded-lg whitespace-nowrap ${
             seniorMode ? 'py-2.5 px-3 text-sm' : 'py-2 px-3 text-xs'
           } ${
             running
@@ -183,15 +264,25 @@ export function SleepTimerCard({
               : 'bg-white/[0.12] text-white hover:bg-white/[0.2]'
           }`}
         >
-          {running ? 'Pozastaviť odpočet' : 'Spustiť časovač'}
+          {running ? 'Pozastaviť' : 'Spustiť časovač'}
+        </button>
+        <button
+          type="button"
+          data-tv-id={`sleep-now-${widget.id}`}
+          onClick={handleSleepNow}
+          aria-label="Uspať televízor okamžite do pohotovostného režimu"
+          title="Uspať TV teraz (rýchly štart)"
+          className={`tv-focusable rounded-lg bg-white/[0.07] text-zinc-200 hover:text-white hover:bg-white/[0.16] inline-flex items-center gap-1.5 whitespace-nowrap ${
+            seniorMode ? 'px-3 py-2.5 text-sm' : 'px-2.5 py-2 text-xs'
+          }`}
+        >
+          <Power className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
+          <span>Teraz</span>
         </button>
         <button
           type="button"
           data-tv-id={`sleep-reset-${widget.id}`}
-          onClick={() => {
-            setRunning(false);
-            setRemainingSec(presetMinutes * 60);
-          }}
+          onClick={handleReset}
           aria-label="Resetovať časovač vypnutia"
           className={`tv-focusable rounded-lg bg-white/[0.07] text-zinc-200 hover:text-white hover:bg-white/[0.15] inline-flex items-center gap-1.5 ${
             seniorMode ? 'px-3 py-2.5 text-sm' : 'p-2'

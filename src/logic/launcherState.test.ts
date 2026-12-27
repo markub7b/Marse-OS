@@ -27,7 +27,7 @@ import {
   updateWidgetConfig,
 } from './launcherState';
 import { parseNativeAppsJson } from './androidBridge';
-import { findNextSpatialFocus, SpatialRect } from './dpadNavigation';
+import { findNextModalListIndex, findNextSpatialFocus, SpatialRect } from './dpadNavigation';
 
 test('favorite apps can be added without duplicates, reordered, and removed', () => {
   const initial = createInitialState();
@@ -332,5 +332,28 @@ test('spatial D-pad ArrowDown reaches horizontally offset button in the immediat
   ];
   assert.equal(findNextSpatialFocus('row1-left-btn', settingsLayout, 'ArrowDown'), 'row2-right-toggle');
 });
+
+test('findNextModalListIndex scrolls deterministically across 2-column app grids and 1-column widget lists', () => {
+  // 2-column grid of 11 items (odd last row)
+  assert.deepEqual(findNextModalListIndex(0, 11, 2, 'ArrowRight'), { kind: 'index', index: 1 });
+  assert.deepEqual(findNextModalListIndex(1, 11, 2, 'ArrowRight'), { kind: 'stay' });
+  assert.deepEqual(findNextModalListIndex(0, 11, 2, 'ArrowLeft'), { kind: 'stay' });
+  assert.deepEqual(findNextModalListIndex(1, 11, 2, 'ArrowLeft'), { kind: 'index', index: 0 });
+  assert.deepEqual(findNextModalListIndex(0, 11, 2, 'ArrowDown'), { kind: 'index', index: 2 });
+  assert.deepEqual(findNextModalListIndex(1, 11, 2, 'ArrowDown'), { kind: 'index', index: 3 });
+  // From row 4 col 1 (index 9), ArrowDown snaps to the sole item on last row (index 10)
+  assert.deepEqual(findNextModalListIndex(9, 11, 2, 'ArrowDown'), { kind: 'index', index: 10 });
+  // From last row (index 10), ArrowDown exits to footer Hotovo button
+  assert.deepEqual(findNextModalListIndex(10, 11, 2, 'ArrowDown'), { kind: 'exit-bottom' });
+  // From row 0, ArrowUp exits cleanly to modal search/filter header
+  assert.deepEqual(findNextModalListIndex(0, 11, 2, 'ArrowUp'), { kind: 'exit-top' });
+  assert.deepEqual(findNextModalListIndex(1, 11, 2, 'ArrowUp'), { kind: 'exit-top' });
+
+  // 1-column widget list of 9 items
+  assert.deepEqual(findNextModalListIndex(0, 9, 1, 'ArrowDown'), { kind: 'index', index: 1 });
+  assert.deepEqual(findNextModalListIndex(8, 9, 1, 'ArrowDown'), { kind: 'exit-bottom' });
+  assert.deepEqual(findNextModalListIndex(0, 9, 1, 'ArrowUp'), { kind: 'exit-top' });
+});
+
 
 

@@ -14,19 +14,26 @@ interface CursorRect {
 interface TvFocusCursorProps {
   highContrast: boolean;
   onAccentChange?: (accentHex: string | null) => void;
+  onFocusedIdChange?: (tvId: string | null) => void;
 }
 
 const DEFAULT_ACCENT = '#E2E8F0';
 
 /**
  * Flagship GPU-composited floating focus frame for Android TV.
- * - Glides smoothly across [data-tv-id] elements via translate3d spring physics.
- * - Adapts its outer aura subtly to the focused element's data-tv-accent color
- *   while maintaining a crisp pearl-white rim (and ice-platinum in high-contrast
- *   mode, completely avoiding harsh yellow outlines).
- * - Syncs accurately with lifted tile transforms so the rim hugs scaled tiles cleanly.
+ * - Sits at z-[70] so it renders cleanly ABOVE modals (z-50) as well as the Home Stage.
+ * - Tracks inner scrollable containers via capture-phase scroll listeners so scrolling
+ *   inside picker modals keeps the luminous frame locked to the focused row in real time.
+ * - Computes concentric outer border-radius (r_outer = r_inner + pad) and emits focused
+ *   app accent + tvId to power the Living Ambilight & Cinema Hero Spotlight.
+ * - Zero yellow outlines anywhere — pure pearl-white + app accent aura (or Arctic White +
+ *   Ice-Sky double rim in Senior/High-Contrast mode).
  */
-export function TvFocusCursor({ highContrast, onAccentChange }: TvFocusCursorProps) {
+export function TvFocusCursor({
+  highContrast,
+  onAccentChange,
+  onFocusedIdChange,
+}: TvFocusCursorProps) {
   const [rect, setRect] = useState<CursorRect>({
     left: 0,
     top: 0,
@@ -41,13 +48,16 @@ export function TvFocusCursor({ highContrast, onAccentChange }: TvFocusCursorPro
   const settleTimerRef = useRef<number | null>(null);
   const activeElRef = useRef<HTMLElement | null>(null);
   const onAccentChangeRef = useRef(onAccentChange);
+  const onFocusedIdChangeRef = useRef(onFocusedIdChange);
   onAccentChangeRef.current = onAccentChange;
+  onFocusedIdChangeRef.current = onFocusedIdChange;
 
   useEffect(() => {
     const measureAndApply = (el: HTMLElement | null) => {
       if (!el || !el.isConnected || !el.hasAttribute('data-tv-id')) {
         setRect((prev) => (prev.visible ? { ...prev, visible: false } : prev));
         onAccentChangeRef.current?.(null);
+        onFocusedIdChangeRef.current?.(null);
         return;
       }
       const box = el.getBoundingClientRect();
@@ -55,6 +65,17 @@ export function TvFocusCursor({ highContrast, onAccentChange }: TvFocusCursorPro
         setRect((prev) => (prev.visible ? { ...prev, visible: false } : prev));
         return;
       }
+
+      // If element lives inside a scrollable modal container, clip visibility gracefully
+      const scrollHost = el.closest<HTMLElement>('[data-tv-scroll-container="true"]');
+      if (scrollHost) {
+        const hostBox = scrollHost.getBoundingClientRect();
+        if (box.bottom < hostBox.top + 4 || box.top > hostBox.bottom - 4) {
+          setRect((prev) => (prev.visible ? { ...prev, visible: false } : prev));
+          return;
+        }
+      }
+
       const rawRadius = Number.parseFloat(window.getComputedStyle(el).borderRadius || '16');
       const accent = el.dataset.tvAccent || DEFAULT_ACCENT;
       const isTile = el.classList.contains('tv-tile');
@@ -74,6 +95,7 @@ export function TvFocusCursor({ highContrast, onAccentChange }: TvFocusCursorPro
         visible: true,
       });
       onAccentChangeRef.current?.(el.dataset.tvAccent || null);
+      onFocusedIdChangeRef.current?.(el.dataset.tvId || null);
     };
 
     const resizeObserver =
@@ -106,12 +128,12 @@ export function TvFocusCursor({ highContrast, onAccentChange }: TvFocusCursorPro
         rafRef.current = null;
         measureAndApply(el);
         if (scheduleSettle && el) {
-          // Re-sync cleanly once tile scale-up or view entrance finishes so rim hugs tightly
+          // Re-sync cleanly once tile parallax lift or smooth scroll settles
           settleTimerRef.current = window.setTimeout(() => {
             if (activeElRef.current === el) {
               measureAndApply(el);
             }
-          }, 210);
+          }, 220);
         }
       });
     };
@@ -138,6 +160,17 @@ export function TvFocusCursor({ highContrast, onAccentChange }: TvFocusCursorPro
       syncToElement(tvEl, true);
     };
 
+    // Fast RAF sync during scroll (both window and inner modal containers via capture)
+    const handleScroll = () => {
+      if (rafRef.current !== null) return;
+      rafRef.current = window.requestAnimationFrame(() => {
+        rafRef.current = null;
+        const current = document.activeElement as HTMLElement | null;
+        const tvEl = current?.closest<HTMLElement>('[data-tv-id]') ?? activeElRef.current;
+        measureAndApply(tvEl);
+      });
+    };
+
     const handlePointerDown = (e: PointerEvent) => {
       const target = e.target as HTMLElement | null;
       if (!target?.closest('[data-tv-id]')) {
@@ -149,7 +182,7 @@ export function TvFocusCursor({ highContrast, onAccentChange }: TvFocusCursorPro
 
     document.addEventListener('focusin', handleFocusIn, true);
     document.addEventListener('focusout', handleFocusOut, true);
-    window.addEventListener('scroll', handleRefresh, { passive: true });
+    document.addEventListener('scroll', handleScroll, { passive: true, capture: true });
     window.addEventListener('resize', handleRefresh, { passive: true });
     window.addEventListener('marse-tv-focus-refresh', handleRefresh);
     window.addEventListener('pointerdown', handlePointerDown, { passive: true });
@@ -162,7 +195,7 @@ export function TvFocusCursor({ highContrast, onAccentChange }: TvFocusCursorPro
       resizeObserver?.disconnect();
       document.removeEventListener('focusin', handleFocusIn, true);
       document.removeEventListener('focusout', handleFocusOut, true);
-      window.removeEventListener('scroll', handleRefresh);
+      document.removeEventListener('scroll', handleScroll, true);
       window.removeEventListener('resize', handleRefresh);
       window.removeEventListener('marse-tv-focus-refresh', handleRefresh);
       window.removeEventListener('pointerdown', handlePointerDown);
@@ -172,16 +205,16 @@ export function TvFocusCursor({ highContrast, onAccentChange }: TvFocusCursorPro
   if (!rect.visible) return null;
 
   const boxShadow = highContrast
-    ? '0 0 0 2px rgba(125, 211, 252, 0.72), 0 0 28px rgba(186, 230, 253, 0.34)'
+    ? '0 0 0 2px rgba(125, 211, 252, 0.78), 0 0 32px rgba(186, 230, 253, 0.36)'
     : rect.isTile
-      ? `0 0 0 1px rgba(255, 255, 255, 0.22), 0 0 34px ${rect.accent}52`
-      : '0 0 0 1px rgba(255, 255, 255, 0.16), 0 0 22px rgba(255, 255, 255, 0.22)';
+      ? `0 0 0 1px rgba(255, 255, 255, 0.30), 0 0 42px ${rect.accent}68, 0 10px 28px -8px ${rect.accent}42`
+      : '0 0 0 1px rgba(255, 255, 255, 0.20), 0 0 24px rgba(255, 255, 255, 0.24)';
 
   return (
     <div
       aria-hidden="true"
       data-testid="tv-focus-cursor"
-      className={`marse-focus-cursor fixed top-0 left-0 z-40 pointer-events-none ${
+      className={`marse-focus-cursor fixed top-0 left-0 z-[70] pointer-events-none ${
         highContrast ? 'border-[3px] border-white' : 'border-[2px] border-white/95'
       }`}
       style={{

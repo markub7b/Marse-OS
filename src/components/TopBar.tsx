@@ -51,7 +51,7 @@ export function TopBar({
   }, [activeTab]);
 
   return (
-    <header className="marse-tv-header relative z-20 flex items-center justify-between gap-2 sm:gap-8 px-4 sm:px-10 lg:px-14 h-16 sm:h-[76px] border-b border-white/[0.08]">
+    <header className="marse-tv-header relative z-20 flex items-center justify-between gap-2 sm:gap-8 px-4 sm:px-10 lg:px-14 h-16 sm:h-[78px] border-b border-white/[0.08]">
       {/* Zone 1: Single-line brand wordmark */}
       <button
         type="button"
@@ -61,19 +61,30 @@ export function TopBar({
       >
         <span
           aria-hidden="true"
-          className="w-7 h-7 rounded-lg bg-gradient-to-br from-white to-zinc-300 text-zinc-950 font-display text-sm font-bold flex items-center justify-center shadow-[0_4px_14px_rgba(255,255,255,0.22)]"
+          className="w-7 h-7 rounded-lg bg-gradient-to-br from-white via-zinc-100 to-zinc-300 text-zinc-950 font-display text-sm font-bold flex items-center justify-center shadow-[0_6px_18px_rgba(255,255,255,0.24)]"
         >
           M
         </span>
         <span>Marse OS</span>
       </button>
 
-      {/* Zone 2: Clean typographic navigation links with gliding luminous indicator */}
+      {/* Zone 2: Clean typographic navigation links with gliding glass pill indicator */}
       <nav
         ref={navRef}
         aria-label="Hlavná navigácia"
-        className="relative flex items-center gap-3 sm:gap-8 h-full"
+        className="relative flex items-center gap-1.5 sm:gap-2 p-1 rounded-2xl bg-white/[0.04] border border-white/[0.08]"
       >
+        {/* Gliding active frosted glass pill */}
+        <span
+          aria-hidden="true"
+          className="marse-nav-pill pointer-events-none absolute top-1 bottom-1 left-0 rounded-xl bg-white/[0.12] border border-white/[0.16] shadow-[0_6px_20px_-6px_rgba(255,255,255,0.25)]"
+          style={{
+            width: `${indicator.width}px`,
+            opacity: indicator.ready ? 1 : 0,
+            transform: `translate3d(${indicator.left}px, 0, 0)`,
+          }}
+        />
+
         {NAV_ITEMS.map((item) => {
           const isActive = activeTab === item.id;
           return (
@@ -86,7 +97,7 @@ export function TopBar({
               data-tv-id={`nav-${item.id}`}
               aria-current={isActive ? 'page' : undefined}
               onClick={() => onTabChange(item.id)}
-              className={`tv-focusable relative py-2 px-2 text-xs sm:text-sm font-medium whitespace-nowrap shrink-0 rounded-lg transition-colors ${
+              className={`tv-focusable relative z-10 py-2 px-3 sm:px-4 text-xs sm:text-sm font-medium whitespace-nowrap shrink-0 rounded-xl transition-colors ${
                 isActive ? 'text-white' : 'text-zinc-400 hover:text-zinc-200'
               }`}
             >
@@ -94,16 +105,6 @@ export function TopBar({
             </button>
           );
         })}
-
-        <span
-          aria-hidden="true"
-          className="marse-nav-indicator pointer-events-none absolute bottom-0 left-0 h-[2.5px] rounded-full bg-white shadow-[0_0_14px_rgba(255,255,255,0.75)]"
-          style={{
-            width: `${indicator.width}px`,
-            opacity: indicator.ready ? 1 : 0,
-            transform: `translate3d(${indicator.left}px, 0, 0)`,
-          }}
-        />
       </nav>
 
       {/* Zone 3: Single primary contextual action */}

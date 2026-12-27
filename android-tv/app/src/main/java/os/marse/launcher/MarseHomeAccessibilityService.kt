@@ -4,19 +4,41 @@ import android.accessibilityservice.AccessibilityService
 import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager
+import android.os.Build
 import android.os.SystemClock
 import android.view.accessibility.AccessibilityEvent
+import java.lang.ref.WeakReference
 
 /**
- * Lightweight Home-button override service for Android TV & Google TV devices (e.g. TCL)
- * where the manufacturer hides the native Default Home App setting.
+ * Lightweight Home-button override & instant standby helper service for Android TV & Google TV
+ * devices (e.g. TCL) where the manufacturer hides the native Default Home App setting.
  *
- * When enabled by the user in Android TV Accessibility Settings, detects when the stock TV
- * launcher enters foreground and redirects immediately to Marse OS.
+ * When enabled by the user in Android TV Accessibility Settings:
+ * - Detects when the stock TV launcher enters foreground and redirects immediately to Marse OS.
+ * - Provides a zero-ADB fallback to put the TV into instant Quick-Start Standby (screen sleep).
  */
 class MarseHomeAccessibilityService : AccessibilityService() {
 
     private var lastRedirectElapsedMs: Long = 0L
+
+    override fun onServiceConnected() {
+        super.onServiceConnected()
+        activeInstance = WeakReference(this)
+    }
+
+    override fun onUnbind(intent: Intent?): Boolean {
+        if (activeInstance?.get() === this) {
+            activeInstance = null
+        }
+        return super.onUnbind(intent)
+    }
+
+    override fun onDestroy() {
+        if (activeInstance?.get() === this) {
+            activeInstance = null
+        }
+        super.onDestroy()
+    }
 
     override fun onAccessibilityEvent(event: AccessibilityEvent?) {
         if (event == null || event.eventType != AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED) {
@@ -89,6 +111,23 @@ class MarseHomeAccessibilityService : AccessibilityService() {
         const val PREFS_NAME = "marse_launcher_prefs"
         const val KEY_HOME_OVERRIDE_ENABLED = "home_override_enabled"
         private const val REDIRECT_COOLDOWN_MS = 650L
+
+        @Volatile
+        private var activeInstance: WeakReference<MarseHomeAccessibilityService>? = null
+
+        /**
+         * Puts the TV/device into instant Quick-Start Standby (same as remote Power press,
+         * never a cold power-off/reboot) on Android 9+ without requiring ADB.
+         */
+        fun sleepScreenNow(): Boolean {
+            if (Build.VERSION.SDK_INT < Build.VERSION_CODES.P) return false
+            val service = activeInstance?.get() ?: return false
+            return try {
+                service.performGlobalAction(GLOBAL_ACTION_LOCK_SCREEN)
+            } catch (e: Exception) {
+                false
+            }
+        }
 
         private val KNOWN_STOCK_TV_LAUNCHERS = setOf(
             "com.google.android.tvlauncher",

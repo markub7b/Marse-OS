@@ -25,6 +25,7 @@ import android.os.Build
 import android.os.Bundle
 import android.os.Environment
 import android.os.StatFs
+import android.os.SystemClock
 import android.provider.MediaStore
 import android.provider.Settings
 import android.util.Base64
@@ -52,6 +53,8 @@ import java.io.FileOutputStream
 import java.net.HttpURLConnection
 import java.net.URL
 import java.util.concurrent.Executors
+import java.util.concurrent.ScheduledFuture
+import java.util.concurrent.TimeUnit
 
 class MainActivity : AppCompatActivity() {
 
@@ -247,9 +250,16 @@ class MarseAndroidBridge(
     private val executor = Executors.newSingleThreadExecutor()
     private val appCacheExecutor = Executors.newSingleThreadExecutor()
     private val adbExecutor = Executors.newSingleThreadExecutor()
+    private val sleepScheduler = Executors.newSingleThreadScheduledExecutor()
     private val adbClient = LocalAdbClient(context)
     @Volatile
     private var cachedAppsJson: String? = null
+    @Volatile
+    private var sleepFuture: ScheduledFuture<*>? = null
+    @Volatile
+    private var sleepTargetElapsedMs: Long = 0L
+    @Volatile
+    private var sleepScheduledAction: String = "sleep"
     private var torchEnabled: Boolean = false
 
     fun warmInstalledAppsCache() {
@@ -1314,6 +1324,177 @@ class MarseAndroidBridge(
                 emitAdbError(requestId, res.error)
             }
         }
+    }
+
+    /**
+     * Schedules a real background Android TV Sleep Timer that continues ticking even when
+     * the user opens Netflix, YouTube, Magio TV, or Kodi. When it expires, puts the TV
+     * into instant Quick-Start Standby (like pressing Power on the remote — NEVER cold boot).
+     */
+    @JavascriptInterface
+    fun scheduleTvSleepTimer(delaySeconds: Int, action: String, host: String, port: Int): Boolean {
+        val safeDelay = delaySeconds.coerceIn(1, 12 * 3600)
+        val cleanAction = when (action.trim()) {
+            "fadeSleep" -> "fadeSleep"
+            "screenOff" -> "screenOff"
+            else -> "sleep"
+        }
+        val cleanHost = host.trim().ifEmpty { "127.0.0.1" }
+        val cleanPort = port.coerceIn(1, 65535)
+
+        synchronized(this) {
+            sleepFuture?.cancel(false)
+            sleepScheduledAction = cleanAction
+            sleepTargetElapsedMs = SystemClock.elapsedRealtime() + safeDelay * 1000L
+            sleepFuture = sleepScheduler.schedule({
+                sleepTargetElapsedMs = 0L
+                val result = performHardwareStandby(cleanAction, cleanHost, cleanPort)
+                val payload = JSONObject().apply {
+                    put("requestId", "scheduled-timer")
+                    put("action", cleanAction)
+                    put("ok", result.first)
+                    put("usedHardwareStandby", result.first && cleanAction != "screenOff")
+                    put("message", result.second)
+                }
+                emitNativeEvent("marse-sleep-result", payload)
+            }, safeDelay.toLong(), TimeUnit.SECONDS)
+        }
+        return true
+    }
+
+    @JavascriptInterface
+    fun cancelTvSleepTimer(): Boolean {
+        synchronized(this) {
+            sleepFuture?.cancel(false)
+            sleepFuture = null
+            sleepTargetElapsedMs = 0L
+        }
+        return true
+    }
+
+    @JavascriptInterface
+    fun getTvSleepTimerStateJson(): String {
+        val obj = JSONObject()
+        val future = sleepFuture
+        val target = sleepTargetElapsedMs
+        val now = SystemClock.elapsedRealtime()
+        val active = future != null && !future.isDone && !future.isCancelled && target > now
+        val remainingSec = if (active) ((target - now + 500L) / 1000L).toInt().coerceAtLeast(1) else 0
+        obj.put("running", active)
+        obj.put("remainingSec", remainingSec)
+        obj.put("action", sleepScheduledAction)
+        return obj.toString()
+    }
+
+    /**
+     * Immediately triggers Quick-Start TV Standby (or gentle fade + standby) on demand.
+     * Uses KEYCODE_SLEEP (223) -> KEYCODE_POWER (26) fallback via Local ADB, then
+     * AccessibilityService GLOBAL_ACTION_LOCK_SCREEN, so the TV sleeps cleanly without cold-booting.
+     */
+    @JavascriptInterface
+    fun sleepTvNow(action: String, host: String, port: Int, requestId: String) {
+        val cleanAction = when (action.trim()) {
+            "fadeSleep" -> "fadeSleep"
+            "screenOff" -> "screenOff"
+            else -> "sleep"
+        }
+        val cleanHost = host.trim().ifEmpty { "127.0.0.1" }
+        val cleanPort = port.coerceIn(1, 65535)
+
+        cancelTvSleepTimer()
+
+        adbExecutor.execute {
+            val result = performHardwareStandby(cleanAction, cleanHost, cleanPort)
+            val payload = JSONObject().apply {
+                put("requestId", requestId)
+                put("action", cleanAction)
+                put("ok", result.first)
+                put("usedHardwareStandby", result.first && cleanAction != "screenOff")
+                put("message", result.second)
+            }
+            emitNativeEvent("marse-sleep-result", payload)
+        }
+    }
+
+    private fun performHardwareStandby(action: String, host: String, port: Int): Pair<Boolean, String> {
+        val audio = context.getSystemService(Context.AUDIO_SERVICE) as? AudioManager
+
+        // Gentle volume fade for "Stíšiť a uspať"
+        if (action == "fadeSleep" && audio != null) {
+            try {
+                val startVol = audio.getStreamVolume(AudioManager.STREAM_MUSIC)
+                if (startVol > 0) {
+                    val steps = 4
+                    for (step in 1..steps) {
+                        val nextVol = ((startVol * (steps - step)) / steps).coerceAtLeast(0)
+                        audio.setStreamVolume(AudioManager.STREAM_MUSIC, nextVol, 0)
+                        Thread.sleep(240L)
+                    }
+                }
+            } catch (e: Exception) {
+                // Continue into standby even if volume adjustment is restricted
+            }
+        }
+
+        // Pause active media playback (Netflix / YouTube / Kodi / Spotify) before standby
+        if (action != "screenOff" && audio != null) {
+            try {
+                val now = SystemClock.uptimeMillis()
+                audio.dispatchMediaKeyEvent(KeyEvent(now, now, KeyEvent.ACTION_DOWN, KeyEvent.KEYCODE_MEDIA_PAUSE, 0))
+                audio.dispatchMediaKeyEvent(KeyEvent(now, now, KeyEvent.ACTION_UP, KeyEvent.KEYCODE_MEDIA_PAUSE, 0))
+            } catch (e: Exception) {
+                // Ignore if device restricts media key dispatch
+            }
+        }
+
+        // "Len zhasnúť obrazovku" intentionally keeps hardware alive for background audio + OLED blackout
+        if (action == "screenOff") {
+            return Pair(true, "Obrazovka bola zhasnutá (zvuk a systém zostávajú aktívne).")
+        }
+
+        // Tier 1: Local ADB Quick-Start Standby (KEYCODE_SLEEP 223, never cold shutdown/reboot!)
+        try {
+            val sleepShell =
+                "input keyevent 127; input keyevent 223; sleep 0.6; dumpsys power | grep -E 'mWakefulness=|Display Power: state='"
+            val res = adbClient.runShell(
+                host,
+                port,
+                sleepShell,
+                connectTimeoutMs = 2200,
+                authTimeoutMs = 4500
+            )
+            if (res.ok) {
+                val out = res.output
+                val stillAwake = out.contains("mWakefulness=Awake") &&
+                    !out.contains("Asleep") &&
+                    !out.contains("Dozing") &&
+                    !out.contains("state=OFF")
+                if (stillAwake) {
+                    // Some TCL / Google TV builds sleep only on single remote Power keycode (26 -> Quick-Start Standby)
+                    adbClient.runShell(
+                        host,
+                        port,
+                        "input keyevent 26",
+                        connectTimeoutMs = 2000,
+                        authTimeoutMs = 4000
+                    )
+                }
+                return Pair(true, "Televízor bol uspaný do rýchleho pohotovostného režimu cez lokálne ADB.")
+            }
+        } catch (e: Exception) {
+            // Fall through to Accessibility Service standby
+        }
+
+        // Tier 2: Accessibility Service instant screen lock / standby (zero-ADB fallback on Android 9+)
+        if (MarseHomeAccessibilityService.sleepScreenNow()) {
+            return Pair(true, "Televízor bol uspaný do pohotovostného režimu cez službu prístupnosti.")
+        }
+
+        // Tier 3: Graceful fallback (OLED blackout overlay + hint to connect ADB)
+        return Pair(
+            false,
+            "Na reálne uspanie televízora pripojte lokálne ADB v sekcii Údržba alebo zapnite službu prístupnosti Marse OS. Obrazovka bola zatiaľ zhasnutá."
+        )
     }
 
     private fun emitAdbError(requestId: String, error: String) {

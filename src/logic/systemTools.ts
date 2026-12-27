@@ -346,3 +346,149 @@ export async function runNativeAdbAction(
     error: detail.error,
   };
 }
+
+export const ADB_HOST_STORAGE_KEY = 'marse-os.adb.endpoint.v1';
+
+export function readSavedAdbEndpoint(): { host: string; port: number } {
+  if (typeof window === 'undefined') {
+    return { host: '127.0.0.1', port: 5555 };
+  }
+  try {
+    const raw = window.localStorage.getItem(ADB_HOST_STORAGE_KEY);
+    if (!raw) return { host: '127.0.0.1', port: 5555 };
+    const parsed = JSON.parse(raw) as { host?: string; port?: number };
+    return {
+      host:
+        typeof parsed.host === 'string' && parsed.host.trim()
+          ? parsed.host.trim()
+          : '127.0.0.1',
+      port:
+        typeof parsed.port === 'number' && Number.isFinite(parsed.port)
+          ? Math.max(1, Math.min(65535, Math.round(parsed.port)))
+          : 5555,
+    };
+  } catch {
+    return { host: '127.0.0.1', port: 5555 };
+  }
+}
+
+export interface NativeSleepTimerState {
+  running: boolean;
+  remainingSec: number;
+  action: 'sleep' | 'screenOff' | 'fadeSleep';
+}
+
+export interface NativeSleepTriggerResult {
+  ok: boolean;
+  usedHardwareStandby: boolean;
+  isPreview: boolean;
+  message: string;
+}
+
+export function parseNativeSleepTimerStateJson(rawJson: string): NativeSleepTimerState {
+  const fallback: NativeSleepTimerState = {
+    running: false,
+    remainingSec: 0,
+    action: 'sleep',
+  };
+  if (!rawJson) return fallback;
+  try {
+    const parsed = JSON.parse(rawJson) as Partial<NativeSleepTimerState>;
+    const action =
+      parsed.action === 'fadeSleep' || parsed.action === 'screenOff' ? parsed.action : 'sleep';
+    const remainingSec = Math.max(0, Math.round(Number(parsed.remainingSec) || 0));
+    const running = Boolean(parsed.running) && remainingSec > 0;
+    return { running, remainingSec, action };
+  } catch {
+    return fallback;
+  }
+}
+
+export function readNativeSleepTimerState(): NativeSleepTimerState | null {
+  const bridge = getNativeBridge();
+  if (!bridge || typeof bridge.getTvSleepTimerStateJson !== 'function') {
+    return null;
+  }
+  try {
+    return parseNativeSleepTimerStateJson(bridge.getTvSleepTimerStateJson());
+  } catch {
+    return null;
+  }
+}
+
+export function scheduleNativeTvSleepTimer(
+  delaySeconds: number,
+  action: 'sleep' | 'screenOff' | 'fadeSleep'
+): boolean {
+  const bridge = getNativeBridge();
+  if (!bridge || typeof bridge.scheduleTvSleepTimer !== 'function') {
+    return false;
+  }
+  const { host, port } = readSavedAdbEndpoint();
+  try {
+    return Boolean(bridge.scheduleTvSleepTimer(Math.max(1, Math.round(delaySeconds)), action, host, port));
+  } catch {
+    return false;
+  }
+}
+
+export function cancelNativeTvSleepTimer(): boolean {
+  const bridge = getNativeBridge();
+  if (!bridge || typeof bridge.cancelTvSleepTimer !== 'function') {
+    return false;
+  }
+  try {
+    return Boolean(bridge.cancelTvSleepTimer());
+  } catch {
+    return false;
+  }
+}
+
+export async function triggerNativeTvStandbyNow(
+  action: 'sleep' | 'screenOff' | 'fadeSleep'
+): Promise<NativeSleepTriggerResult> {
+  const bridge = getNativeBridge();
+  if (!bridge || typeof bridge.sleepTvNow !== 'function') {
+    return {
+      ok: true,
+      usedHardwareStandby: false,
+      isPreview: true,
+      message:
+        action === 'screenOff'
+          ? 'Obrazovka bola zhasnutá.'
+          : 'V náhľade prehliadača sa obrazovka stlmila. Na televízore Marse OS uspí TV do rýchleho pohotovostného režimu.',
+    };
+  }
+
+  const { host, port } = readSavedAdbEndpoint();
+  const reqId = `sleep-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`;
+  const detail = await awaitNativeEvent<{
+    requestId?: string;
+    ok?: boolean;
+    usedHardwareStandby?: boolean;
+    message?: string;
+  }>(
+    'marse-sleep-result',
+    reqId,
+    () => bridge.sleepTvNow?.(action, host, port, reqId),
+    12000
+  );
+
+  if (!detail) {
+    return {
+      ok: false,
+      usedHardwareStandby: false,
+      isPreview: false,
+      message:
+        'Nepodarilo sa uspať televízor v časovom limite. Skontrolujte lokálne ADB v sekcii Údržba.',
+    };
+  }
+
+  return {
+    ok: Boolean(detail.ok),
+    usedHardwareStandby: Boolean(detail.usedHardwareStandby),
+    isPreview: false,
+    message: detail.message || '',
+  };
+}
+

@@ -40,6 +40,10 @@ export interface NativeAndroidBridge {
   setStockLauncherDisabled?(disable: boolean, host: string, port: number, requestId: string): void;
   setTvAnimationsFast?(fast: boolean, host: string, port: number, requestId: string): void;
   setPackageEnabledViaAdb?(packageId: string, enabled: boolean, host: string, port: number, requestId: string): void;
+  scheduleTvSleepTimer?(delaySeconds: number, action: string, host: string, port: number): boolean;
+  cancelTvSleepTimer?(): boolean;
+  getTvSleepTimerStateJson?(): string;
+  sleepTvNow?(action: string, host: string, port: number, requestId: string): void;
 }
 
 export interface DefaultLauncherStatus {

@@ -22,7 +22,7 @@ import {
   WEATHER_CITIES,
   WIDGET_CATALOG,
 } from '../data/catalog';
-import { NoteEntry, WidgetConfig, WidgetInstance } from '../types/launcher';
+import { NoteEntry, SleepEndAction, WidgetConfig, WidgetInstance } from '../types/launcher';
 import {
   NightModeCard,
   RemindersCard,
@@ -41,7 +41,7 @@ interface WidgetDeckProps {
   onMoveWidget: (widgetId: string, dir: 'left' | 'right') => void;
   onRemoveWidget: (widgetId: string) => void;
   onUpdateWidgetConfig: (widgetId: string, patch: Partial<WidgetConfig>) => void;
-  onTriggerScreenOff: (reason: string) => void;
+  onTriggerScreenOff: (reason: string, action?: SleepEndAction) => void;
 }
 
 function formatDuration(sec: number): string {

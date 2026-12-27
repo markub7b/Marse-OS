@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { X } from 'lucide-react';
 import {
   CATEGORY_LABELS,
@@ -23,6 +23,33 @@ export function CustomAppModal({ onClose, onSubmit }: CustomAppModalProps) {
   const [accentHex, setAccentHex] = useState(CUSTOM_APP_COLORS[2].accentHex);
   const [icon, setIcon] = useState<AppIconKey>('tv');
   const [error, setError] = useState<string | null>(null);
+  const previousFocusRef = useRef<HTMLElement | null>(null);
+
+  useEffect(() => {
+    previousFocusRef.current = document.activeElement as HTMLElement | null;
+    const prevOverflow = document.body.style.overflow;
+    document.body.style.overflow = 'hidden';
+
+    const rafId = window.requestAnimationFrame(() => {
+      const firstInput = document.querySelector<HTMLElement>('[data-tv-id="custom-app-name-input"]');
+      if (firstInput) {
+        firstInput.focus({ preventScroll: true });
+        window.dispatchEvent(new CustomEvent('marse-tv-focus-refresh'));
+      }
+    });
+
+    return () => {
+      window.cancelAnimationFrame(rafId);
+      document.body.style.overflow = prevOverflow;
+      const prev = previousFocusRef.current;
+      if (prev && prev.isConnected) {
+        window.requestAnimationFrame(() => {
+          prev.focus({ preventScroll: true });
+          window.dispatchEvent(new CustomEvent('marse-tv-focus-refresh'));
+        });
+      }
+    };
+  }, []);
 
   const handleSubmit = (e: React.FormEvent) => {
     e.preventDefault();

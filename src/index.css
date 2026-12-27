@@ -17,7 +17,7 @@
   html,
   body {
     font-family: var(--font-sans);
-    background-color: #050609;
+    background-color: #040508;
     color: #f4f4f5;
     overflow-x: hidden;
     -webkit-tap-highlight-color: transparent;
@@ -50,24 +50,24 @@
   padding-bottom: calc(var(--marse-safe-bottom) + 96px);
 }
 
-/* Obsidian Cinema glass surfaces (fast layered gradients, zero TV GPU blur stalls) */
+/* Obsidian Cinema surfaces (fast layered gradients, zero TV GPU blur stalls) */
 .marse-glass {
-  background: linear-gradient(162deg, rgba(22, 26, 38, 0.92) 0%, rgba(10, 12, 19, 0.96) 100%);
-  border: 1px solid rgba(255, 255, 255, 0.1);
+  background: linear-gradient(162deg, rgba(22, 27, 40, 0.90) 0%, rgba(10, 12, 19, 0.96) 100%);
+  border: 1px solid rgba(255, 255, 255, 0.11);
   box-shadow:
-    inset 0 1px 0 rgba(255, 255, 255, 0.09),
-    0 16px 36px -24px rgba(0, 0, 0, 0.92);
+    inset 0 1px 0 rgba(255, 255, 255, 0.10),
+    0 20px 44px -26px rgba(0, 0, 0, 0.95);
 }
 
 .marse-app-tile {
-  background: linear-gradient(158deg, rgba(24, 28, 42, 0.92) 0%, rgba(10, 12, 19, 0.96) 100%);
+  background: linear-gradient(156deg, rgba(24, 29, 44, 0.90) 0%, rgba(9, 11, 18, 0.96) 100%);
   box-shadow:
-    inset 0 1px 0 rgba(255, 255, 255, 0.12),
-    0 14px 30px -20px rgba(0, 0, 0, 0.94);
+    inset 0 1px 0 rgba(255, 255, 255, 0.14),
+    0 18px 36px -22px rgba(0, 0, 0, 0.96);
 }
 
 .marse-tv-header {
-  background: linear-gradient(180deg, rgba(8, 10, 16, 0.94) 0%, rgba(7, 9, 14, 0.84) 100%);
+  background: linear-gradient(180deg, rgba(6, 8, 13, 0.92) 0%, rgba(6, 8, 13, 0.72) 100%);
 }
 
 /* Subtle backdrop blur on high-DPI phones where touch UI is compact */
@@ -77,9 +77,9 @@
   -webkit-backdrop-filter: blur(12px);
 }
 
-/* Living Ambilight Cinema Backdrop — pure GPU opacity/gradient transition, zero blur */
+/* Living Dual-Layer Ambilight Cinema Backdrop — pure GPU opacity transition */
 .marse-ambilight {
-  transition: opacity 420ms cubic-bezier(0.22, 1, 0.36, 1);
+  transition: opacity 480ms cubic-bezier(0.22, 1, 0.36, 1);
   will-change: opacity;
 }
 
@@ -87,15 +87,15 @@
 .marse-focus-cursor {
   will-change: transform, width, height;
   transition:
-    transform 190ms cubic-bezier(0.2, 1.06, 0.32, 1),
-    width 185ms cubic-bezier(0.22, 1, 0.36, 1),
-    height 185ms cubic-bezier(0.22, 1, 0.36, 1),
+    transform 195ms cubic-bezier(0.2, 1.07, 0.32, 1),
+    width 190ms cubic-bezier(0.22, 1, 0.36, 1),
+    height 190ms cubic-bezier(0.22, 1, 0.36, 1),
     border-radius 160ms ease,
     box-shadow 260ms ease;
 }
 
-/* Gliding active tab indicator in TopBar */
-.marse-nav-indicator {
+/* Gliding active tab glass pill & accent rail in TopBar */
+.marse-nav-pill {
   will-change: transform, width;
   transition:
     transform 240ms cubic-bezier(0.2, 1.08, 0.32, 1),
@@ -127,12 +127,12 @@
   font-size: 120%;
 }
 
-/* Flagship Cinema App Tiles with multi-layer Apple TV parallax lift */
+/* Flagship Cinema App Tiles with 3-Layer Apple TV Parallax + Specular Sweep */
 .tv-tile {
   contain: layout style paint;
   transform: translate3d(0, 0, 0) scale(1);
   will-change: transform;
-  transition: transform 200ms cubic-bezier(0.2, 1.08, 0.32, 1);
+  transition: transform 210ms cubic-bezier(0.2, 1.1, 0.32, 1);
 }
 
 .tv-tile::after {
@@ -144,11 +144,11 @@
   opacity: 0;
   background: linear-gradient(
     145deg,
-    rgba(255, 255, 255, 0.18) 0%,
-    rgba(255, 255, 255, 0.04) 42%,
-    transparent 72%
+    rgba(255, 255, 255, 0.22) 0%,
+    rgba(255, 255, 255, 0.05) 38%,
+    transparent 68%
   );
-  transition: opacity 200ms cubic-bezier(0.22, 1, 0.36, 1);
+  transition: opacity 210ms cubic-bezier(0.22, 1, 0.36, 1);
 }
 
 .tv-tile:hover::after,
@@ -161,18 +161,35 @@
 .tv-tile:focus,
 .tv-tile:focus-visible,
 .tv-tile[data-tv-focused="true"] {
-  transform: translate3d(0, -5px, 0) scale(1.045);
-  z-index: 6;
+  transform: translate3d(0, -7px, 0) scale(1.052);
+  z-index: 8;
 }
 
 .tv-tile:active {
   transform: translate3d(0, -1px, 0) scale(0.985);
 }
 
-/* Independent inner icon parallax lift when tile is focused */
+/* Brand radiance bloom inside each cinema tile */
+.tv-tile-bloom {
+  opacity: 0.56;
+  transform: scale(1);
+  transition:
+    opacity 240ms cubic-bezier(0.22, 1, 0.36, 1),
+    transform 260ms cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+.tv-tile:hover .tv-tile-bloom,
+.tv-tile:focus .tv-tile-bloom,
+.tv-tile:focus-visible .tv-tile-bloom,
+.tv-tile[data-tv-focused="true"] .tv-tile-bloom {
+  opacity: 1;
+  transform: scale(1.12);
+}
+
+/* Independent inner icon pedestal parallax lift */
 .tv-tile-icon {
   transform: translate3d(0, 0, 0) scale(1);
-  transition: transform 220ms cubic-bezier(0.2, 1.1, 0.32, 1);
+  transition: transform 230ms cubic-bezier(0.2, 1.12, 0.32, 1);
   will-change: transform;
 }
 
@@ -180,13 +197,57 @@
 .tv-tile:focus .tv-tile-icon,
 .tv-tile:focus-visible .tv-tile-icon,
 .tv-tile[data-tv-focused="true"] .tv-tile-icon {
-  transform: translate3d(0, -3px, 0) scale(1.08);
+  transform: translate3d(0, -4px, 0) scale(1.1);
+}
+
+/* Diagonal specular glass light sweep on tile focus (pure GPU translate3d) */
+@keyframes marse-tile-sheen {
+  0% {
+    opacity: 0;
+    transform: translate3d(-125%, 0, 0) skewX(-22deg);
+  }
+  25% {
+    opacity: 0.72;
+  }
+  100% {
+    opacity: 0;
+    transform: translate3d(220%, 0, 0) skewX(-22deg);
+  }
+}
+
+.tv-tile-sheen {
+  opacity: 0;
+  transform: translate3d(-125%, 0, 0) skewX(-22deg);
+  will-change: transform, opacity;
+}
+
+.tv-tile:focus .tv-tile-sheen,
+.tv-tile:focus-visible .tv-tile-sheen,
+.tv-tile[data-tv-focused="true"] .tv-tile-sheen {
+  animation: marse-tile-sheen 520ms cubic-bezier(0.22, 1, 0.36, 1) forwards;
+}
+
+/* Subtle "Otvoriť" whisper cue revealed only on active focus */
+.tv-tile-whisper {
+  opacity: 0;
+  transform: translate3d(-4px, 0, 0);
+  transition:
+    opacity 190ms cubic-bezier(0.22, 1, 0.36, 1),
+    transform 210ms cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+.tv-tile:hover .tv-tile-whisper,
+.tv-tile:focus .tv-tile-whisper,
+.tv-tile:focus-visible .tv-tile-whisper,
+.tv-tile[data-tv-focused="true"] .tv-tile-whisper {
+  opacity: 0.92;
+  transform: translate3d(0, 0, 0);
 }
 
 /* Bottom ambient accent shimmer line on focused cinema tiles */
 .tv-tile-accent-bar {
   opacity: 0;
-  transform: scaleX(0.45);
+  transform: scaleX(0.35);
   transition:
     opacity 200ms cubic-bezier(0.22, 1, 0.36, 1),
     transform 240ms cubic-bezier(0.22, 1, 0.36, 1);
@@ -196,7 +257,7 @@
 .tv-tile:focus .tv-tile-accent-bar,
 .tv-tile:focus-visible .tv-tile-accent-bar,
 .tv-tile[data-tv-focused="true"] .tv-tile-accent-bar {
-  opacity: 0.95;
+  opacity: 1;
   transform: scaleX(1);
 }
 
@@ -212,10 +273,21 @@
   }
 }
 
+@keyframes marse-spotlight-in {
+  from {
+    opacity: 0;
+    transform: translate3d(0, 6px, 0) scale(0.985);
+  }
+  to {
+    opacity: 1;
+    transform: translate3d(0, 0, 0) scale(1);
+  }
+}
+
 @keyframes marse-tile-stagger {
   from {
     opacity: 0;
-    transform: translate3d(0, 12px, 0) scale(0.975);
+    transform: translate3d(0, 14px, 0) scale(0.97);
   }
   to {
     opacity: 1;
@@ -226,7 +298,7 @@
 @keyframes marse-modal-in {
   from {
     opacity: 0;
-    transform: translate3d(0, 8px, 0) scale(0.965);
+    transform: translate3d(0, 10px, 0) scale(0.96);
   }
   to {
     opacity: 1;
@@ -250,13 +322,18 @@
   animation: marse-view-in 210ms cubic-bezier(0.22, 1, 0.36, 1) both;
 }
 
+.marse-spotlight-enter {
+  will-change: transform, opacity;
+  animation: marse-spotlight-in 210ms cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
 .marse-stagger-item {
-  animation: marse-tile-stagger 240ms cubic-bezier(0.22, 1, 0.36, 1) both;
+  animation: marse-tile-stagger 250ms cubic-bezier(0.22, 1, 0.36, 1) both;
 }
 
 .marse-modal-enter {
   will-change: transform, opacity;
-  animation: marse-modal-in 180ms cubic-bezier(0.22, 1, 0.36, 1) both;
+  animation: marse-modal-in 190ms cubic-bezier(0.22, 1, 0.36, 1) both;
 }
 
 .marse-toast-enter {
@@ -264,7 +341,7 @@
   animation: marse-toast-in 195ms cubic-bezier(0.2, 1.08, 0.32, 1) both;
 }
 
-/* Restrained scrollbar for overflow drawers */
+/* Restrained scrollbar for overflow drawers & picker modals */
 ::-webkit-scrollbar {
   width: 6px;
   height: 6px;
@@ -275,26 +352,30 @@
 }
 
 ::-webkit-scrollbar-thumb {
-  background: rgba(255, 255, 255, 0.14);
+  background: rgba(255, 255, 255, 0.16);
   border-radius: 999px;
 }
 
 ::-webkit-scrollbar-thumb:hover {
-  background: rgba(255, 255, 255, 0.28);
+  background: rgba(255, 255, 255, 0.32);
 }
 
 @media (prefers-reduced-motion: reduce) {
   .tv-focusable,
   .tv-tile,
   .tv-tile-icon,
+  .tv-tile-bloom,
+  .tv-tile-whisper,
   .tv-tile-accent-bar,
   .marse-focus-cursor,
-  .marse-nav-indicator {
+  .marse-nav-pill {
     transition-duration: 1ms !important;
     transform: none !important;
   }
 
+  .tv-tile-sheen,
   .marse-view-enter,
+  .marse-spotlight-enter,
   .marse-stagger-item,
   .marse-modal-enter,
   .marse-toast-enter {

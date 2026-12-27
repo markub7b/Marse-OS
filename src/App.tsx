@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { Download, Eye, Power, Zap } from 'lucide-react';
-import { WALLPAPER_ASSETS, WEATHER_CITIES } from './data/catalog';
+import { CATEGORY_LABELS, WALLPAPER_ASSETS, WEATHER_CITIES } from './data/catalog';
 import {
   getNativeBridge,
   getNativeDeviceType,
@@ -8,6 +8,7 @@ import {
   parseNativeAppsJson,
 } from './logic/androidBridge';
 import { resolveDeviceMode } from './logic/deviceMode';
+import { getDisplaySubtitle, triggerNativeTvStandbyNow } from './logic/systemTools';
 import {
   fetchLatestGithubRelease,
   isNewerVersion,
@@ -43,9 +44,10 @@ import {
   updateSettings,
   updateWidgetConfig,
 } from './logic/launcherState';
-import { AppItem, CustomAppDraft, LauncherState, NavTab } from './types/launcher';
+import { AppItem, CustomAppDraft, LauncherState, NavTab, SleepEndAction } from './types/launcher';
 import { AddPickerModal } from './components/AddPickerModal';
 import { AllAppsView } from './components/AllAppsView';
+import { AppBrandIcon } from './components/AppBrandIcon';
 import { AppearanceView } from './components/AppearanceView';
 import { AppLaunchOverlay } from './components/AppLaunchOverlay';
 import { CustomAppModal } from './components/CustomAppModal';
@@ -128,6 +130,7 @@ export default function App() {
   const [availableRelease, setAvailableRelease] = useState<ReleaseInfo | null>(null);
   const [toastMessage, setToastMessage] = useState<string | null>(null);
   const [activeAmbientHex, setActiveAmbientHex] = useState<string | null>(null);
+  const [focusedTvId, setFocusedTvId] = useState<string | null>(null);
   const [now, setNow] = useState(() => new Date());
 
   const showToast = useCallback((message: string) => {
@@ -325,7 +328,10 @@ export default function App() {
         });
 
         const activeEl = document.activeElement as HTMLElement | null;
-        const currentId = activeEl?.dataset?.tvId ?? null;
+        const activeInsideScope = Boolean(
+          activeEl && (!activeModal || activeModal.contains(activeEl))
+        );
+        const currentId = activeInsideScope ? (activeEl?.dataset?.tvId ?? null) : null;
         const nextId = findNextSpatialFocus(currentId, candidates, e.key as DpadDirection);
 
         if (nextId) {
@@ -334,15 +340,33 @@ export default function App() {
             e.preventDefault();
             nextEl.focus({ preventScroll: true });
 
-            const rect = nextEl.getBoundingClientRect();
-            const safeTop = 92;
-            const safeBottom = window.innerHeight - 72;
-            if (rect.top < safeTop || rect.bottom > safeBottom) {
-              const targetY = Math.max(
-                0,
-                window.scrollY + rect.top - window.innerHeight * 0.36
+            if (activeModal) {
+              const scrollContainer = nextEl.closest<HTMLElement>(
+                '[data-tv-scroll-container="true"]'
               );
-              window.scrollTo({ top: targetY, behavior: 'smooth' });
+              if (scrollContainer) {
+                const cRect = scrollContainer.getBoundingClientRect();
+                const eRect = nextEl.getBoundingClientRect();
+                if (eRect.top < cRect.top + 16 || eRect.bottom > cRect.bottom - 16) {
+                  const relativeTop = eRect.top - cRect.top + scrollContainer.scrollTop;
+                  const targetTop = Math.max(
+                    0,
+                    relativeTop - scrollContainer.clientHeight / 2 + eRect.height / 2
+                  );
+                  scrollContainer.scrollTo({ top: targetTop, behavior: 'smooth' });
+                }
+              }
+            } else {
+              const rect = nextEl.getBoundingClientRect();
+              const safeTop = 92;
+              const safeBottom = window.innerHeight - 72;
+              if (rect.top < safeTop || rect.bottom > safeBottom) {
+                const targetY = Math.max(
+                  0,
+                  window.scrollY + rect.top - window.innerHeight * 0.36
+                );
+                window.scrollTo({ top: targetY, behavior: 'smooth' });
+              }
             }
             window.dispatchEvent(new CustomEvent('marse-tv-focus-refresh'));
           }
@@ -466,9 +490,52 @@ export default function App() {
     showToast('Predvolené rozloženie obnovené');
   }, [nativeApps, showToast]);
 
-  const handleTriggerScreenOff = useCallback((reason: string) => {
-    setScreenOffReason(reason);
-  }, []);
+  // Listen for background native Sleep Timer completion (e.g. if ADB/Accessibility fallback needs overlay)
+  useEffect(() => {
+    const onNativeSleepResult = (event: Event) => {
+      const detail = (
+        event as CustomEvent<{
+          requestId?: string;
+          action?: SleepEndAction;
+          ok?: boolean;
+          usedHardwareStandby?: boolean;
+          message?: string;
+        }>
+      ).detail;
+      if (!detail || detail.requestId !== 'scheduled-timer') return;
+      if (detail.action === 'screenOff' || !detail.usedHardwareStandby) {
+        setScreenOffReason(
+          detail.action === 'screenOff'
+            ? 'Len zhasnúť obrazovku'
+            : 'Časovač vypnutia dokončený'
+        );
+      }
+      if (detail.message) {
+        showToast(detail.message);
+      }
+    };
+    window.addEventListener('marse-sleep-result', onNativeSleepResult);
+    return () => window.removeEventListener('marse-sleep-result', onNativeSleepResult);
+  }, [showToast]);
+
+  const handleTriggerScreenOff = useCallback(
+    (reason: string, action?: SleepEndAction) => {
+      if (action === 'sleep' || action === 'fadeSleep') {
+        void triggerNativeTvStandbyNow(action).then((res) => {
+          if (res.usedHardwareStandby) {
+            if (res.message) showToast(res.message);
+            return;
+          }
+          // Web preview or ADB/Accessibility unavailable: show OLED blackout screen + helpful guidance
+          setScreenOffReason(reason);
+          if (res.message) showToast(res.message);
+        });
+        return;
+      }
+      setScreenOffReason(reason);
+    },
+    [showToast]
+  );
 
   const restoreTvFocus = useCallback((fallbackSelectors: string[]) => {
     window.requestAnimationFrame(() => {
@@ -531,14 +598,25 @@ export default function App() {
   const dateString = formatSlovakDate(now);
   const greeting = getGreeting(now.getHours());
 
+  const spotlightApp = useMemo(() => {
+    if (focusedTvId?.startsWith('fav-app-')) {
+      const id = focusedTvId.slice('fav-app-'.length);
+      const match = tvFavoriteApps.find((a) => a.id === id);
+      if (match) return match;
+    }
+    return tvFavoriteApps[0] ?? null;
+  }, [focusedTvId, tvFavoriteApps]);
+
+  const effectiveAmbientHex = activeAmbientHex ?? spotlightApp?.accentHex ?? null;
+
   return (
     <div
       data-device-mode={deviceMode}
       data-wallpaper={state.settings.wallpaper}
       data-senior-mode={state.settings.seniorMode ? 'true' : 'false'}
-      className="relative min-h-screen flex flex-col bg-[#060709] text-zinc-100 overflow-x-hidden"
+      className="relative min-h-screen flex flex-col bg-[#040508] text-zinc-100 overflow-x-hidden"
     >
-      {/* Ambient Wallpaper Layer with Calibrated Contrast Scrim */}
+      {/* Ambient Wallpaper Layer with Calibrated Cinema Vignette */}
       <div aria-hidden="true" className="fixed inset-0 z-0 pointer-events-none">
         {activeWallpaperUrl && !state.settings.highContrast ? (
           <>
@@ -546,23 +624,23 @@ export default function App() {
               src={activeWallpaperUrl}
               alt=""
               referrerPolicy="no-referrer"
-              className="w-full h-full object-cover opacity-50 transition-opacity duration-300"
+              className="w-full h-full object-cover opacity-60 transition-opacity duration-300"
             />
-            <div className="absolute inset-0 bg-gradient-to-b from-[#05060A]/84 via-[#060810]/70 to-[#050609]/97" />
+            <div className="absolute inset-0 bg-gradient-to-b from-[#040509]/74 via-[#05070E]/56 to-[#040508]/96" />
           </>
         ) : (
-          <div className="w-full h-full bg-[#050608]" />
+          <div className="w-full h-full bg-[#040508]" />
         )}
 
-        {/* Living Ambilight Cinema Aura (GPU-only radial radiance synced to focused app) */}
+        {/* Living Dual-Layer Ambilight Cinema Aura (GPU-only radiance synced to focused app) */}
         {deviceMode === 'tv' && !state.settings.highContrast && (
           <div
             data-testid="tv-ambilight-layer"
             className="marse-ambilight absolute inset-0"
             style={{
-              opacity: activeAmbientHex ? 1 : 0,
-              background: activeAmbientHex
-                ? `radial-gradient(ellipse 68% 46% at 50% 8%, ${activeAmbientHex}2E 0%, ${activeAmbientHex}0C 44%, transparent 74%)`
+              opacity: effectiveAmbientHex ? 1 : 0,
+              background: effectiveAmbientHex
+                ? `radial-gradient(ellipse 80% 56% at 50% -4%, ${effectiveAmbientHex}44 0%, ${effectiveAmbientHex}16 38%, transparent 72%), radial-gradient(circle at 82% 20%, ${effectiveAmbientHex}2B 0%, transparent 52%)`
                 : 'none',
             }}
           />
@@ -627,6 +705,7 @@ export default function App() {
           <TvFocusCursor
             highContrast={state.settings.highContrast}
             onAccentChange={setActiveAmbientHex}
+            onFocusedIdChange={setFocusedTvId}
           />
           <TopBar
             activeTab={activeTab}
@@ -649,77 +728,124 @@ export default function App() {
           >
             {activeTab === 'home' && (
               <>
-                {/* Living-room focal anchor: Clock, Date & Quick Controls */}
+                {/* Living-room Cinema Hero Stage: Monumental Clock + Focused App Spotlight */}
                 {state.settings.showClockHero && (
                   <section
-                    aria-label="Aktuálny čas a dátum"
-                    className="flex flex-col sm:flex-row sm:items-end justify-between gap-4"
+                    aria-label="Aktuálny čas a prehľad vybranej aplikácie"
+                    className="grid grid-cols-1 lg:grid-cols-12 gap-5 items-end"
                   >
-                    <div>
-                      <p className="text-xs sm:text-sm font-medium text-zinc-400">
-                        {greeting} · {dateString} ·{' '}
-                        <span className="text-zinc-300 tabular-nums">
-                          {WEATHER_CITIES[0].tempC}° {WEATHER_CITIES[0].name}
-                        </span>
-                      </p>
-                      <h1 className="font-display text-5xl sm:text-6xl font-light tracking-[-0.045em] text-white tabular-nums mt-1 leading-none">
-                        {timeString}
-                      </h1>
-                    </div>
-
-                    <div className="flex flex-wrap items-center gap-2.5">
-                      {editMode ? (
-                        <p className="text-xs sm:text-sm text-zinc-200 max-w-md sm:text-right">
-                          Režim úprav: šípkami zvoľte posun alebo tlačidlo Odstrániť · Esc ukončí úpravy.
+                    <div className="lg:col-span-7 space-y-4">
+                      <div>
+                        <p className="text-xs sm:text-sm font-medium text-zinc-300">
+                          {greeting} · {dateString} ·{' '}
+                          <span className="text-zinc-200 tabular-nums">
+                            {WEATHER_CITIES[0].tempC}° {WEATHER_CITIES[0].name}
+                          </span>
+                          <span className="text-zinc-400"> · {WEATHER_CITIES[0].condition}</span>
                         </p>
-                      ) : (
-                        <>
-                          {availableRelease && (
+                        <h1 className="font-display text-5xl sm:text-[72px] font-light tracking-[-0.045em] text-white tabular-nums mt-1.5 leading-none">
+                          {timeString}
+                        </h1>
+                      </div>
+
+                      <div className="flex flex-wrap items-center gap-2.5">
+                        {editMode ? (
+                          <p className="text-xs sm:text-sm text-zinc-200">
+                            Režim úprav: šípkami zvoľte posun alebo Odopnúť / Odstrániť · Esc ukončí úpravy.
+                          </p>
+                        ) : (
+                          <>
+                            {availableRelease && (
+                              <button
+                                type="button"
+                                data-tv-id="home-update-btn"
+                                data-tv-accent="#FFFFFF"
+                                onClick={() => handleTabChange('appearance')}
+                                className="tv-focusable inline-flex items-center gap-2 px-3.5 py-2 text-xs sm:text-sm font-medium rounded-xl bg-white text-zinc-950 hover:bg-zinc-200 whitespace-nowrap"
+                              >
+                                <Download className="w-4 h-4 shrink-0" aria-hidden="true" />
+                                <span>Aktualizácia v{availableRelease.version}</span>
+                              </button>
+                            )}
                             <button
                               type="button"
-                              data-tv-id="home-update-btn"
-                              data-tv-accent="#FFFFFF"
-                              onClick={() => handleTabChange('appearance')}
-                              className="tv-focusable inline-flex items-center gap-2 px-3.5 py-2 text-xs sm:text-sm font-medium rounded-xl bg-white text-zinc-950 hover:bg-zinc-200 whitespace-nowrap"
+                              data-tv-id="home-optimize-btn"
+                              data-tv-accent="#34D399"
+                              onClick={() => handleTabChange('optimize')}
+                              className="tv-focusable inline-flex items-center gap-2 px-3.5 py-2 text-xs sm:text-sm font-medium rounded-xl border border-white/14 bg-white/[0.06] text-zinc-100 hover:bg-white/[0.12] whitespace-nowrap"
                             >
-                              <Download className="w-4 h-4 shrink-0" aria-hidden="true" />
-                              <span>Aktualizácia v{availableRelease.version}</span>
+                              <Zap className="w-4 h-4 shrink-0 text-emerald-300" aria-hidden="true" />
+                              <span>Zrýchliť TV</span>
                             </button>
-                          )}
-                          <button
-                            type="button"
-                            data-tv-id="home-optimize-btn"
-                            data-tv-accent="#34D399"
-                            onClick={() => handleTabChange('optimize')}
-                            className="tv-focusable inline-flex items-center gap-2 px-3.5 py-2 text-xs sm:text-sm font-medium rounded-xl border border-white/12 bg-white/[0.06] text-zinc-100 hover:bg-white/[0.12] whitespace-nowrap"
-                          >
-                            <Zap className="w-4 h-4 shrink-0 text-emerald-300" aria-hidden="true" />
-                            <span>Zrýchliť TV</span>
-                          </button>
-                          <button
-                            type="button"
-                            role="switch"
-                            aria-checked={state.settings.seniorMode}
-                            data-tv-id="senior-mode-home-toggle"
-                            onClick={() =>
-                              setState((prev) => setSeniorMode(prev, !prev.settings.seniorMode))
-                            }
-                            className={`tv-focusable inline-flex items-center gap-2 px-3.5 py-2 text-xs sm:text-sm font-medium rounded-xl border whitespace-nowrap ${
-                              state.settings.seniorMode
-                                ? 'bg-white text-zinc-950 border-white'
-                                : 'bg-white/[0.06] text-zinc-200 border-white/12 hover:bg-white/[0.12]'
-                            }`}
-                          >
-                            <Eye className="w-4 h-4 shrink-0" aria-hidden="true" />
-                            <span>
-                              {state.settings.seniorMode
-                                ? 'Prehľadný režim: Zapnutý'
-                                : 'Prehľadný režim (Pre seniorov)'}
-                            </span>
-                          </button>
-                        </>
-                      )}
+                            <button
+                              type="button"
+                              role="switch"
+                              aria-checked={state.settings.seniorMode}
+                              data-tv-id="senior-mode-home-toggle"
+                              onClick={() =>
+                                setState((prev) => setSeniorMode(prev, !prev.settings.seniorMode))
+                              }
+                              className={`tv-focusable inline-flex items-center gap-2 px-3.5 py-2 text-xs sm:text-sm font-medium rounded-xl border whitespace-nowrap ${
+                                state.settings.seniorMode
+                                  ? 'bg-white text-zinc-950 border-white'
+                                  : 'bg-white/[0.06] text-zinc-200 border-white/14 hover:bg-white/[0.12]'
+                              }`}
+                            >
+                              <Eye className="w-4 h-4 shrink-0" aria-hidden="true" />
+                              <span>
+                                {state.settings.seniorMode
+                                  ? 'Prehľadný režim: Zapnutý'
+                                  : 'Prehľadný režim (Pre seniorov)'}
+                              </span>
+                            </button>
+                          </>
+                        )}
+                      </div>
                     </div>
+
+                    {/* Dynamic Focused-App Cinema Spotlight (morphs live as you browse tiles) */}
+                    {!editMode && spotlightApp && (
+                      <div
+                        key={spotlightApp.id}
+                        data-testid="tv-hero-spotlight"
+                        className="marse-spotlight-enter lg:col-span-5 relative overflow-hidden rounded-3xl border border-white/[0.12] p-5 flex items-center gap-4"
+                        style={{
+                          background: state.settings.highContrast
+                            ? '#0B0E15'
+                            : `radial-gradient(circle at 14% 25%, ${spotlightApp.accentHex}34 0%, transparent 62%), linear-gradient(150deg, rgba(22, 27, 40, 0.88) 0%, rgba(10, 12, 19, 0.94) 100%)`,
+                          boxShadow: state.settings.highContrast
+                            ? undefined
+                            : `inset 0 1px 0 rgba(255,255,255,0.12), 0 18px 40px -22px ${spotlightApp.accentHex}50`,
+                        }}
+                      >
+                        <div
+                          className="w-16 h-16 rounded-2xl border border-white/18 bg-white/[0.09] flex items-center justify-center shrink-0 overflow-hidden"
+                          style={{
+                            boxShadow: state.settings.highContrast
+                              ? undefined
+                              : `0 12px 26px -8px rgba(0,0,0,0.85), 0 0 26px -6px ${spotlightApp.accentHex}66`,
+                          }}
+                        >
+                          <AppBrandIcon
+                            icon={spotlightApp.icon}
+                            accentHex={spotlightApp.accentHex}
+                            iconDataUrl={spotlightApp.iconDataUrl}
+                            size="lg"
+                          />
+                        </div>
+                        <div className="min-w-0 flex-1">
+                          <p className="text-xs text-zinc-400">
+                            {CATEGORY_LABELS[spotlightApp.category]} · Pripravené na spustenie
+                          </p>
+                          <p className="font-display text-2xl font-medium tracking-tight text-white truncate mt-0.5">
+                            {spotlightApp.name}
+                          </p>
+                          <p className="text-xs sm:text-sm text-zinc-300 truncate mt-1">
+                            {getDisplaySubtitle(spotlightApp.subtitle) || 'Stlačte Enter pre otvorenie'}
+                          </p>
+                        </div>
+                      </div>
+                    )}
                   </section>
                 )}
 
@@ -855,7 +981,7 @@ export default function App() {
           aria-modal="true"
           aria-label="Zhasnutá obrazovka"
           onClick={() => setScreenOffReason(null)}
-          className="fixed inset-0 z-50 bg-black flex flex-col items-center justify-center p-6 text-center cursor-pointer"
+          className="fixed inset-0 z-[80] bg-black flex flex-col items-center justify-center p-6 text-center cursor-pointer"
         >
           <Power className="w-10 h-10 text-zinc-600 mb-4" aria-hidden="true" />
           <p className="font-display text-2xl font-medium text-zinc-300">{screenOffReason}</p>
@@ -878,7 +1004,7 @@ export default function App() {
           role="status"
           aria-live="polite"
           data-testid="marse-toast"
-          className="marse-toast-enter fixed bottom-6 left-1/2 z-50 px-4 py-2.5 rounded-xl bg-[#181B23] border border-white/15 text-xs sm:text-sm font-medium text-white shadow-2xl pointer-events-none whitespace-nowrap"
+          className="marse-toast-enter fixed bottom-6 left-1/2 z-[75] px-4 py-2.5 rounded-xl bg-[#161A24] border border-white/18 text-xs sm:text-sm font-medium text-white shadow-2xl pointer-events-none whitespace-nowrap"
         >
           {toastMessage}
         </div>

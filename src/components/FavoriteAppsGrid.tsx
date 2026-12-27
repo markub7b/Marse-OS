@@ -33,14 +33,14 @@ export const FavoriteAppsGrid = memo(function FavoriteAppsGrid({
       ? 'grid-cols-2 sm:grid-cols-3 lg:grid-cols-5 gap-4'
       : effectiveTileSize === 'large'
         ? 'grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-5'
-        : 'grid-cols-2 sm:grid-cols-3 lg:grid-cols-4 gap-4';
+        : 'grid-cols-2 sm:grid-cols-3 lg:grid-cols-4 gap-5';
 
   const cardHeightClass =
     effectiveTileSize === 'compact'
-      ? 'min-h-[120px] p-4'
+      ? 'min-h-[128px] p-4'
       : effectiveTileSize === 'large'
-        ? 'min-h-[168px] p-6'
-        : 'min-h-[144px] p-5';
+        ? 'min-h-[180px] p-6'
+        : 'min-h-[156px] p-5';
 
   return (
     <section aria-labelledby="favorites-heading" className="space-y-4">
@@ -90,14 +90,14 @@ export const FavoriteAppsGrid = memo(function FavoriteAppsGrid({
             <div
               key={app.id}
               className="marse-stagger-item relative group"
-              style={{ animationDelay: `${Math.min(index * 22, 160)}ms` }}
+              style={{ animationDelay: `${Math.min(index * 24, 170)}ms` }}
               data-testid={`fav-tile-${app.id}`}
             >
               {editMode ? (
                 <div
                   className={`${cardHeightClass} marse-app-tile rounded-3xl border border-white/28 flex flex-col justify-between overflow-hidden`}
                   style={{
-                    backgroundImage: `radial-gradient(circle at 18% 18%, ${app.accentHex}2A 0%, transparent 62%), linear-gradient(158deg, ${app.surfaceHex}E8 0%, rgba(10,12,18,0.96) 100%)`,
+                    backgroundImage: `radial-gradient(circle at 18% 18%, ${app.accentHex}34 0%, transparent 62%), linear-gradient(158deg, ${app.surfaceHex}E8 0%, rgba(10,12,18,0.96) 100%)`,
                   }}
                 >
                   <div className="flex items-start justify-between gap-2">
@@ -159,23 +159,51 @@ export const FavoriteAppsGrid = memo(function FavoriteAppsGrid({
                   className={`tv-focusable tv-tile marse-app-tile relative w-full text-left ${cardHeightClass} rounded-3xl border flex flex-col justify-between overflow-hidden ${
                     highContrast
                       ? 'border-white/30 bg-[#0A0C12]'
-                      : 'border-white/[0.11]'
+                      : 'border-white/[0.12]'
                   }`}
                   style={{
                     backgroundImage: highContrast
                       ? undefined
-                      : `radial-gradient(circle at 18% 16%, ${app.accentHex}34 0%, transparent 60%), linear-gradient(156deg, ${app.surfaceHex}DF 0%, rgba(10,12,18,0.95) 100%)`,
+                      : `linear-gradient(156deg, ${app.surfaceHex}EA 0%, rgba(9,11,18,0.96) 100%)`,
                   }}
                 >
-                  <div className="flex items-center justify-between gap-2">
+                  {/* Layered Brand Aura Bloom (brightens dramatically on focus) */}
+                  {!highContrast && (
+                    <span
+                      aria-hidden="true"
+                      className="tv-tile-bloom pointer-events-none absolute inset-0"
+                      style={{
+                        background: `radial-gradient(circle at 20% 18%, ${app.accentHex}4A 0%, ${app.accentHex}16 38%, transparent 70%)`,
+                      }}
+                    />
+                  )}
+
+                  {/* Diagonal Specular Glass Sheen Sweep on Focus */}
+                  {!highContrast && (
+                    <span
+                      aria-hidden="true"
+                      className="tv-tile-sheen pointer-events-none absolute inset-y-0 left-0 w-1/2"
+                      style={{
+                        background:
+                          'linear-gradient(90deg, transparent 0%, rgba(255,255,255,0.22) 50%, transparent 100%)',
+                      }}
+                    />
+                  )}
+
+                  <div className="relative z-10 flex items-center justify-between gap-2">
                     <div
-                      className={`tv-tile-icon rounded-2xl bg-white/[0.09] border border-white/16 flex items-center justify-center overflow-hidden shrink-0 shadow-[0_10px_24px_-8px_rgba(0,0,0,0.85)] ${
+                      className={`tv-tile-icon rounded-2xl bg-white/[0.10] border border-white/18 flex items-center justify-center overflow-hidden shrink-0 ${
                         seniorMode
                           ? 'w-16 h-16'
                           : effectiveTileSize === 'compact'
                             ? 'w-12 h-12'
                             : 'w-14 h-14'
                       }`}
+                      style={{
+                        boxShadow: highContrast
+                          ? '0 10px 24px -8px rgba(0,0,0,0.85)'
+                          : `0 12px 28px -8px rgba(0,0,0,0.9), 0 0 22px -6px ${app.accentHex}55`,
+                      }}
                     >
                       <AppBrandIcon
                         icon={app.icon}
@@ -184,6 +212,7 @@ export const FavoriteAppsGrid = memo(function FavoriteAppsGrid({
                         size={effectiveTileSize === 'large' ? 'lg' : 'md'}
                       />
                     </div>
+
                     {seniorMode && (
                       <span className="text-xs font-semibold text-zinc-200 whitespace-nowrap">
                         Otvoriť
@@ -191,21 +220,29 @@ export const FavoriteAppsGrid = memo(function FavoriteAppsGrid({
                     )}
                   </div>
 
-                  <div className="mt-4 min-w-0 flex items-center justify-between gap-2">
+                  <div className="relative z-10 mt-5 min-w-0 flex items-baseline justify-between gap-2">
                     <p
                       className={`font-display font-medium tracking-tight text-white truncate ${
-                        seniorMode ? 'text-xl' : 'text-[17px]'
+                        seniorMode ? 'text-xl' : 'text-[18px]'
                       }`}
                     >
                       {app.name}
                     </p>
+                    {!seniorMode && (
+                      <span
+                        aria-hidden="true"
+                        className="tv-tile-whisper text-[11px] font-medium text-zinc-200 whitespace-nowrap shrink-0"
+                      >
+                        Otvoriť
+                      </span>
+                    )}
                   </div>
 
-                  {/* Subtle luminous brand shimmer bar along bottom edge on focus */}
+                  {/* Luminous brand shimmer rail along bottom edge on focus */}
                   {!highContrast && (
                     <span
                       aria-hidden="true"
-                      className="tv-tile-accent-bar pointer-events-none absolute inset-x-5 bottom-0 h-[2.5px] rounded-full"
+                      className="tv-tile-accent-bar pointer-events-none absolute inset-x-5 bottom-0 h-[3px] rounded-full"
                       style={{
                         background: `linear-gradient(90deg, transparent 0%, ${app.accentHex} 50%, transparent 100%)`,
                       }}

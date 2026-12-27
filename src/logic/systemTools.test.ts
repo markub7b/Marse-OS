@@ -5,7 +5,9 @@ import {
   getDisplaySubtitle,
   isTechnicalPackageId,
   parseManageablePackagesJson,
+  parseNativeSleepTimerStateJson,
   parseSystemHealthJson,
+  triggerNativeTvStandbyNow,
 } from './systemTools';
 
 test('isTechnicalPackageId detects Android package IDs and preserves human descriptions', () => {
@@ -72,3 +74,31 @@ test('parseManageablePackagesJson filters invalid items and preserves bloatware 
   assert.equal(pkgs[0].name, 'TCL Channel');
   assert.equal(pkgs[0].isRecommendedBloat, true);
 });
+
+test('parseNativeSleepTimerStateJson parses active background TV timer and handles malformed JSON', () => {
+  const active = parseNativeSleepTimerStateJson(
+    JSON.stringify({ running: true, remainingSec: 845, action: 'fadeSleep' })
+  );
+  assert.equal(active.running, true);
+  assert.equal(active.remainingSec, 845);
+  assert.equal(active.action, 'fadeSleep');
+
+  const expired = parseNativeSleepTimerStateJson(
+    JSON.stringify({ running: true, remainingSec: 0, action: 'sleep' })
+  );
+  assert.equal(expired.running, false);
+  assert.equal(expired.remainingSec, 0);
+
+  const malformed = parseNativeSleepTimerStateJson('{bad');
+  assert.equal(malformed.running, false);
+  assert.equal(malformed.action, 'sleep');
+});
+
+test('triggerNativeTvStandbyNow returns clean preview fallback outside Android TV bridge', async () => {
+  const res = await triggerNativeTvStandbyNow('sleep');
+  assert.equal(res.ok, true);
+  assert.equal(res.isPreview, true);
+  assert.equal(res.usedHardwareStandby, false);
+  assert.ok(res.message.includes('pohotovostného režimu'));
+});
+

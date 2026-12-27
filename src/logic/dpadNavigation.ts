@@ -151,3 +151,62 @@ export function findNextSpatialFocus(
 
   return bestId ?? current.id;
 }
+
+export type ModalListNavResult =
+  | { kind: 'index'; index: number }
+  | { kind: 'exit-top' }
+  | { kind: 'exit-bottom' }
+  | { kind: 'stay' };
+
+/**
+ * Deterministic D-pad navigation inside scrollable modal grids/lists.
+ * Guarantees users can scroll through every installed app on Android TV
+ * without spatial geometry jumping prematurely to sticky modal footers.
+ */
+export function findNextModalListIndex(
+  currentIndex: number,
+  totalItems: number,
+  columns: number,
+  direction: DpadDirection
+): ModalListNavResult {
+  if (totalItems <= 0 || currentIndex < 0 || currentIndex >= totalItems) {
+    return { kind: 'stay' };
+  }
+  const cols = Math.max(1, Math.floor(columns));
+
+  if (direction === 'ArrowRight') {
+    if (currentIndex + 1 < totalItems && (currentIndex + 1) % cols !== 0) {
+      return { kind: 'index', index: currentIndex + 1 };
+    }
+    return { kind: 'stay' };
+  }
+
+  if (direction === 'ArrowLeft') {
+    if (currentIndex > 0 && currentIndex % cols !== 0) {
+      return { kind: 'index', index: currentIndex - 1 };
+    }
+    return { kind: 'stay' };
+  }
+
+  if (direction === 'ArrowDown') {
+    const nextRowSameCol = currentIndex + cols;
+    if (nextRowSameCol < totalItems) {
+      return { kind: 'index', index: nextRowSameCol };
+    }
+    const currentRow = Math.floor(currentIndex / cols);
+    const lastRow = Math.floor((totalItems - 1) / cols);
+    if (currentRow < lastRow) {
+      // Last row has fewer columns (e.g. odd item count): snap to last item in that row
+      return { kind: 'index', index: totalItems - 1 };
+    }
+    return { kind: 'exit-bottom' };
+  }
+
+  // ArrowUp
+  const prevRowSameCol = currentIndex - cols;
+  if (prevRowSameCol >= 0) {
+    return { kind: 'index', index: prevRowSameCol };
+  }
+  return { kind: 'exit-top' };
+}
+
