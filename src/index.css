@@ -236,27 +236,62 @@
 /* Make TopBar tabs, gear, and pill action buttons invert unmistakably to solid Apple white when focused on TV */
 [data-device-mode="tv"] [data-tv-id^="nav-"]:is(:focus, :focus-visible, [data-tv-focused="true"]),
 [data-device-mode="tv"] [data-tv-id="add-app-btn"]:is(:focus, :focus-visible, [data-tv-focused="true"]),
-[data-device-mode="tv"] [data-tv-id="home-optimize-btn"]:is(:focus, :focus-visible, [data-tv-focused="true"]),
 [data-device-mode="tv"] [data-tv-id="home-update-btn"]:is(:focus, :focus-visible, [data-tv-focused="true"]),
 [data-device-mode="tv"] [data-tv-id="senior-mode-home-toggle"]:is(:focus, :focus-visible, [data-tv-focused="true"]),
-[data-device-mode="tv"] [data-tv-id="hero-resume-app-btn"]:is(:focus, :focus-visible, [data-tv-focused="true"]),
 [data-device-mode="tv"] [data-tv-id^="add-widget-"]:is(:focus, :focus-visible, [data-tv-focused="true"]),
-[data-device-mode="tv"] [data-tv-id^="fav-move-"]:is(:focus, :focus-visible, [data-tv-focused="true"]) {
+[data-device-mode="tv"] [data-tv-id^="fav-move-"]:is(:focus, :focus-visible, [data-tv-focused="true"]),
+[data-device-mode="tv"] button:not(.marse-speed-card)[data-tv-id="home-optimize-btn"]:is(:focus, :focus-visible, [data-tv-focused="true"]) {
   background: rgba(255, 255, 255, 0.96) !important;
   color: #07090e !important;
   border-color: #ffffff !important;
-  transform: translate3d(0, -2px, 0) scale(1.10);
+  transform: translate3d(0, -2px, 0) scale(1.09);
 }
 
 [data-device-mode="tv"] [data-tv-id^="nav-"]:is(:focus, :focus-visible, [data-tv-focused="true"]) :is(svg, span),
 [data-device-mode="tv"] [data-tv-id="add-app-btn"]:is(:focus, :focus-visible, [data-tv-focused="true"]) :is(svg, span),
-[data-device-mode="tv"] [data-tv-id="home-optimize-btn"]:is(:focus, :focus-visible, [data-tv-focused="true"]) :is(svg, span),
 [data-device-mode="tv"] [data-tv-id="home-update-btn"]:is(:focus, :focus-visible, [data-tv-focused="true"]) :is(svg, span),
 [data-device-mode="tv"] [data-tv-id="senior-mode-home-toggle"]:is(:focus, :focus-visible, [data-tv-focused="true"]) :is(svg, span),
-[data-device-mode="tv"] [data-tv-id="hero-resume-app-btn"]:is(:focus, :focus-visible, [data-tv-focused="true"]) :is(svg, span),
 [data-device-mode="tv"] [data-tv-id^="add-widget-"]:is(:focus, :focus-visible, [data-tv-focused="true"]) :is(svg, span),
-[data-device-mode="tv"] [data-tv-id^="fav-move-"]:is(:focus, :focus-visible, [data-tv-focused="true"]) :is(svg, span) {
+[data-device-mode="tv"] [data-tv-id^="fav-move-"]:is(:focus, :focus-visible, [data-tv-focused="true"]) :is(svg, span),
+[data-device-mode="tv"] button:not(.marse-speed-card)[data-tv-id="home-optimize-btn"]:is(:focus, :focus-visible, [data-tv-focused="true"]) :is(svg, span) {
   color: #07090e !important;
+}
+
+/* Sculpted Home Resume & Speed cards — clean unclipped focus inversion keeping ALL headings, subtitles & icons sharp */
+[data-device-mode="tv"] :is(.marse-resume-card, .marse-speed-card) {
+  contain: layout style;
+}
+
+[data-device-mode="tv"] :is(.marse-resume-card, .marse-speed-card):is(:focus, :focus-visible, [data-tv-focused="true"]) {
+  background: rgba(255, 255, 255, 0.97) !important;
+  background-image: none !important;
+  border-color: #ffffff !important;
+  transform: translate3d(0, -3px, 0) scale(1.04);
+}
+
+[data-device-mode="tv"] :is(.marse-resume-card, .marse-speed-card):is(:focus, :focus-visible, [data-tv-focused="true"]) .marse-card-title {
+  color: #07090e !important;
+}
+
+[data-device-mode="tv"] :is(.marse-resume-card, .marse-speed-card):is(:focus, :focus-visible, [data-tv-focused="true"]) .marse-card-sub {
+  color: #3f4756 !important;
+}
+
+[data-device-mode="tv"] .marse-resume-card:is(:focus, :focus-visible, [data-tv-focused="true"]) .marse-card-action {
+  background: rgba(7, 9, 14, 0.08) !important;
+  border-color: rgba(7, 9, 14, 0.14) !important;
+  color: #07090e !important;
+}
+
+[data-device-mode="tv"] .marse-resume-card:is(:focus, :focus-visible, [data-tv-focused="true"]) .marse-card-icon {
+  border-color: rgba(7, 9, 14, 0.12) !important;
+  background: rgba(7, 9, 14, 0.05) !important;
+}
+
+[data-device-mode="tv"] .marse-speed-card:is(:focus, :focus-visible, [data-tv-focused="true"]) .marse-speed-badge {
+  background: rgba(16, 185, 129, 0.16) !important;
+  border-color: rgba(5, 150, 105, 0.35) !important;
+  color: #047857 !important;
 }
 
 /* Also brighten border on all other focused TV buttons so muted outlines pop unmistakably */
@@ -265,7 +300,7 @@
 }
 
 .tv-focusable:active {
-  transform: translate3d(0, 0, 0) scale(0.975);
+  transform: translate3d(0, 0, 0) scale(0.96);
 }
 
 /* Phone uses focus-visible only (zero stuck outline after tap) */

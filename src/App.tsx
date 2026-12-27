@@ -192,6 +192,10 @@ export default function App() {
     const h = readSystemHealth();
     return Math.min(100, Math.round((h.usedRamMb / Math.max(1, h.totalRamMb)) * 100));
   });
+  const [homeRamFreeMb, setHomeRamFreeMb] = useState<number>(() => {
+    const h = readSystemHealth();
+    return Math.max(0, Math.round(h.totalRamMb - h.usedRamMb));
+  });
   const [now, setNow] = useState(() => new Date());
   const [splashRunId, setSplashRunId] = useState(1);
   const [splashVisible, setSplashVisible] = useState<boolean>(() => {
@@ -236,6 +240,7 @@ export default function App() {
       setHomeRamPercent(
         Math.min(100, Math.round(((res.ramTotalMb - res.ramAfterAvailMb) / res.ramTotalMb) * 100))
       );
+      setHomeRamFreeMb(Math.max(0, Math.round(res.ramAfterAvailMb)));
       showToast(
         res.freedRamMb > 0 ? `Optimalizované (+${res.freedRamMb} MB RAM)` : 'Televízor je optimalizovaný'
       );
@@ -473,14 +478,34 @@ export default function App() {
     return () => document.removeEventListener('focusin', onFocusIn, true);
   }, [deviceMode]);
 
-  const handleTabChange = useCallback((tab: NavTab) => {
-    lastFocusedTvRef.current = null;
-    setActiveTab(tab);
-    if (tab !== 'home') {
-      setEditMode(false);
-    }
-    window.scrollTo({ top: 0, behavior: 'auto' });
+  const focusFirstHomeFavorite = useCallback(() => {
+    window.requestAnimationFrame(() => {
+      const target =
+        document.querySelector<HTMLElement>('[data-tv-id^="fav-app-"]') ??
+        document.querySelector<HTMLElement>('[data-tv-id="hero-resume-app-btn"]') ??
+        document.querySelector<HTMLElement>('[data-tv-id="home-optimize-btn"]');
+      if (target) {
+        target.focus({ preventScroll: false });
+      }
+    });
   }, []);
+
+  const handleTabChange = useCallback(
+    (tab: NavTab) => {
+      lastFocusedTvRef.current = null;
+      if (tab === 'home' && activeTab === 'home') {
+        window.scrollTo({ top: 0, behavior: 'auto' });
+        focusFirstHomeFavorite();
+        return;
+      }
+      setActiveTab(tab);
+      if (tab !== 'home') {
+        setEditMode(false);
+      }
+      window.scrollTo({ top: 0, behavior: 'auto' });
+    },
+    [activeTab, focusFirstHomeFavorite]
+  );
 
   // Spatial Android TV D-Pad (Arrow keys), Android Back (Escape), & wake from screen-off
   useEffect(() => {
@@ -543,6 +568,8 @@ export default function App() {
         if (activeTab !== 'home') {
           e.preventDefault();
           setActiveTab('home');
+          window.scrollTo({ top: 0, behavior: 'auto' });
+          window.setTimeout(focusFirstHomeFavorite, 40);
         }
         return;
       }
@@ -1154,14 +1181,9 @@ export default function App() {
                       </div>
                     </div>
 
-                    {/* Sculpted Dark Liquid Glass Return & Speed Deck */}
+                    {/* Sculpted Dark Liquid Glass Return & Speed Cards (separate unclipped focusable cards) */}
                     {!editMode && resumeApp && (
-                      <div className="lg:col-span-5 marse-surface relative overflow-hidden rounded-[26px] divide-y divide-white/[0.08]">
-                        <span
-                          aria-hidden="true"
-                          className="pointer-events-none absolute inset-x-8 top-0 h-px bg-gradient-to-r from-transparent via-white/38 to-transparent"
-                        />
-
+                      <div className="lg:col-span-5 flex flex-col gap-3">
                         <button
                           type="button"
                           data-tv-id="hero-resume-app-btn"
@@ -1169,14 +1191,14 @@ export default function App() {
                           data-testid="tv-hero-resume-app"
                           onClick={() => handleLaunchApp(resumeApp)}
                           aria-label={`Vrátiť sa do aplikácie ${resumeApp.name}`}
-                          className="tv-focusable relative w-full p-5 flex items-center gap-4 text-left hover:bg-white/[0.04]"
+                          className="tv-focusable marse-resume-card marse-surface relative w-full p-5 rounded-[24px] flex items-center gap-4 text-left"
                           style={{
-                            background: state.settings.highContrast
-                              ? '#08090D'
+                            backgroundImage: state.settings.highContrast
+                              ? undefined
                               : `radial-gradient(ellipse 80% 95% at 10% 30%, ${resumeApp.accentHex}2C 0%, transparent 65%)`,
                           }}
                         >
-                          <div className="w-14 h-14 rounded-[16px] border border-white/[0.18] bg-white/[0.08] flex items-center justify-center shrink-0 overflow-hidden">
+                          <div className="marse-card-icon w-14 h-14 rounded-[16px] border border-white/[0.18] bg-white/[0.08] flex items-center justify-center shrink-0 overflow-hidden">
                             <AppBrandIcon
                               icon={resumeApp.icon}
                               accentHex={resumeApp.accentHex}
@@ -1184,17 +1206,17 @@ export default function App() {
                               size="md"
                             />
                           </div>
-                          <div className="min-w-0 flex-1">
-                            <p className="text-xs text-zinc-400">
+                          <div className="min-w-0 flex-1 pr-1">
+                            <p className="marse-card-sub text-xs text-zinc-400">
                               {lastNativeAppPkg === resumeApp.packageId
                                 ? 'Aktuálne spustené'
                                 : 'Naposledy spustené'}
                             </p>
-                            <p className="font-display text-xl sm:text-[22px] font-medium tracking-[-0.02em] text-white truncate mt-0.5">
+                            <p className="marse-card-title font-display text-xl sm:text-[22px] font-medium tracking-[-0.02em] text-white leading-tight truncate mt-0.5">
                               {resumeApp.name}
                             </p>
                           </div>
-                          <span className="shrink-0 w-10 h-10 rounded-full bg-white/[0.09] border border-white/[0.15] flex items-center justify-center text-white">
+                          <span className="marse-card-action shrink-0 w-10 h-10 rounded-full bg-white/[0.09] border border-white/[0.15] flex items-center justify-center text-white">
                             <RotateCcw className="w-4 h-4" aria-hidden="true" />
                           </span>
                         </button>
@@ -1204,18 +1226,37 @@ export default function App() {
                           data-tv-id="home-optimize-btn"
                           data-tv-accent="#34D399"
                           onClick={() => setQuickOptimizeOpen(true)}
-                          className="tv-focusable w-full px-5 py-3.5 flex items-center justify-between gap-3 text-left hover:bg-white/[0.05]"
+                          className="tv-focusable marse-speed-card marse-surface relative w-full px-5 py-4 rounded-[22px] flex items-center justify-between gap-3 text-left"
                         >
-                          <span className="inline-flex items-center gap-2.5 min-w-0">
-                            <span className="w-7 h-7 rounded-full bg-emerald-400/14 border border-emerald-300/25 flex items-center justify-center text-emerald-300 shrink-0">
-                              <Zap className="w-3.5 h-3.5" aria-hidden="true" />
+                          <span className="inline-flex items-center gap-3 min-w-0">
+                            <span className="marse-speed-badge w-8 h-8 rounded-full bg-emerald-400/14 border border-emerald-300/25 flex items-center justify-center text-emerald-300 shrink-0">
+                              <Zap className="w-4 h-4" aria-hidden="true" />
                             </span>
-                            <span className="text-sm font-medium text-white truncate">
-                              Zrýchliť TV
+                            <span className="min-w-0">
+                              <span className="marse-card-title block text-sm font-medium text-white truncate">
+                                Zrýchliť TV
+                              </span>
+                              <span className="marse-card-sub block text-[11.5px] text-zinc-400 tabular-nums truncate">
+                                {homeRamFreeMb >= 1024
+                                  ? `Voľných ${(homeRamFreeMb / 1024).toFixed(1).replace('.', ',')} GB RAM`
+                                  : `Voľných ${homeRamFreeMb} MB RAM`}
+                              </span>
                             </span>
                           </span>
-                          <span className="text-xs font-mono text-zinc-300 tabular-nums whitespace-nowrap shrink-0">
-                            {homeRamPercent} % RAM · Spustiť
+                          <span className="inline-flex items-center gap-2 shrink-0 whitespace-nowrap">
+                            <span
+                              aria-hidden="true"
+                              className={`w-2 h-2 rounded-full ${
+                                homeRamPercent >= 82
+                                  ? 'bg-rose-400'
+                                  : homeRamPercent >= 65
+                                    ? 'bg-amber-300'
+                                    : 'bg-emerald-400'
+                              }`}
+                            />
+                            <span className="marse-card-sub text-xs font-mono text-zinc-200 tabular-nums">
+                              {homeRamPercent} % · Spustiť
+                            </span>
                           </span>
                         </button>
                       </div>
