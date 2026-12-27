@@ -7,6 +7,7 @@ import {
   Layers,
   Play,
   Power,
+  Repeat2,
   RotateCcw,
   Settings,
   ShieldCheck,
@@ -54,7 +55,8 @@ function formatAutoLaunchTime(atMs: number): string {
 export function DefaultLauncherPanel({ deviceMode }: DefaultLauncherPanelProps) {
   const [status, setStatus] = useState<DefaultLauncherStatus>(() => getDefaultLauncherStatus());
   const [feedback, setFeedback] = useState<{ ok: boolean; text: string } | null>(null);
-  const [adbBusy, setAdbBusy] = useState<'activate' | 'restore' | null>(null);
+  const [adbBusy, setAdbBusy] = useState<'switch' | 'safe' | 'restore' | null>(null);
+  const [confirmSwitchOpen, setConfirmSwitchOpen] = useState(false);
   const [testBusy, setTestBusy] = useState(false);
 
   const isTvFlow = deviceMode === 'tv' || status.isTv;
@@ -81,13 +83,15 @@ export function DefaultLauncherPanel({ deviceMode }: DefaultLauncherPanelProps) 
     };
   }, [refreshStatus]);
 
+  const isNativeSwitchActive = status.isDefaultHome && !status.anyStockLauncherEnabled;
   const isSafeModeActive =
     status.isDefaultHome ||
     (status.isAccessibilityEnabled && (status.homeOverrideEnabled || status.bootAutoStartEnabled));
 
   const handleActivateSafeMode = async () => {
     if (adbBusy !== null) return;
-    setAdbBusy('activate');
+    setConfirmSwitchOpen(false);
+    setAdbBusy('safe');
     const res = await forceDefaultLauncherViaAdb(false);
     setAdbBusy(null);
     setFeedback({ ok: res.ok, text: res.message });
@@ -104,6 +108,37 @@ export function DefaultLauncherPanel({ deviceMode }: DefaultLauncherPanelProps) 
         hasWriteSecureSettings: true,
         isBatteryExempt: true,
         anyStockLauncherEnabled: true,
+        setupWraithEnabled: true,
+      }));
+    } else {
+      refreshStatus();
+    }
+  };
+
+  const handleConfirmLauncherSwitch = async () => {
+    if (adbBusy !== null) return;
+    setConfirmSwitchOpen(false);
+    setAdbBusy('switch');
+    const res = await forceDefaultLauncherViaAdb(true);
+    setAdbBusy(null);
+    setFeedback({ ok: res.ok, text: res.message });
+
+    if (res.isPreview) {
+      setStatus((prev) => ({
+        ...prev,
+        isDefaultHome: true,
+        isAccessibilityEnabled: true,
+        isAccessibilityServiceBound: true,
+        homeOverrideEnabled: true,
+        bootAutoStartEnabled: true,
+        wakeAutoStartEnabled: true,
+        isOverlayAllowed: true,
+        hasWriteSecureSettings: true,
+        isBatteryExempt: true,
+        anyStockLauncherEnabled: false,
+        hasSetupWraith: true,
+        setupWraithEnabled: false,
+        currentHomePackage: 'os.marse.launcher',
       }));
     } else {
       refreshStatus();
@@ -112,6 +147,7 @@ export function DefaultLauncherPanel({ deviceMode }: DefaultLauncherPanelProps) 
 
   const handleRestoreStockLauncher = async () => {
     if (adbBusy !== null) return;
+    setConfirmSwitchOpen(false);
     setAdbBusy('restore');
     const res = await restoreStockLauncherViaAdb();
     setAdbBusy(null);
@@ -127,6 +163,7 @@ export function DefaultLauncherPanel({ deviceMode }: DefaultLauncherPanelProps) 
         bootAutoStartEnabled: false,
         wakeAutoStartEnabled: false,
         anyStockLauncherEnabled: true,
+        setupWraithEnabled: true,
         currentHomePackage: res.currentHomePackage || 'com.google.android.apps.tv.launcherx',
       }));
     } else {
@@ -150,7 +187,6 @@ export function DefaultLauncherPanel({ deviceMode }: DefaultLauncherPanelProps) 
       return;
     }
 
-    // Web preview fallback so the interaction can still be inspected
     window.setTimeout(() => {
       setStatus((prev) => ({
         ...prev,
@@ -194,7 +230,7 @@ export function DefaultLauncherPanel({ deviceMode }: DefaultLauncherPanelProps) 
     if (result === 'unavailable') {
       setFeedback({
         ok: false,
-        text: 'Tento televízor skrýva klasické nastavenie predvoleného launchera. Použite tlačidlo „Aktivovať bezpečne cez ADB“ vyššie.',
+        text: 'Tento televízor skrýva klasické nastavenie predvoleného launchera. Použite „Prepnúť cez Launcher Switch“ vyššie.',
       });
       return;
     }
@@ -305,13 +341,15 @@ export function DefaultLauncherPanel({ deviceMode }: DefaultLauncherPanelProps) 
     });
   };
 
-  const statusText = isSafeModeActive
-    ? isTvFlow
-      ? 'Aktívne · Google TV zostáva zapnutý'
-      : 'Aktívne'
-    : status.isNative
-      ? 'Čaká na aktiváciu'
-      : 'Pripravené (ukážka)';
+  const statusText = isNativeSwitchActive
+    ? 'Launcher Switch aktívny · predvolený HOME'
+    : isSafeModeActive
+      ? isTvFlow
+        ? 'Režim Prístupnosti · Google TV zapnutý'
+        : 'Aktívne'
+      : status.isNative
+        ? 'Čaká na aktiváciu'
+        : 'Pripravené (ukážka)';
 
   const accessibilityLabel = !status.isAccessibilityEnabled
     ? 'Zapnúť cez ADB / ručne'
@@ -327,6 +365,14 @@ export function DefaultLauncherPanel({ deviceMode }: DefaultLauncherPanelProps) 
   const lastLaunchTimeText = formatAutoLaunchTime(status.lastAutoLaunchAtMs);
   const lastLaunchSourceText = formatAutoLaunchSourceLabel(status.lastAutoLaunchSource);
 
+  const stockLabel = !status.anyStockLauncherEnabled
+    ? status.hasSetupWraith && status.setupWraithEnabled
+      ? 'Google TV vypnutý · setupwraith ešte beží!'
+      : 'Prepnuté na Marse OS'
+    : status.isDefaultHome
+      ? 'Marse OS predvolený · Google TV v zálohe'
+      : 'Google TV aktívny (predvolený)';
+
   return (
     <div
       data-testid="default-launcher-panel"
@@ -336,9 +382,9 @@ export function DefaultLauncherPanel({ deviceMode }: DefaultLauncherPanelProps) 
     >
       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
         <div className="flex items-center gap-2.5">
-          <Home className="w-5 h-5 text-white shrink-0" aria-hidden="true" />
+          <Repeat2 className="w-5 h-5 text-white shrink-0" aria-hidden="true" />
           <h2 className="font-display text-xl font-medium tracking-[-0.015em] text-white">
-            Auto-štart po reštarte a tlačidlo Domov
+            Launcher Switch a auto-štart po reštarte
           </h2>
         </div>
 
@@ -357,11 +403,11 @@ export function DefaultLauncherPanel({ deviceMode }: DefaultLauncherPanelProps) 
 
       <p className="text-sm text-zinc-300 leading-relaxed">
         {isTvFlow
-          ? 'Google TV sa nikdy nevypína (úplná ochrana pred čiernou obrazovkou). Marse OS používa úložisko dostupné hneď pri štarte, sleduje reštart aj rýchle prebudenie zo spánku a pri dobiehaní Google TV sa sám bezpečne vráti do popredia.'
+          ? 'Marse OS teraz podporuje rovnaký mechanizmus ako aplikácia Launcher Switch: registráciu LEANBACK_HOME + Direct Boot pre štart po reštarte a bezpečné atomické prepnutie cez lokálne ADB (najprv nastaví Marse OS ako HOME, potom naraz vypne Google TV aj setupwraith a pri chybe všetko okamžite samo obnoví).'
           : 'Marse OS sa spustí po reštarte aj po odomknutí telefónu — vždy až po odblokovaní obrazovky, takže nikdy neprekáža PIN kódu, hovoru ani práve otvorenej aplikácii.'}
       </p>
 
-      {/* Live Permission Checklist (hairline grid, zero nested box soup) */}
+      {/* Live Permission & Resolver Checklist (hairline grid, zero nested box soup) */}
       <div
         data-testid="safe-launcher-checklist"
         className={`grid grid-cols-1 sm:grid-cols-2 ${
@@ -370,10 +416,29 @@ export function DefaultLauncherPanel({ deviceMode }: DefaultLauncherPanelProps) 
       >
         {isTvFlow && (
           <div className="py-3.5 sm:pr-4 flex items-center gap-3">
-            <ShieldCheck className="w-4 h-4 text-emerald-400 shrink-0" aria-hidden="true" />
+            <ShieldCheck
+              className={`w-4 h-4 shrink-0 ${
+                !status.anyStockLauncherEnabled && (!status.hasSetupWraith || !status.setupWraithEnabled)
+                  ? 'text-emerald-400'
+                  : status.hasSetupWraith && status.setupWraithEnabled && !status.anyStockLauncherEnabled
+                    ? 'text-amber-400'
+                    : 'text-zinc-300'
+              }`}
+              aria-hidden="true"
+            />
             <div className="min-w-0">
-              <p className="text-xs font-medium text-white truncate">Google TV launcher</p>
-              <p className="text-[11px] text-emerald-300 truncate">Chránený · vždy zapnutý</p>
+              <p className="text-xs font-medium text-white truncate">Google TV & setupwraith</p>
+              <p
+                className={`text-[11px] truncate ${
+                  !status.anyStockLauncherEnabled && (!status.hasSetupWraith || !status.setupWraithEnabled)
+                    ? 'text-emerald-300'
+                    : status.hasSetupWraith && status.setupWraithEnabled && !status.anyStockLauncherEnabled
+                      ? 'text-amber-300'
+                      : 'text-zinc-400'
+                }`}
+              >
+                {stockLabel}
+              </p>
             </div>
           </div>
         )}
@@ -480,22 +545,39 @@ export function DefaultLauncherPanel({ deviceMode }: DefaultLauncherPanelProps) 
       {/* Primary Actions */}
       <div className="flex flex-wrap items-center gap-2.5">
         {isTvFlow ? (
-          <button
-            type="button"
-            data-tv-id="force-default-adb-safe-btn"
-            aria-disabled={adbBusy !== null}
-            onClick={handleActivateSafeMode}
-            className={`tv-focusable inline-flex items-center justify-center gap-2 px-5 py-3 min-h-[48px] text-sm font-semibold rounded-xl bg-white text-zinc-950 hover:bg-zinc-200 whitespace-nowrap ${
-              adbBusy !== null ? 'opacity-60' : ''
-            }`}
-          >
-            <Terminal className="w-4 h-4 shrink-0" aria-hidden="true" />
-            <span>
-              {adbBusy === 'activate'
-                ? 'Aktivujem bezpečne...'
-                : 'Aktivovať bezpečne cez ADB'}
-            </span>
-          </button>
+          <>
+            <button
+              type="button"
+              data-tv-id="launcher-switch-adb-btn"
+              aria-disabled={adbBusy !== null}
+              onClick={() => setConfirmSwitchOpen((prev) => !prev)}
+              className={`tv-focusable inline-flex items-center justify-center gap-2 px-5 py-3 min-h-[48px] text-sm font-semibold rounded-xl bg-white text-zinc-950 hover:bg-zinc-200 whitespace-nowrap ${
+                adbBusy !== null ? 'opacity-60' : ''
+              }`}
+            >
+              <Repeat2 className="w-4 h-4 shrink-0" aria-hidden="true" />
+              <span>
+                {adbBusy === 'switch'
+                  ? 'Prepínam launcher...'
+                  : 'Prepnúť cez Launcher Switch'}
+              </span>
+            </button>
+
+            <button
+              type="button"
+              data-tv-id="force-default-adb-safe-btn"
+              aria-disabled={adbBusy !== null}
+              onClick={handleActivateSafeMode}
+              className={`tv-focusable inline-flex items-center justify-center gap-2 px-4 py-3 min-h-[48px] text-sm font-medium rounded-xl bg-white/[0.08] text-white border border-white/14 hover:bg-white/[0.15] whitespace-nowrap ${
+                adbBusy !== null ? 'opacity-60' : ''
+              }`}
+            >
+              <Terminal className="w-4 h-4 shrink-0" aria-hidden="true" />
+              <span>
+                {adbBusy === 'safe' ? 'Aktivujem...' : 'Režim Prístupnosti'}
+              </span>
+            </button>
+          </>
         ) : (
           <button
             type="button"
@@ -517,7 +599,7 @@ export function DefaultLauncherPanel({ deviceMode }: DefaultLauncherPanelProps) 
           data-tv-id="test-autostart-btn"
           aria-disabled={testBusy}
           onClick={handleTestAutoStart}
-          className={`tv-focusable inline-flex items-center justify-center gap-2 px-4 py-3 min-h-[48px] text-sm font-medium rounded-xl bg-white/[0.08] text-white border border-white/14 hover:bg-white/[0.15] whitespace-nowrap ${
+          className={`tv-focusable inline-flex items-center justify-center gap-2 px-4 py-3 min-h-[48px] text-sm font-medium rounded-xl bg-white/[0.06] text-zinc-100 border border-white/12 hover:bg-white/[0.13] whitespace-nowrap ${
             testBusy ? 'opacity-60' : ''
           }`}
         >
@@ -531,15 +613,55 @@ export function DefaultLauncherPanel({ deviceMode }: DefaultLauncherPanelProps) 
             data-tv-id="restore-stock-launcher-adb-btn"
             aria-disabled={adbBusy !== null}
             onClick={handleRestoreStockLauncher}
-            className={`tv-focusable inline-flex items-center justify-center gap-2 px-4 py-3 min-h-[48px] text-sm font-medium rounded-xl bg-white/[0.05] text-zinc-200 border border-white/10 hover:bg-white/[0.12] whitespace-nowrap ${
+            className={`tv-focusable inline-flex items-center justify-center gap-2 px-4 py-3 min-h-[48px] text-sm font-medium rounded-xl bg-white/[0.04] text-zinc-200 border border-white/10 hover:bg-white/[0.11] whitespace-nowrap ${
               adbBusy !== null ? 'opacity-55' : ''
             }`}
           >
             <RotateCcw className="w-4 h-4 shrink-0" aria-hidden="true" />
-            <span>{adbBusy === 'restore' ? 'Pozastavujem...' : 'Pozastaviť a nechať Google TV'}</span>
+            <span>{adbBusy === 'restore' ? 'Obnovujem...' : 'Obnoviť Google TV'}</span>
           </button>
         )}
       </div>
+
+      {/* Inline Safety Confirmation for True Launcher Switch */}
+      {isTvFlow && confirmSwitchOpen && (
+        <div
+          data-testid="launcher-switch-confirm"
+          className="rounded-xl p-4 bg-white/[0.06] border border-amber-300/35 space-y-3"
+        >
+          <p className="text-sm font-medium text-white">
+            Potvrdiť natívne prepnutie cez Launcher Switch?
+          </p>
+          <p className="text-xs text-zinc-300 leading-relaxed">
+            Predtým nastala čierna obrazovka preto, že bol vypnutý iba Google TV bez balíka{' '}
+            <span className="text-white font-medium">setupwraith</span> a Marse OS nemal{' '}
+            <span className="text-white font-medium">Direct Boot + LEANBACK_HOME</span>.
+            Teraz prepnutie prebehne v bezpečnom poradí: najprv nastaví Marse OS ako HOME, potom vypne
+            Google TV aj setupwraith naraz a overí výsledok — ak by systém neukazoval na Marse OS,
+            automaticky oba balíky hneď zapne späť. Pred prvým prepnutím sa uisti, že máš
+            nainštalovanú najnovšiu verziu APK.
+          </p>
+          <div className="flex flex-wrap items-center gap-2">
+            <button
+              type="button"
+              data-tv-id="confirm-launcher-switch-btn"
+              onClick={handleConfirmLauncherSwitch}
+              className="tv-focusable inline-flex items-center justify-center gap-2 px-4 py-2.5 min-h-[42px] text-xs font-semibold rounded-lg bg-white text-zinc-950 hover:bg-zinc-200 whitespace-nowrap"
+            >
+              <Repeat2 className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
+              <span>Áno, prepnúť bezpečne s rollbackom</span>
+            </button>
+            <button
+              type="button"
+              data-tv-id="cancel-launcher-switch-btn"
+              onClick={() => setConfirmSwitchOpen(false)}
+              className="tv-focusable inline-flex items-center justify-center px-4 py-2.5 min-h-[42px] text-xs font-medium rounded-lg bg-white/[0.06] text-zinc-200 border border-white/10 hover:bg-white/[0.12] whitespace-nowrap"
+            >
+              Zrušiť
+            </button>
+          </div>
+        </div>
+      )}
 
       {/* Toggle Switches */}
       <div className="divide-y divide-white/[0.07] border-t border-white/[0.08] pt-1">
@@ -550,7 +672,7 @@ export function DefaultLauncherPanel({ deviceMode }: DefaultLauncherPanelProps) 
             </p>
             <p className="text-xs text-zinc-400">
               {isTvFlow
-                ? 'Po zapnutí zo siete alebo reštarte sa Marse OS otvorí hneď nad Google TV (kontrola do 18 s).'
+                ? 'Po zapnutí zo siete alebo reštarte otvorí Marse OS (pri Launcher Switchi okamžite bez záblesku Google TV).'
                 : 'Po reštarte telefónu sa Marse OS otvorí hneď po prvom odomknutí.'}
             </p>
           </div>
@@ -614,7 +736,7 @@ export function DefaultLauncherPanel({ deviceMode }: DefaultLauncherPanelProps) 
             </p>
             <p className="text-xs text-zinc-400">
               {isTvFlow
-                ? 'Zadrží tlačidlo Domov a vráti vás sem bez vypínania Google TV.'
+                ? 'Slúži ako okamžitá záloha tlačidla Domov, aj keď Google TV ostane zapnutý.'
                 : 'Pri stlačení Domov sa vráti späť na Marse OS.'}
             </p>
           </div>

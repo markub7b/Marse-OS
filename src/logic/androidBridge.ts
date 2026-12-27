@@ -71,6 +71,8 @@ export interface DefaultLauncherStatus {
   currentHomePackage: string;
   hasStockLaunchers: boolean;
   anyStockLauncherEnabled: boolean;
+  hasSetupWraith: boolean;
+  setupWraithEnabled: boolean;
   lastAutoLaunchAtMs: number;
   lastAutoLaunchSource: string;
   lastAutoLaunchResult: string;
@@ -223,6 +225,8 @@ export function parseDefaultLauncherStatusJson(rawJson: string): DefaultLauncher
     currentHomePackage: '',
     hasStockLaunchers: false,
     anyStockLauncherEnabled: true,
+    hasSetupWraith: false,
+    setupWraithEnabled: false,
     lastAutoLaunchAtMs: 0,
     lastAutoLaunchSource: '',
     lastAutoLaunchResult: '',
@@ -251,6 +255,8 @@ export function parseDefaultLauncherStatusJson(rawJson: string): DefaultLauncher
       hasStockLaunchers: Boolean(parsed.hasStockLaunchers),
       anyStockLauncherEnabled:
         typeof parsed.anyStockLauncherEnabled === 'boolean' ? parsed.anyStockLauncherEnabled : true,
+      hasSetupWraith: Boolean(parsed.hasSetupWraith),
+      setupWraithEnabled: Boolean(parsed.setupWraithEnabled),
       lastAutoLaunchAtMs:
         typeof parsed.lastAutoLaunchAtMs === 'number' && Number.isFinite(parsed.lastAutoLaunchAtMs)
           ? Math.max(0, Math.round(parsed.lastAutoLaunchAtMs))
@@ -284,6 +290,8 @@ export function getDefaultLauncherStatus(): DefaultLauncherStatus {
     currentHomePackage: '',
     hasStockLaunchers: true,
     anyStockLauncherEnabled: true,
+    hasSetupWraith: false,
+    setupWraithEnabled: false,
     lastAutoLaunchAtMs: 0,
     lastAutoLaunchSource: '',
     lastAutoLaunchResult: '',

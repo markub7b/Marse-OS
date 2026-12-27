@@ -547,16 +547,27 @@ export async function forceDefaultLauncherViaAdb(
 ): Promise<AdbDefaultLauncherResult> {
   const bridge = getNativeBridge();
   if (!bridge || typeof bridge.forceDefaultLauncherViaAdb !== 'function') {
-    return {
-      ok: true,
-      isDefaultHome: true,
-      stockDisabled: false,
-      needsStockDisable: false,
-      currentHomePackage: 'com.google.android.apps.tv.launcherx',
-      isPreview: true,
-      message:
-        'Ukážkový režim: Google TV zostáva 100 % zapnutý (žiadna čierna obrazovka po reštarte). Cez ADB sa aktivuje automatické spustenie po reštarte TV, povolenie na zobrazenie nad aplikáciami, výnimka pre batériu a okamžité presmerovanie tlačidla Domov.',
-    };
+    return disableStockLauncher
+      ? {
+          ok: true,
+          isDefaultHome: true,
+          stockDisabled: true,
+          needsStockDisable: false,
+          currentHomePackage: 'os.marse.launcher',
+          isPreview: true,
+          message:
+            'Ukážkový režim (Launcher Switch): na TV najprv nastaví Marse OS ako HOME, potom vypne Google TV (launcherx) aj setupwraith naraz a overí resolve-activity. Ak by systém neukazoval na Marse OS, automaticky všetko okamžite zapne späť.',
+        }
+      : {
+          ok: true,
+          isDefaultHome: false,
+          stockDisabled: false,
+          needsStockDisable: true,
+          currentHomePackage: 'com.google.android.apps.tv.launcherx',
+          isPreview: true,
+          message:
+            'Ukážkový režim: Google TV zostáva zapnutý a aktivuje sa Prístupnosť, okno nad aplikáciami a výnimka z batérie. Ak po reštarte stále skočí Google TV, použi prepnutie cez Launcher Switch.',
+        };
   }
 
   const { host, port } = readSavedAdbEndpoint();
@@ -564,9 +575,8 @@ export async function forceDefaultLauncherViaAdb(
   const detail = await awaitNativeEvent<Partial<AdbDefaultLauncherResult> & { requestId?: string }>(
     'marse-default-launcher-adb',
     reqId,
-    // Always pass false so Google TV / stock launchers are never disabled on TV
-    () => bridge.forceDefaultLauncherViaAdb?.(false, host, port, reqId),
-    26000
+    () => bridge.forceDefaultLauncherViaAdb?.(Boolean(disableStockLauncher), host, port, reqId),
+    30000
   );
   return parseDefaultLauncherAdbResult(detail);
 }

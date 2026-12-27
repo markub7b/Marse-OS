@@ -4,6 +4,7 @@ import android.annotation.SuppressLint
 import android.app.ActivityManager
 import android.app.UiModeManager
 import android.app.role.RoleManager
+import android.content.BroadcastReceiver
 import android.content.ComponentName
 import android.content.Context
 import android.content.Intent
@@ -66,6 +67,8 @@ class MainActivity : AppCompatActivity() {
     private var safeBottomDp: Int = 0
     private var safeLeftDp: Int = 0
     private var safeRightDp: Int = 0
+    private var webViewInitialized: Boolean = false
+    private var unlockReceiver: BroadcastReceiver? = null
 
     @SuppressLint("SetJavaScriptEnabled")
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -73,6 +76,68 @@ class MainActivity : AppCompatActivity() {
 
         isTvHardware = detectIsAndroidTv(this)
         configureSystemBars()
+
+        // MainActivity is directBootAware=true so Android TV can resolve it during reboot.
+        // If credential-encrypted storage is still locked, show pure Obsidian background
+        // and initialize WebView the exact moment ACTION_USER_UNLOCKED arrives (zero crash).
+        if (!MarseHomeAccessibilityService.isUserUnlockedSafe(this)) {
+            val splash = View(this).apply {
+                setBackgroundColor(Color.parseColor("#060709"))
+            }
+            setContentView(splash)
+            registerUnlockAndInitReceiver()
+            return
+        }
+
+        initializeLauncherUi()
+    }
+
+    private fun registerUnlockAndInitReceiver() {
+        if (unlockReceiver != null) return
+        val receiver = object : BroadcastReceiver() {
+            override fun onReceive(context: Context?, intent: Intent?) {
+                if (intent?.action == Intent.ACTION_USER_UNLOCKED && !webViewInitialized) {
+                    unregisterUnlockReceiver()
+                    runOnUiThread {
+                        if (!isFinishing && !isDestroyed && !webViewInitialized) {
+                            initializeLauncherUi()
+                        }
+                    }
+                }
+            }
+        }
+        unlockReceiver = receiver
+        try {
+            val filter = IntentFilter(Intent.ACTION_USER_UNLOCKED)
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+                registerReceiver(receiver, filter, Context.RECEIVER_NOT_EXPORTED)
+            } else {
+                registerReceiver(receiver, filter)
+            }
+        } catch (e: Exception) {
+            // Fall back cleanly if receiver cannot register
+        }
+    }
+
+    private fun unregisterUnlockReceiver() {
+        val receiver = unlockReceiver ?: return
+        unlockReceiver = null
+        try {
+            unregisterReceiver(receiver)
+        } catch (e: Exception) {
+            // Ignore if already unregistered
+        }
+    }
+
+    override fun onDestroy() {
+        unregisterUnlockReceiver()
+        super.onDestroy()
+    }
+
+    @SuppressLint("SetJavaScriptEnabled")
+    private fun initializeLauncherUi() {
+        if (webViewInitialized) return
+        webViewInitialized = true
 
         val assetLoader = WebViewAssetLoader.Builder()
             .addPathHandler("/", WebViewAssetLoader.AssetsPathHandler(this))
@@ -152,6 +217,11 @@ class MainActivity : AppCompatActivity() {
     override fun onResume() {
         super.onResume()
         configureSystemBars()
+        if (!webViewInitialized && MarseHomeAccessibilityService.isUserUnlockedSafe(this)) {
+            unregisterUnlockReceiver()
+            initializeLauncherUi()
+            return
+        }
         if (::bridge.isInitialized) {
             MarseHomeAccessibilityService.syncPrefsToDeviceProtectedStorage(this)
             bridge.warmInstalledAppsCache()
@@ -457,6 +527,8 @@ class MarseAndroidBridge(
 
         val stockLaunchers = detectInstalledStockLaunchers()
         val anyStockEnabled = stockLaunchers.any { isPackageEnabled(it) }
+        val hasSetupWraith = isPackageInstalled(GOOGLE_TV_SETUP_WRAITH)
+        val setupWraithEnabled = hasSetupWraith && isPackageEnabled(GOOGLE_TV_SETUP_WRAITH)
 
         obj.put("isDefaultHome", isDefaultHome)
         obj.put("isAccessibilityEnabled", isAccessibilityEnabled)
@@ -471,6 +543,8 @@ class MarseAndroidBridge(
         obj.put("currentHomePackage", currentHomePkg)
         obj.put("hasStockLaunchers", stockLaunchers.isNotEmpty())
         obj.put("anyStockLauncherEnabled", anyStockEnabled)
+        obj.put("hasSetupWraith", hasSetupWraith)
+        obj.put("setupWraithEnabled", setupWraithEnabled)
         obj.put("lastAutoLaunchAtMs", lastAutoLaunch.optLong("atMs", 0L))
         obj.put("lastAutoLaunchSource", lastAutoLaunch.optString("source", ""))
         obj.put("lastAutoLaunchResult", lastAutoLaunch.optString("result", ""))
@@ -1516,19 +1590,16 @@ class MarseAndroidBridge(
             val pkg = context.packageName
             val selfComponent = "$pkg/${MainActivity::class.java.name}"
             val serviceComponent = "$pkg/${MarseHomeAccessibilityService::class.java.name}"
-
-            // Safety guarantee: NEVER disable Google TV / stock TV launchers (prevents black screen on reboot).
-            // Instead re-enable any previously disabled stock launcher and layer:
-            //   1) WRITE_SECURE_SETTINGS (self-healing Accessibility)
-            //   2) SYSTEM_ALERT_WINDOW (exempts BOOT_COMPLETED from Android 10+ BAL restrictions)
-            //   3) RUN_ANY_IN_BACKGROUND / RUN_IN_BACKGROUND + active standby bucket + DeviceIdle whitelist
-            //   4) MarseHomeAccessibilityService appended safely without removing other services
-            //   5) Non-destructive ROLE_HOME / set-home-activity attempt
-            val cmd = StringBuilder()
             val stockLaunchers = detectInstalledStockLaunchers().filter { PACKAGE_REGEX.matches(it) }
-            for (stock in stockLaunchers) {
-                cmd.append("pm enable ").append(stock).append(" 2>/dev/null; ")
+            val hasSetupWraith = isPackageInstalled(GOOGLE_TV_SETUP_WRAITH)
+            val switchTargets = buildList {
+                addAll(stockLaunchers)
+                if (hasSetupWraith) add(GOOGLE_TV_SETUP_WRAITH)
             }
+
+            val cmd = StringBuilder()
+            // Always prepare Marse OS itself + background exemptions + Accessibility backup
+            cmd.append("pm enable --user 0 ").append(pkg).append(" 2>/dev/null; ")
             cmd.append("pm grant ").append(pkg).append(" android.permission.WRITE_SECURE_SETTINGS 2>/dev/null; ")
             cmd.append("appops set ").append(pkg).append(" SYSTEM_ALERT_WINDOW allow 2>/dev/null; ")
             cmd.append("cmd appops set ").append(pkg).append(" SYSTEM_ALERT_WINDOW allow 2>/dev/null; ")
@@ -1544,12 +1615,55 @@ class MarseAndroidBridge(
             cmd.append("*) settings put secure enabled_accessibility_services \"\$CUR:\$SVC\" ;; ")
             cmd.append("esac; ")
             cmd.append("settings put secure accessibility_enabled 1; ")
-            cmd.append("cmd role set-bypassing-role-qualification true 2>/dev/null; ")
-            cmd.append("cmd role add-role-holder --user 0 android.app.role.HOME ").append(pkg).append(" 0 2>/dev/null; ")
-            cmd.append("cmd role add-role-holder --user 0 android.app.role.HOME ").append(pkg).append(" 2>/dev/null; ")
-            cmd.append("cmd package set-home-activity --user 0 ").append(selfComponent).append(" 2>/dev/null; ")
-            cmd.append("echo \"ACC_STATE=$(settings get secure enabled_accessibility_services)\"; ")
-            cmd.append("echo marse_safe_home_ok")
+
+            if (disableStockLauncher && switchTargets.isNotEmpty()) {
+                // TRUE LAUNCHER SWITCH MODE (mirrors Launcher Switch / Launcher Manager / FLauncher):
+                // 1. Set Marse OS as HOME activity BEFORE touching any stock package.
+                // 2. Verify Marse OS appears as a valid HOME candidate.
+                // 3. Disable BOTH stock TV launchers (launcherx) AND setupwraith together so
+                //    setupwraith's RecoveryActivity cannot hijack HOME and cause a black screen.
+                // 4. Re-set HOME and verify resolve-activity points to Marse OS.
+                // 5. ATOMIC ROLLBACK: if resolve-activity does NOT point to Marse OS,
+                //    immediately re-enable every disabled package inside this exact shell call.
+                cmd.append("cmd role set-bypassing-role-qualification true 2>/dev/null; ")
+                cmd.append("cmd role add-role-holder --user 0 android.app.role.HOME ").append(pkg).append(" 0 2>/dev/null; ")
+                cmd.append("cmd role add-role-holder --user 0 android.app.role.HOME ").append(pkg).append(" 2>/dev/null; ")
+                cmd.append("cmd package set-home-activity --user 0 ").append(selfComponent).append(" 2>/dev/null; ")
+                cmd.append("cmd package set-home-activity ").append(pkg).append("/.MainActivity 2>/dev/null; ")
+                cmd.append("HAS_HOME=$(cmd package query-activities -a android.intent.action.MAIN -c android.intent.category.HOME 2>/dev/null | grep \"").append(pkg).append("\" | head -n 1); ")
+                cmd.append("if [ -z \"\$HAS_HOME\" ]; then HAS_HOME=$(pm query-activities -a android.intent.action.MAIN -c android.intent.category.HOME 2>/dev/null | grep \"").append(pkg).append("\" | head -n 1); fi; ")
+                cmd.append("if [ -z \"\$HAS_HOME\" ]; then echo \"MARSE_SWITCH_ABORT_NO_HOME\"; else ")
+                for (target in switchTargets) {
+                    cmd.append("pm disable-user --user 0 ").append(target).append(" 2>/dev/null; ")
+                }
+                cmd.append("cmd package set-home-activity --user 0 ").append(selfComponent).append(" 2>/dev/null; ")
+                cmd.append("cmd package set-home-activity ").append(pkg).append("/.MainActivity 2>/dev/null; ")
+                cmd.append("cmd role add-role-holder --user 0 android.app.role.HOME ").append(pkg).append(" 0 2>/dev/null; ")
+                cmd.append("sleep 1; ")
+                cmd.append("RESOLVED=$(cmd package resolve-activity --brief -a android.intent.action.MAIN -c android.intent.category.HOME 2>/dev/null | tail -n 1); ")
+                cmd.append("case \"\$RESOLVED\" in ")
+                cmd.append("*\"").append(pkg).append("\"*) echo \"MARSE_SWITCH_OK:\$RESOLVED\" ;; ")
+                cmd.append("*) ")
+                for (target in switchTargets) {
+                    cmd.append("pm enable --user 0 ").append(target).append(" 2>/dev/null; ")
+                    cmd.append("pm enable ").append(target).append(" 2>/dev/null; ")
+                }
+                cmd.append("echo \"MARSE_SWITCH_ROLLBACK:\$RESOLVED\" ;; ")
+                cmd.append("esac; fi; ")
+            } else {
+                // Safe non-destructive mode: ensure all stock launchers + setupwraith remain enabled
+                for (target in switchTargets) {
+                    cmd.append("pm enable --user 0 ").append(target).append(" 2>/dev/null; ")
+                    cmd.append("pm enable ").append(target).append(" 2>/dev/null; ")
+                }
+                cmd.append("cmd role set-bypassing-role-qualification true 2>/dev/null; ")
+                cmd.append("cmd role add-role-holder --user 0 android.app.role.HOME ").append(pkg).append(" 0 2>/dev/null; ")
+                cmd.append("cmd role add-role-holder --user 0 android.app.role.HOME ").append(pkg).append(" 2>/dev/null; ")
+                cmd.append("cmd package set-home-activity --user 0 ").append(selfComponent).append(" 2>/dev/null; ")
+                cmd.append("RESOLVED=$(cmd package resolve-activity --brief -a android.intent.action.MAIN -c android.intent.category.HOME 2>/dev/null | tail -n 1); ")
+                cmd.append("echo \"MARSE_SAFE_OK:\$RESOLVED\"; ")
+            }
+            cmd.append("echo \"ACC_STATE=$(settings get secure enabled_accessibility_services)\"")
 
             val res = adbClient.runShell(cleanHost, cleanPort, cmd.toString())
             if (!res.ok) {
@@ -1557,7 +1671,7 @@ class MarseAndroidBridge(
                     requestId = requestId,
                     ok = false,
                     isDefaultHome = resolveCurrentHomePackage() == pkg,
-                    stockDisabled = false,
+                    stockDisabled = detectInstalledStockLaunchers().none { isPackageEnabled(it) },
                     needsStockDisable = false,
                     currentHomePackage = resolveCurrentHomePackage(),
                     message = res.error
@@ -1583,7 +1697,7 @@ class MarseAndroidBridge(
             )
 
             try {
-                Thread.sleep(400L)
+                Thread.sleep(450L)
             } catch (e: InterruptedException) {
                 // Ignore
             }
@@ -1595,31 +1709,73 @@ class MarseAndroidBridge(
             emitAdbStatusEvent(true, cleanHost, cleanPort)
 
             val resolvedHome = resolveCurrentHomePackage()
+            val out = res.output
+            val switchedOk = out.contains("MARSE_SWITCH_OK:")
+            val rolledBack = out.contains("MARSE_SWITCH_ROLLBACK:")
+            val abortedNoHome = out.contains("MARSE_SWITCH_ABORT_NO_HOME")
+            val anyStockStillEnabled = detectInstalledStockLaunchers().any { isPackageEnabled(it) }
+            val setupDisabled = !hasSetupWraith || !isPackageEnabled(GOOGLE_TV_SETUP_WRAITH)
+
+            if (disableStockLauncher && switchedOk) {
+                emitDefaultLauncherAdbResult(
+                    requestId = requestId,
+                    ok = true,
+                    isDefaultHome = true,
+                    stockDisabled = !anyStockStillEnabled,
+                    needsStockDisable = false,
+                    currentHomePackage = resolvedHome.ifEmpty { pkg },
+                    message = if (setupDisabled) {
+                        "Launcher Switch hotový! Marse OS je teraz natívny predvolený launcher (Google TV aj setupwraith vypnuté, bez rizika návratu). Po reštarte sa otvorí priamo Marse OS."
+                    } else {
+                        "Launcher Switch prepnutý na Marse OS! Ak by sa po reštarte otvoril Google TV, použite bezpečné obnovenie."
+                    }
+                )
+                return@execute
+            }
+
+            if (disableStockLauncher && (rolledBack || abortedNoHome)) {
+                emitDefaultLauncherAdbResult(
+                    requestId = requestId,
+                    ok = false,
+                    isDefaultHome = resolvedHome == pkg,
+                    stockDisabled = false,
+                    needsStockDisable = false,
+                    currentHomePackage = resolvedHome,
+                    message = if (abortedNoHome) {
+                        "Bezpečnostná ochrana zrušila prepnutie: Android TV nerozpoznal Marse OS ako HOME aktivitu. Google TV zostal zapnutý (žiadna čierna obrazovka)."
+                    } else {
+                        "Bezpečnostný rollback obnovil Google TV: po vypnutí balíkov systém neukazoval na Marse OS. Nainštalujte najnovšiu verziu APK (s podporou LEANBACK_HOME a Direct Boot) a skúste znova."
+                    }
+                )
+                return@execute
+            }
+
             val accessibilityOn = isHomeAccessibilityServiceEnabled()
             val overlayOn = isOverlayPermissionAllowed()
             val batteryOk = isBatteryOptimizationExempt()
-            val accConfirmedInOutput = res.output.contains(MarseHomeAccessibilityService::class.java.name)
+            val accConfirmedInOutput = out.contains(MarseHomeAccessibilityService::class.java.name)
             val statusSummary = buildString {
-                append("Hotovo! Google TV zostal bezpečne zapnutý (žiadna čierna obrazovka). ")
+                append("Bezpečný režim aktívny — Google TV zostal zapnutý. ")
                 if (accessibilityOn || accConfirmedInOutput) {
                     append("Prístupnosť a tlačidlo Domov sú potvrdené. ")
                 } else {
-                    append("Prístupnosť sa nepodarilo overiť — povoľte ju ručne v nastaveniach. ")
+                    append("Prístupnosť treba povoliť ručne. ")
                 }
-                if (overlayOn && batteryOk) {
-                    append("Auto-štart po reštarte aj prebudení má všetky výnimky pozadia.")
-                } else if (!overlayOn) {
-                    append("Povoľte ešte „Zobraziť nad inými aplikáciami“.")
-                } else {
-                    append("Odporúčame povoliť aj výnimku z úspory batérie.")
+                if (!overlayOn) {
+                    append("Povoľte ešte „Zobraziť nad inými aplikáciami“. ")
+                } else if (!batteryOk) {
+                    append("Odporúčame výnimku z úspory batérie. ")
+                }
+                if (resolvedHome != pkg && anyStockStillEnabled) {
+                    append("Ak televízor po reštarte stále otvorí Google TV, použite tlačidlo „Prepnúť cez Launcher Switch“.")
                 }
             }
             emitDefaultLauncherAdbResult(
                 requestId = requestId,
                 ok = true,
                 isDefaultHome = resolvedHome == pkg,
-                stockDisabled = false,
-                needsStockDisable = false,
+                stockDisabled = !anyStockStillEnabled,
+                needsStockDisable = resolvedHome != pkg && anyStockStillEnabled,
                 currentHomePackage = resolvedHome,
                 message = statusSummary
             )
@@ -1651,8 +1807,14 @@ class MarseAndroidBridge(
             val pkg = context.packageName
             val serviceComponent = "$pkg/${MarseHomeAccessibilityService::class.java.name}"
             val cmd = StringBuilder()
-            val targets = detectInstalledStockLaunchers().filter { PACKAGE_REGEX.matches(it) }
+            val targets = buildList {
+                addAll(detectInstalledStockLaunchers().filter { PACKAGE_REGEX.matches(it) })
+                if (isPackageInstalled(GOOGLE_TV_SETUP_WRAITH)) {
+                    add(GOOGLE_TV_SETUP_WRAITH)
+                }
+            }
             for (stock in targets) {
+                cmd.append("pm enable --user 0 ").append(stock).append(" 2>/dev/null; ")
                 cmd.append("pm enable ").append(stock).append(" 2>/dev/null; ")
             }
             // Remove only Marse OS from enabled_accessibility_services (pure POSIX sh loop, works on every Android TV toybox)
@@ -1670,7 +1832,7 @@ class MarseAndroidBridge(
             val res = adbClient.runShell(cleanHost, cleanPort, cmd.toString())
             if (res.ok) {
                 try {
-                    Thread.sleep(300L)
+                    Thread.sleep(350L)
                 } catch (e: InterruptedException) {
                     // Ignore
                 }
@@ -1684,7 +1846,7 @@ class MarseAndroidBridge(
                     stockDisabled = false,
                     needsStockDisable = false,
                     currentHomePackage = resolved,
-                    message = "Pôvodný Google TV launcher je aktívny a automatické presmerovanie Marse OS bolo vypnuté."
+                    message = "Pôvodný Google TV launcher aj setupwraith sú znova zapnuté a presmerovanie Marse OS bolo vypnuté."
                 )
             } else {
                 notifyLauncherStatusChanged()
@@ -1761,8 +1923,13 @@ class MarseAndroidBridge(
             return
         }
         adbExecutor.execute {
-            val targets = detectInstalledStockLaunchers().filter { pkg ->
-                PACKAGE_REGEX.matches(pkg) && pkg != context.packageName && !isProtectedCorePackage(pkg)
+            val targets = buildList {
+                addAll(detectInstalledStockLaunchers().filter { pkg ->
+                    PACKAGE_REGEX.matches(pkg) && pkg != context.packageName && !isProtectedCorePackage(pkg)
+                })
+                if (isPackageInstalled(GOOGLE_TV_SETUP_WRAITH)) {
+                    add(GOOGLE_TV_SETUP_WRAITH)
+                }
             }
             if (targets.isEmpty()) {
                 emitAdbError(requestId, "V tomto zariadení sa nenašiel žiadny pôvodný TV launcher na zapnutie.")
@@ -1771,7 +1938,8 @@ class MarseAndroidBridge(
 
             val cmdBuilder = StringBuilder()
             for (pkg in targets) {
-                cmdBuilder.append("pm enable ").append(pkg).append("; ")
+                cmdBuilder.append("pm enable --user 0 ").append(pkg).append(" 2>/dev/null; ")
+                cmdBuilder.append("pm enable ").append(pkg).append(" 2>/dev/null; ")
             }
             cmdBuilder.append("echo done")
 
@@ -1782,7 +1950,7 @@ class MarseAndroidBridge(
                 val payload = JSONObject().apply {
                     put("requestId", requestId)
                     put("ok", true)
-                    put("message", "Pôvodný Google TV launcher bol bezpečne zapnutý.")
+                    put("message", "Pôvodný Google TV launcher aj setupwraith boli bezpečne zapnuté.")
                 }
                 emitNativeEvent("marse-adb-action", payload)
             } else {
@@ -1823,8 +1991,8 @@ class MarseAndroidBridge(
             emitAdbError(requestId, "Tento kritický systémový balík nie je možné zakázať z bezpečnostných dôvodov.")
             return
         }
-        if (!enabled && STOCK_TV_LAUNCHERS.contains(cleanPkg)) {
-            emitAdbError(requestId, "Google TV launcher sa nesmie vypnúť, pretože po reštarte TV spôsobí čiernu obrazovku. Použite bezpečný auto-štart v sekcii Vzhľad.")
+        if (!enabled && (STOCK_TV_LAUNCHERS.contains(cleanPkg) || cleanPkg == GOOGLE_TV_SETUP_WRAITH)) {
+            emitAdbError(requestId, "Google TV launcher ani setupwraith sa nesmú vypínať jednotlivo (riziko čiernej obrazovky). Použite bezpečný Launcher Switch s rollbackom v sekcii Vzhľad.")
             return
         }
 
@@ -2045,21 +2213,33 @@ class MarseAndroidBridge(
     }
 
     private fun detectInstalledStockLaunchers(): List<String> {
-        val pm = context.packageManager
         val found = ArrayList<String>()
         for (pkg in STOCK_TV_LAUNCHERS) {
-            try {
-                pm.getPackageInfo(pkg, PackageManager.MATCH_DISABLED_COMPONENTS)
+            if (isPackageInstalled(pkg)) {
                 found.add(pkg)
-            } catch (e: Exception) {
-                // Not installed on this device
             }
         }
         return found
     }
 
+    private fun isPackageInstalled(pkg: String): Boolean {
+        return try {
+            context.packageManager.getPackageInfo(pkg, PackageManager.MATCH_DISABLED_COMPONENTS)
+            true
+        } catch (e: Exception) {
+            false
+        }
+    }
+
     private fun isPackageEnabled(pkg: String): Boolean {
         return try {
+            val state = context.packageManager.getApplicationEnabledSetting(pkg)
+            if (state == PackageManager.COMPONENT_ENABLED_STATE_DISABLED ||
+                state == PackageManager.COMPONENT_ENABLED_STATE_DISABLED_USER ||
+                state == PackageManager.COMPONENT_ENABLED_STATE_DISABLED_UNTIL_USED
+            ) {
+                return false
+            }
             val info = context.packageManager.getApplicationInfo(
                 pkg,
                 PackageManager.MATCH_DISABLED_COMPONENTS
@@ -2213,6 +2393,8 @@ class MarseAndroidBridge(
         private const val KEY_ADB_HOST = "marse_adb_host"
         private const val KEY_ADB_PORT = "marse_adb_port"
         private val PACKAGE_REGEX = Regex("^[a-zA-Z0-9._]+$")
+
+        private const val GOOGLE_TV_SETUP_WRAITH = "com.google.android.tungsten.setupwraith"
 
         private val STOCK_TV_LAUNCHERS = setOf(
             "com.google.android.apps.tv.launcherx",

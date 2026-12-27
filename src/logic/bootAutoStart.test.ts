@@ -25,6 +25,8 @@ test('parseDefaultLauncherStatusJson populates wake, bind, and diagnostic fields
       currentHomePackage: 'com.google.android.apps.tv.launcherx',
       hasStockLaunchers: true,
       anyStockLauncherEnabled: true,
+      hasSetupWraith: true,
+      setupWraithEnabled: false,
       lastAutoLaunchAtMs: 1735300000000.4,
       lastAutoLaunchSource: 'BOOT_COMPLETED',
       lastAutoLaunchResult: 'OK',
@@ -37,6 +39,8 @@ test('parseDefaultLauncherStatusJson populates wake, bind, and diagnostic fields
   assert.equal(parsed.wakeAutoStartEnabled, false);
   assert.equal(parsed.isOverlayAllowed, true);
   assert.equal(parsed.isBatteryExempt, true);
+  assert.equal(parsed.hasSetupWraith, true);
+  assert.equal(parsed.setupWraithEnabled, false);
   assert.equal(parsed.lastAutoLaunchAtMs, 1735300000000);
   assert.equal(parsed.lastAutoLaunchSource, 'BOOT_COMPLETED');
   assert.equal(parsed.lastAutoLaunchResult, 'OK');

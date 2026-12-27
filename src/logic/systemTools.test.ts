@@ -137,21 +137,23 @@ test('parseDefaultLauncherAdbResult handles native role success, strict Google T
   assert.ok(timeout.error && timeout.error.includes('ADB'));
 });
 
-test('forceDefaultLauncherViaAdb never disables Google TV and restoreStockLauncherViaAdb keeps it enabled', async () => {
-  const safe1 = await forceDefaultLauncherViaAdb(false);
-  assert.equal(safe1.ok, true);
-  assert.equal(safe1.isPreview, true);
-  assert.equal(safe1.stockDisabled, false);
-  assert.equal(safe1.needsStockDisable, false);
+test('forceDefaultLauncherViaAdb supports safe mode, explicit Launcher Switch, and full restore', async () => {
+  const safe = await forceDefaultLauncherViaAdb(false);
+  assert.equal(safe.ok, true);
+  assert.equal(safe.isPreview, true);
+  assert.equal(safe.stockDisabled, false);
+  assert.equal(safe.needsStockDisable, true);
 
-  const safe2 = await forceDefaultLauncherViaAdb(true);
-  assert.equal(safe2.ok, true);
-  assert.equal(safe2.stockDisabled, false);
-  assert.equal(safe2.needsStockDisable, false);
+  const switched = await forceDefaultLauncherViaAdb(true);
+  assert.equal(switched.ok, true);
+  assert.equal(switched.isDefaultHome, true);
+  assert.equal(switched.stockDisabled, true);
+  assert.equal(switched.currentHomePackage, 'os.marse.launcher');
 
   const restored = await restoreStockLauncherViaAdb();
   assert.equal(restored.ok, true);
   assert.equal(restored.stockDisabled, false);
+  assert.equal(restored.isDefaultHome, false);
 });
 
 test('parseAdbConnectionStateJson parses live native ADB state and safely falls back on bad input', () => {
