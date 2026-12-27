@@ -108,7 +108,15 @@ export interface WidgetInstance {
   config: WidgetConfig;
 }
 
-export type WallpaperId = 'liquid' | 'fjord' | 'horizon' | 'architecture' | 'ocean' | 'oled';
+export type WallpaperId =
+  | 'prism'
+  | 'alpine'
+  | 'liquid'
+  | 'fjord'
+  | 'horizon'
+  | 'architecture'
+  | 'ocean'
+  | 'oled';
 
 export type TileSize = 'compact' | 'standard' | 'large';
 

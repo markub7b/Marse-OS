@@ -296,6 +296,10 @@ class MainActivity : AppCompatActivity() {
                         intent.removeExtra(MarseHomeAccessibilityService.EXTRA_OPEN_QUICK_SETTINGS)
                         dispatchOpenQuickSettings()
                     }
+                    if (intent?.getBooleanExtra(MarseHomeAccessibilityService.EXTRA_RUN_QUICK_OPTIMIZE, false) == true) {
+                        intent.removeExtra(MarseHomeAccessibilityService.EXTRA_RUN_QUICK_OPTIMIZE)
+                        dispatchOpenQuickOptimize()
+                    }
                 }
             }
         }
@@ -358,12 +362,28 @@ class MainActivity : AppCompatActivity() {
         }
     }
 
+    private fun dispatchOpenQuickOptimize() {
+        if (!::webView.isInitialized) return
+        webView.post {
+            if (!isFinishing && !isDestroyed && ::webView.isInitialized) {
+                webView.evaluateJavascript(
+                    "window.dispatchEvent(new CustomEvent('marse-open-quick-optimize'));",
+                    null
+                )
+            }
+        }
+    }
+
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
         setIntent(intent)
         if (intent.getBooleanExtra(MarseHomeAccessibilityService.EXTRA_OPEN_QUICK_SETTINGS, false)) {
             intent.removeExtra(MarseHomeAccessibilityService.EXTRA_OPEN_QUICK_SETTINGS)
             dispatchOpenQuickSettings()
+        }
+        if (intent.getBooleanExtra(MarseHomeAccessibilityService.EXTRA_RUN_QUICK_OPTIMIZE, false)) {
+            intent.removeExtra(MarseHomeAccessibilityService.EXTRA_RUN_QUICK_OPTIMIZE)
+            dispatchOpenQuickOptimize()
         }
     }
 
@@ -398,6 +418,10 @@ class MainActivity : AppCompatActivity() {
             if (intent?.getBooleanExtra(MarseHomeAccessibilityService.EXTRA_OPEN_QUICK_SETTINGS, false) == true) {
                 intent.removeExtra(MarseHomeAccessibilityService.EXTRA_OPEN_QUICK_SETTINGS)
                 dispatchOpenQuickSettings()
+            }
+            if (intent?.getBooleanExtra(MarseHomeAccessibilityService.EXTRA_RUN_QUICK_OPTIMIZE, false) == true) {
+                intent.removeExtra(MarseHomeAccessibilityService.EXTRA_RUN_QUICK_OPTIMIZE)
+                dispatchOpenQuickOptimize()
             }
             if (isTvHardware && wasScreenOffForWakeSplash) {
                 dispatchWakeSplashDelayed()

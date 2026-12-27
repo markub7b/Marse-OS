@@ -11,6 +11,7 @@ import {
   WallpaperId,
 } from '../types/launcher';
 import { DefaultLauncherPanel } from './DefaultLauncherPanel';
+import { RemoteKeySettingsCard } from './RemoteKeySettingsCard';
 import { UpdatePanel } from './UpdatePanel';
 
 interface AppearanceViewProps {
@@ -194,6 +195,9 @@ export function AppearanceView({
 
       {/* Default Launcher setup for Android Phone & TCL / Google TV */}
       <DefaultLauncherPanel deviceMode={deviceMode} />
+
+      {/* TV Remote keycode 4077 & overlay side panel settings */}
+      {deviceMode === 'tv' && <RemoteKeySettingsCard />}
 
       {/* Dedicated Senior-Friendly Accessibility Mode Panel */}
       <div

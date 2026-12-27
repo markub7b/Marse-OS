@@ -1,6 +1,8 @@
 import { AppCategory, AppIconKey, AppItem, WallpaperId, WidgetType } from '../types/launcher';
 
 export const WALLPAPER_ASSETS = {
+  prism: '/src/assets/images/marse_v3_liquid_prism_1798404931638.jpg',
+  alpine: '/src/assets/images/marse_v3_alpine_dusk_1798404929618.jpg',
   liquid: '/src/assets/images/vision_liquid_silk_1798401057597.jpg',
   fjord: '/src/assets/images/tvos_aerial_fjord_1798401058703.jpg',
   horizon: '/src/assets/images/cinema_dusk_peaks_1798397565929.jpg',
@@ -18,6 +20,18 @@ export interface WallpaperOption {
 }
 
 export const WALLPAPER_OPTIONS: WallpaperOption[] = [
+  {
+    id: 'prism',
+    name: 'Kvapalný hranol',
+    subtitle: 'Tmavé dymové sklo s jemným strieborným okrajom',
+    imageUrl: WALLPAPER_ASSETS.prism,
+  },
+  {
+    id: 'alpine',
+    name: 'Mesačné Alpy',
+    subtitle: 'Horský horizont a zrkadlové nočné jazero',
+    imageUrl: WALLPAPER_ASSETS.alpine,
+  },
   {
     id: 'liquid',
     name: 'Tekuté sklo',

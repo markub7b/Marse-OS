@@ -8,13 +8,28 @@ import android.content.Intent
 import android.content.IntentFilter
 import android.content.SharedPreferences
 import android.content.pm.PackageManager
+import android.graphics.Color
+import android.graphics.PixelFormat
+import android.graphics.Typeface
+import android.graphics.drawable.GradientDrawable
+import android.graphics.drawable.StateListDrawable
+import android.media.AudioManager
 import android.os.Build
 import android.os.Handler
 import android.os.Looper
 import android.os.SystemClock
 import android.os.UserManager
+import android.provider.Settings
+import android.util.TypedValue
+import android.view.Gravity
 import android.view.KeyEvent
+import android.view.View
+import android.view.WindowManager
 import android.view.accessibility.AccessibilityEvent
+import android.widget.FrameLayout
+import android.widget.LinearLayout
+import android.widget.ScrollView
+import android.widget.TextView
 import org.json.JSONObject
 import java.lang.ref.WeakReference
 
@@ -36,6 +51,8 @@ class MarseHomeAccessibilityService : AccessibilityService() {
     private val mainHandler = Handler(Looper.getMainLooper())
     private val bootFollowupRunnables = ArrayList<Runnable>()
     private var wakeReceiverRegistered = false
+    private var quickOverlayRoot: View? = null
+    private var quickOverlayVolumeText: TextView? = null
 
     private val wakeReceiver = object : BroadcastReceiver() {
         override fun onReceive(context: Context, intent: Intent?) {
@@ -261,10 +278,25 @@ class MarseHomeAccessibilityService : AccessibilityService() {
             recordLastRemoteKey(this, event.keyCode, event.scanCode)
         }
 
-        // Intercept TV remote Settings / Gear / Quick-Settings Dashboard button globally (even inside YouTube!)
+        // Close or navigate Quick Settings overlay if it is currently visible above another app
+        if (quickOverlayRoot != null) {
+            if (isSettingsTriggerKey(this, event.keyCode, event.scanCode) ||
+                event.keyCode == KeyEvent.KEYCODE_BACK
+            ) {
+                if (event.action == KeyEvent.ACTION_DOWN && event.repeatCount == 0) {
+                    hideQuickSettingsOverlay()
+                }
+                return true
+            }
+            if (event.keyCode == KeyEvent.KEYCODE_HOME) {
+                hideQuickSettingsOverlay()
+            }
+        }
+
+        // Intercept TV remote Settings / Gear / TCL 4077 button globally (even over Magio TV & YouTube!)
         if (isSettingsTriggerKey(this, event.keyCode, event.scanCode)) {
             if (event.action == KeyEvent.ACTION_DOWN && event.repeatCount == 0) {
-                openMarseQuickSettings(this)
+                toggleQuickSettingsOverlay(this)
             }
             return true
         }
@@ -371,6 +403,386 @@ class MarseHomeAccessibilityService : AccessibilityService() {
 
     override fun onInterrupt() {
         clearBootFollowups()
+        hideQuickSettingsOverlay()
+    }
+
+    override fun onDestroy() {
+        hideQuickSettingsOverlay()
+        super.onDestroy()
+    }
+
+    private fun dpToPx(dp: Int): Int {
+        return TypedValue.applyDimension(
+            TypedValue.COMPLEX_UNIT_DIP,
+            dp.toFloat(),
+            resources.displayMetrics
+        ).toInt()
+    }
+
+    private fun readVolumePercent(): Int {
+        val audio = getSystemService(Context.AUDIO_SERVICE) as? AudioManager ?: return 50
+        val max = audio.getStreamMaxVolume(AudioManager.STREAM_MUSIC).coerceAtLeast(1)
+        val cur = audio.getStreamVolume(AudioManager.STREAM_MUSIC)
+        return ((cur * 100f) / max).toInt().coerceIn(0, 100)
+    }
+
+    private fun adjustVolumeStep(deltaPercent: Int) {
+        val audio = getSystemService(Context.AUDIO_SERVICE) as? AudioManager ?: return
+        val max = audio.getStreamMaxVolume(AudioManager.STREAM_MUSIC).coerceAtLeast(1)
+        val nextPct = (readVolumePercent() + deltaPercent).coerceIn(0, 100)
+        val target = ((nextPct / 100f) * max).toInt()
+        audio.setStreamVolume(AudioManager.STREAM_MUSIC, target, 0)
+        quickOverlayVolumeText?.text = if (nextPct == 0) "Stlmené" else "$nextPct %"
+    }
+
+    private fun toggleVolumeMute() {
+        val audio = getSystemService(Context.AUDIO_SERVICE) as? AudioManager ?: return
+        val cur = audio.getStreamVolume(AudioManager.STREAM_MUSIC)
+        if (cur > 0) {
+            audio.setStreamVolume(AudioManager.STREAM_MUSIC, 0, 0)
+            quickOverlayVolumeText?.text = "Stlmené"
+        } else {
+            val max = audio.getStreamMaxVolume(AudioManager.STREAM_MUSIC).coerceAtLeast(1)
+            val target = (max * 0.4f).toInt().coerceAtLeast(1)
+            audio.setStreamVolume(AudioManager.STREAM_MUSIC, target, 0)
+            quickOverlayVolumeText?.text = "${readVolumePercent()} %"
+        }
+    }
+
+    private fun createGlassRowBackground(): StateListDrawable {
+        val focused = GradientDrawable().apply {
+            shape = GradientDrawable.RECTANGLE
+            cornerRadius = dpToPx(14).toFloat()
+            setColor(Color.argb(46, 255, 255, 255))
+            setStroke(dpToPx(2), Color.argb(245, 255, 255, 255))
+        }
+        val normal = GradientDrawable().apply {
+            shape = GradientDrawable.RECTANGLE
+            cornerRadius = dpToPx(14).toFloat()
+            setColor(Color.argb(18, 255, 255, 255))
+            setStroke(dpToPx(1), Color.argb(24, 255, 255, 255))
+        }
+        return StateListDrawable().apply {
+            addState(intArrayOf(android.R.attr.state_focused), focused)
+            addState(intArrayOf(android.R.attr.state_selected), focused)
+            addState(intArrayOf(android.R.attr.state_pressed), focused)
+            addState(intArrayOf(), normal)
+        }
+    }
+
+    private fun createPrimaryPillBackground(): StateListDrawable {
+        val focused = GradientDrawable().apply {
+            shape = GradientDrawable.RECTANGLE
+            cornerRadius = dpToPx(99).toFloat()
+            setColor(Color.WHITE)
+            setStroke(dpToPx(2), Color.argb(255, 186, 218, 255))
+        }
+        val normal = GradientDrawable().apply {
+            shape = GradientDrawable.RECTANGLE
+            cornerRadius = dpToPx(99).toFloat()
+            setColor(Color.argb(235, 248, 250, 252))
+        }
+        return StateListDrawable().apply {
+            addState(intArrayOf(android.R.attr.state_focused), focused)
+            addState(intArrayOf(android.R.attr.state_pressed), focused)
+            addState(intArrayOf(), normal)
+        }
+    }
+
+    private fun addOverlayActionRow(
+        container: LinearLayout,
+        title: String,
+        subtitle: String,
+        onActivate: () -> Unit
+    ): TextView {
+        val row = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            isFocusable = true
+            isFocusableInTouchMode = true
+            isClickable = true
+            background = createGlassRowBackground()
+            setPadding(dpToPx(16), dpToPx(12), dpToPx(16), dpToPx(12))
+            layoutParams = LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT,
+                LinearLayout.LayoutParams.WRAP_CONTENT
+            ).apply {
+                bottomMargin = dpToPx(8)
+            }
+            setOnClickListener { onActivate() }
+            setOnKeyListener { _, keyCode, keyEvent ->
+                if (keyEvent.action == KeyEvent.ACTION_DOWN &&
+                    (keyCode == KeyEvent.KEYCODE_DPAD_CENTER || keyCode == KeyEvent.KEYCODE_ENTER)
+                ) {
+                    onActivate()
+                    true
+                } else {
+                    false
+                }
+            }
+        }
+        val titleView = TextView(this).apply {
+            text = title
+            setTextColor(Color.WHITE)
+            textSize = 15f
+            typeface = Typeface.create("sans-serif-medium", Typeface.NORMAL)
+        }
+        val subView = TextView(this).apply {
+            text = subtitle
+            setTextColor(Color.argb(175, 203, 213, 225))
+            textSize = 12f
+        }
+        row.addView(titleView)
+        row.addView(subView)
+        container.addView(row)
+        return titleView
+    }
+
+    /**
+     * Native 60fps Apple tvOS-style Quick Settings side panel drawn directly via WindowManager
+     * over Magio TV, YouTube, Netflix, or any running app without closing playback.
+     */
+    fun showQuickSettingsOverlay(): Boolean {
+        if (quickOverlayRoot != null) return true
+        val wm = getSystemService(Context.WINDOW_SERVICE) as? WindowManager ?: return false
+
+        val overlayType = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+            WindowManager.LayoutParams.TYPE_ACCESSIBILITY_OVERLAY
+        } else {
+            @Suppress("DEPRECATION")
+            WindowManager.LayoutParams.TYPE_SYSTEM_ALERT
+        }
+
+        val backdrop = FrameLayout(this).apply {
+            setBackgroundColor(Color.argb(110, 4, 5, 8))
+            setOnClickListener { hideQuickSettingsOverlay() }
+        }
+
+        val panelBg = GradientDrawable(
+            GradientDrawable.Orientation.TOP_BOTTOM,
+            intArrayOf(Color.argb(242, 22, 27, 38), Color.argb(248, 8, 10, 16))
+        ).apply {
+            cornerRadius = dpToPx(24).toFloat()
+            setStroke(dpToPx(1), Color.argb(56, 255, 255, 255))
+        }
+
+        val panel = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            background = panelBg
+            setPadding(dpToPx(20), dpToPx(24), dpToPx(20), dpToPx(20))
+            layoutParams = FrameLayout.LayoutParams(
+                dpToPx(340),
+                FrameLayout.LayoutParams.MATCH_PARENT,
+                Gravity.END
+            ).apply {
+                setMargins(dpToPx(14), dpToPx(16), dpToPx(16), dpToPx(16))
+            }
+            isClickable = true
+            translationX = dpToPx(380).toFloat()
+        }
+
+        val header = TextView(this).apply {
+            text = "Rýchle nastavenia"
+            setTextColor(Color.WHITE)
+            textSize = 21f
+            typeface = Typeface.create("sans-serif-medium", Typeface.NORMAL)
+        }
+        val subHeader = TextView(this).apply {
+            text = "Marse OS · Rýchly panel nad aplikáciou"
+            setTextColor(Color.argb(165, 186, 198, 214))
+            textSize = 12f
+            setPadding(0, dpToPx(2), 0, dpToPx(14))
+        }
+        panel.addView(header)
+        panel.addView(subHeader)
+
+        val volBox = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+            background = GradientDrawable().apply {
+                cornerRadius = dpToPx(16).toFloat()
+                setColor(Color.argb(20, 255, 255, 255))
+                setStroke(dpToPx(1), Color.argb(28, 255, 255, 255))
+            }
+            setPadding(dpToPx(12), dpToPx(10), dpToPx(12), dpToPx(10))
+            layoutParams = LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT,
+                LinearLayout.LayoutParams.WRAP_CONTENT
+            ).apply {
+                bottomMargin = dpToPx(12)
+            }
+        }
+        val volValue = TextView(this).apply {
+            val pct = readVolumePercent()
+            text = if (pct == 0) "Stlmené" else "$pct %"
+            setTextColor(Color.WHITE)
+            textSize = 14f
+            typeface = Typeface.create("sans-serif-medium", Typeface.NORMAL)
+            layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
+        }
+        quickOverlayVolumeText = volValue
+        fun makeVolBtn(label: String, action: () -> Unit): TextView {
+            return TextView(this).apply {
+                text = label
+                setTextColor(Color.WHITE)
+                textSize = 13f
+                gravity = Gravity.CENTER
+                isFocusable = true
+                isFocusableInTouchMode = true
+                isClickable = true
+                background = createGlassRowBackground()
+                setPadding(dpToPx(12), dpToPx(7), dpToPx(12), dpToPx(7))
+                layoutParams = LinearLayout.LayoutParams(
+                    LinearLayout.LayoutParams.WRAP_CONTENT,
+                    LinearLayout.LayoutParams.WRAP_CONTENT
+                ).apply {
+                    marginStart = dpToPx(6)
+                }
+                setOnClickListener { action() }
+                setOnKeyListener { _, keyCode, ev ->
+                    if (ev.action == KeyEvent.ACTION_DOWN &&
+                        (keyCode == KeyEvent.KEYCODE_DPAD_CENTER || keyCode == KeyEvent.KEYCODE_ENTER)
+                    ) {
+                        action()
+                        true
+                    } else {
+                        false
+                    }
+                }
+            }
+        }
+        volBox.addView(volValue)
+        volBox.addView(makeVolBtn("Stlmiť") { toggleVolumeMute() })
+        volBox.addView(makeVolBtn("−") { adjustVolumeStep(-10) })
+        volBox.addView(makeVolBtn("+") { adjustVolumeStep(10) })
+        panel.addView(volBox)
+
+        val optimizeBtn = TextView(this).apply {
+            text = "Zrýchliť televízor"
+            setTextColor(Color.parseColor("#090B10"))
+            textSize = 14f
+            typeface = Typeface.create("sans-serif-medium", Typeface.NORMAL)
+            gravity = Gravity.CENTER
+            isFocusable = true
+            isFocusableInTouchMode = true
+            isClickable = true
+            background = createPrimaryPillBackground()
+            setPadding(dpToPx(16), dpToPx(11), dpToPx(16), dpToPx(11))
+            layoutParams = LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT,
+                LinearLayout.LayoutParams.WRAP_CONTENT
+            ).apply {
+                bottomMargin = dpToPx(14)
+            }
+            val trigger = {
+                hideQuickSettingsOverlay()
+                openMarseWithAction(this@MarseHomeAccessibilityService, EXTRA_RUN_QUICK_OPTIMIZE)
+            }
+            setOnClickListener { trigger() }
+            setOnKeyListener { _, keyCode, ev ->
+                if (ev.action == KeyEvent.ACTION_DOWN &&
+                    (keyCode == KeyEvent.KEYCODE_DPAD_CENTER || keyCode == KeyEvent.KEYCODE_ENTER)
+                ) {
+                    trigger()
+                    true
+                } else {
+                    false
+                }
+            }
+        }
+        panel.addView(optimizeBtn)
+
+        val scroll = ScrollView(this).apply {
+            isVerticalScrollBarEnabled = false
+            layoutParams = LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT,
+                0,
+                1f
+            )
+        }
+        val list = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+        }
+
+        val sections = listOf(
+            Triple("wifi", "Wi-Fi a sieť", "Pripojenie a Ethernet"),
+            Triple("bluetooth", "Bluetooth a ovládače", "Párovanie príslušenstva"),
+            Triple("accessibility", "Prístupnosť", "Služba Marse OS a uľahčenie"),
+            Triple("display", "Obraz a displej", "Rozlíšenie, HDR, jas"),
+            Triple("sound", "Zvuk a výstup", "HDMI audio a efekty"),
+            Triple("storage", "Úložisko", "Miesto a pamäť TV"),
+            Triple("all", "Všetky nastavenia TV", "Kompletné systémové menu")
+        )
+        var firstRow: View? = null
+        for ((section, title, hint) in sections) {
+            val view = addOverlayActionRow(list, title, hint) {
+                hideQuickSettingsOverlay()
+                MainActivity.openTvSettingsSection(this, section)
+            }
+            if (firstRow == null) firstRow = view.parent as? View
+        }
+        addOverlayActionRow(list, "Domov (Marse OS)", "Návrat na domovskú obrazovku") {
+            hideQuickSettingsOverlay()
+            launchMarseHome(force = true, source = null)
+        }
+        scroll.addView(list)
+        panel.addView(scroll)
+        backdrop.addView(panel)
+
+        val params = WindowManager.LayoutParams(
+            WindowManager.LayoutParams.MATCH_PARENT,
+            WindowManager.LayoutParams.MATCH_PARENT,
+            overlayType,
+            WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN or WindowManager.LayoutParams.FLAG_FULLSCREEN,
+            PixelFormat.TRANSLUCENT
+        )
+
+        return try {
+            wm.addView(backdrop, params)
+            quickOverlayRoot = backdrop
+            panel.animate().translationX(0f).setDuration(180L).start()
+            (firstRow ?: optimizeBtn).requestFocus()
+            true
+        } catch (e: Exception) {
+            // Fallback to application overlay permission if available
+            try {
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M && Settings.canDrawOverlays(this)) {
+                    params.type = WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY
+                    wm.addView(backdrop, params)
+                    quickOverlayRoot = backdrop
+                    panel.animate().translationX(0f).setDuration(180L).start()
+                    (firstRow ?: optimizeBtn).requestFocus()
+                    true
+                } else {
+                    false
+                }
+            } catch (e2: Exception) {
+                false
+            }
+        }
+    }
+
+    fun hideQuickSettingsOverlay() {
+        val root = quickOverlayRoot ?: return
+        quickOverlayRoot = null
+        quickOverlayVolumeText = null
+        mainHandler.post {
+            try {
+                val wm = getSystemService(Context.WINDOW_SERVICE) as? WindowManager
+                wm?.removeViewImmediate(root)
+            } catch (e: Exception) {
+                // Already detached
+            }
+        }
+    }
+
+    private fun toggleQuickSettingsOverlay(context: Context) {
+        if (quickOverlayRoot != null) {
+            hideQuickSettingsOverlay()
+            return
+        }
+        if (!showQuickSettingsOverlay()) {
+            openMarseQuickSettings(context)
+        }
     }
 
     private fun isTrackableUserApp(pkg: String): Boolean {
@@ -428,6 +840,8 @@ class MarseHomeAccessibilityService : AccessibilityService() {
         const val KEY_LAST_REMOTE_KEYNAME = "last_remote_keyname"
         const val KEY_LAST_REMOTE_AT_MS = "last_remote_at_ms"
         const val EXTRA_OPEN_QUICK_SETTINGS = "marse_open_quick_settings"
+        const val EXTRA_RUN_QUICK_OPTIMIZE = "marse_run_quick_optimize"
+        const val TCL_REMOTE_SETTINGS_KEYCODE = 4077
 
         private const val REDIRECT_COOLDOWN_MS = 180L
         private const val BOOT_WINDOW_MS = 180_000L
@@ -544,17 +958,20 @@ class MarseHomeAccessibilityService : AccessibilityService() {
                 if (customKey > 0 && keyCode == customKey) return true
                 if (customScan > 0 && scanCode == customScan) return true
             }
-            if (keyCode == KeyEvent.KEYCODE_SETTINGS || keyCode == KeyEvent.KEYCODE_NOTIFICATION) {
+            if (keyCode == TCL_REMOTE_SETTINGS_KEYCODE ||
+                keyCode == KeyEvent.KEYCODE_SETTINGS ||
+                keyCode == KeyEvent.KEYCODE_NOTIFICATION
+            ) {
                 return true
             }
             val keyName = formatKeyName(keyCode).uppercase()
             return keyName.contains("SETTING") || keyName.contains("DASHBOARD") || keyName.contains("QUICK_SETTING")
         }
 
-        fun openMarseQuickSettings(context: Context): Boolean {
+        fun openMarseWithAction(context: Context, extraKey: String): Boolean {
             return try {
                 val intent = Intent(context, MainActivity::class.java).apply {
-                    putExtra(EXTRA_OPEN_QUICK_SETTINGS, true)
+                    putExtra(extraKey, true)
                     addFlags(
                         Intent.FLAG_ACTIVITY_NEW_TASK
                             or Intent.FLAG_ACTIVITY_REORDER_TO_FRONT
@@ -566,6 +983,29 @@ class MarseHomeAccessibilityService : AccessibilityService() {
             } catch (e: Exception) {
                 MainActivity.openTvSystemSettings(context)
             }
+        }
+
+        fun openMarseQuickSettings(context: Context): Boolean {
+            val service = activeInstance?.get()
+            if (service != null) {
+                var shown = false
+                val latch = java.util.concurrent.CountDownLatch(1)
+                if (Looper.myLooper() == Looper.getMainLooper()) {
+                    shown = service.showQuickSettingsOverlay()
+                } else {
+                    Handler(Looper.getMainLooper()).post {
+                        shown = service.showQuickSettingsOverlay()
+                        latch.countDown()
+                    }
+                    try {
+                        latch.await(250, java.util.concurrent.TimeUnit.MILLISECONDS)
+                    } catch (e: Exception) {
+                        // Fall through
+                    }
+                }
+                if (shown) return true
+            }
+            return openMarseWithAction(context, EXTRA_OPEN_QUICK_SETTINGS)
         }
 
         fun isUserUnlockedSafe(context: Context): Boolean {

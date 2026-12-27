@@ -179,42 +179,55 @@
 
 /* Living Ambilight Cinema Aura — pure GPU opacity shift */
 .marse-ambilight {
-  transition: opacity 420ms cubic-bezier(0.16, 1, 0.3, 1);
+  transition: opacity 260ms cubic-bezier(0.2, 0.8, 0.2, 1);
   will-change: opacity;
-}
-
-/* Ultra-responsive 60fps floating D-pad frame (zero box-shadow paint storms) */
-.marse-focus-cursor {
-  will-change: transform;
-  transition:
-    transform 140ms cubic-bezier(0.16, 1, 0.3, 1),
-    width 140ms cubic-bezier(0.16, 1, 0.3, 1),
-    height 140ms cubic-bezier(0.16, 1, 0.3, 1);
 }
 
 /* Razor-thin sliding underline beneath active TopBar nav item (legacy helper) */
 .marse-nav-line {
   will-change: transform, width;
   transition:
-    transform 190ms cubic-bezier(0.16, 1, 0.3, 1),
-    width 190ms cubic-bezier(0.16, 1, 0.3, 1),
-    opacity 140ms ease;
+    transform 150ms cubic-bezier(0.2, 0.8, 0.2, 1),
+    width 150ms cubic-bezier(0.2, 0.8, 0.2, 1),
+    opacity 120ms ease;
 }
 
-/* GPU-only micro-feedback for interactive controls */
+/* Instant zero-lag GPU micro-feedback & native outline focus ring for Android TV */
 .tv-focusable {
   transition-property: transform, opacity, background-color, border-color, color;
-  transition-duration: 160ms;
-  transition-timing-function: cubic-bezier(0.16, 1, 0.3, 1);
+  transition-duration: 110ms;
+  transition-timing-function: cubic-bezier(0.2, 0.8, 0.2, 1);
+}
+
+.tv-focusable:focus,
+.tv-focusable:focus-visible,
+.tv-focusable[data-tv-focused="true"] {
+  outline: 2px solid rgba(255, 255, 255, 0.94) !important;
+  outline-offset: 2px;
+  transform: translate3d(0, 0, 0) scale(1.022);
 }
 
 .tv-focusable:active {
-  transform: scale(0.972);
+  transform: translate3d(0, 0, 0) scale(0.975);
 }
 
-/* Crisp keyboard focus ring on Phone only */
+/* Phone uses focus-visible only (zero stuck outline after tap) */
+[data-device-mode="phone"] .tv-focusable:focus:not(:focus-visible) {
+  outline: none !important;
+  transform: none;
+}
+
 [data-device-mode="phone"] .tv-focusable:focus-visible {
-  box-shadow: 0 0 0 2px rgba(255, 255, 255, 0.90);
+  outline: 2px solid rgba(255, 255, 255, 0.88) !important;
+  outline-offset: 2px;
+}
+
+/* High-contrast / Senior mode ultra-clear focus frame */
+.marse-high-contrast .tv-focusable:focus,
+.marse-high-contrast .tv-focusable:focus-visible,
+.marse-high-contrast .tv-focusable[data-tv-focused="true"] {
+  outline: 3px solid #ffffff !important;
+  outline-offset: 3px;
 }
 
 /* Root font scaling for accessibility / senior mode */
@@ -232,14 +245,14 @@
 .marse-high-contrast .marse-floating-nav,
 .marse-high-contrast .marse-vision-modal {
   background: #080a0f !important;
-  border-color: rgba(255, 255, 255, 0.32) !important;
+  border-color: rgba(255, 255, 255, 0.34) !important;
 }
 
-/* Widescreen Apple tvOS Liquid Glass App Tiles — sculpted lift & diagonal specular gloss */
+/* Widescreen Apple tvOS 26 Liquid Glass App Tiles — instant crisp snap + elevation */
 .tv-tile {
   contain: layout style paint;
   transform: translate3d(0, 0, 0) scale(1);
-  transition: transform 180ms cubic-bezier(0.16, 1, 0.3, 1);
+  transition: transform 115ms cubic-bezier(0.2, 0.8, 0.2, 1);
 }
 
 .tv-tile::after {
@@ -256,7 +269,7 @@
     rgba(255, 255, 255, 0.02) 48%,
     transparent 68%
   );
-  transition: opacity 180ms cubic-bezier(0.16, 1, 0.3, 1);
+  transition: opacity 115ms cubic-bezier(0.2, 0.8, 0.2, 1);
 }
 
 .tv-tile:hover::after,
@@ -269,8 +282,9 @@
 .tv-tile:focus,
 .tv-tile:focus-visible,
 .tv-tile[data-tv-focused="true"] {
-  will-change: transform;
-  transform: translate3d(0, -6px, 0) scale(1.048);
+  outline: 2px solid rgba(255, 255, 255, 0.96) !important;
+  outline-offset: 2px;
+  transform: translate3d(0, -5px, 0) scale(1.042);
   z-index: 8;
 }
 

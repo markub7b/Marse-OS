@@ -322,7 +322,15 @@ export default function App() {
       setQuickSettingsOpen(true);
     };
     window.addEventListener('marse-open-quick-settings', onOpenQuickSettings);
-    return () => window.removeEventListener('marse-open-quick-settings', onOpenQuickSettings);
+    const onOpenQuickOptimize = () => {
+      setQuickSettingsOpen(false);
+      setQuickOptimizeOpen(true);
+    };
+    window.addEventListener('marse-open-quick-optimize', onOpenQuickOptimize);
+    return () => {
+      window.removeEventListener('marse-open-quick-settings', onOpenQuickSettings);
+      window.removeEventListener('marse-open-quick-optimize', onOpenQuickOptimize);
+    };
   }, []);
 
   // Quietly check for newer GitHub Release once on startup when a repo is configured
@@ -897,10 +905,10 @@ export default function App() {
               src={activeWallpaperUrl}
               alt=""
               referrerPolicy="no-referrer"
-              className="w-full h-full object-cover opacity-86 transition-opacity duration-500"
+              className="w-full h-full object-cover opacity-90 transition-opacity duration-500"
             />
-            <div className="absolute inset-0 bg-gradient-to-b from-[#050609]/62 via-[#050609]/34 to-[#050609]/92" />
-            <div className="absolute inset-0 bg-gradient-to-r from-[#050609]/68 via-[#050609]/12 to-[#050609]/38" />
+            <div className="absolute inset-0 bg-gradient-to-b from-[#040508]/68 via-[#040508]/26 to-[#040508]/94" />
+            <div className="absolute inset-0 bg-gradient-to-r from-[#040508]/72 via-[#040508]/14 to-[#040508]/40" />
           </>
         ) : (
           <div className="w-full h-full bg-[#050609]" />
@@ -1056,25 +1064,23 @@ export default function App() {
                           </div>
                         </div>
 
-                        {/* Minimalist 3-day forecast strip */}
+                        {/* Minimalist zero-pill 3-day forecast horizon strip */}
                         {liveWeather.dailyForecast.length > 0 && (
                           <div
                             aria-label="Predpoveď počasia na 3 dni"
-                            className="inline-flex flex-wrap items-center gap-x-4 gap-y-1.5 px-3.5 py-2 rounded-full bg-white/[0.045] border border-white/[0.09] backdrop-blur-md"
+                            className="flex flex-wrap items-center gap-x-5 gap-y-1.5 pt-2.5 border-t border-white/[0.11] max-w-fit"
                           >
-                            {liveWeather.dailyForecast.slice(0, 3).map((day, idx) => (
+                            {liveWeather.dailyForecast.slice(0, 3).map((day) => (
                               <span
                                 key={day.date}
-                                className={`inline-flex items-center gap-1.5 text-xs ${
-                                  idx > 0 ? 'pl-4 border-l border-white/[0.10]' : ''
-                                }`}
+                                className="inline-flex items-center gap-1.5 text-xs sm:text-[13px]"
                               >
-                                <span className="text-zinc-400 font-medium">{day.dayLabel}</span>
+                                <span className="text-zinc-300/80 font-medium">{day.dayLabel}</span>
                                 <WeatherGlyph code={day.weatherCode} size="sm" />
                                 <span className="tabular-nums text-white font-medium">
                                   {day.maxTempC}°
                                 </span>
-                                <span className="tabular-nums text-zinc-500">
+                                <span className="tabular-nums text-zinc-400">
                                   {day.minTempC}°
                                 </span>
                               </span>
