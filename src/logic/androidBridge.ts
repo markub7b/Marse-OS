@@ -17,6 +17,7 @@ export interface NativeAndroidBridge {
   getAppVersionName?(): string;
   getAppVersionCode?(): number;
   getUpdateRepo?(): string;
+  checkLatestRelease?(repoSlug: string, requestId: string): void;
   downloadAndInstallUpdate?(apkUrl: string): boolean;
   getBatteryStatusJson?(): string;
   toggleFlashlight?(): boolean;

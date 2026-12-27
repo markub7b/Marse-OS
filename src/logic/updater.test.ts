@@ -4,6 +4,7 @@ import {
   isNewerVersion,
   normalizeRepoSlug,
   parseLatestRelease,
+  parseReleaseFromManifest,
 } from './updater';
 
 test('normalizeRepoSlug accepts owner/repo and full GitHub URLs and rejects invalid values', () => {
@@ -50,4 +51,33 @@ test('parseLatestRelease extracts APK download link and version cleanly', () => 
   assert.equal(release.apkUrl, 'https://example.com/MarseOS-AndroidTV.apk');
 
   assert.equal(parseLatestRelease({}), null);
+});
+
+test('parseReleaseFromManifest parses native/manifest release payloads safely', () => {
+  const parsed = parseReleaseFromManifest({
+    version: '1.0.7',
+    tagName: 'v1.0.7',
+    publishedAt: '2026-12-27T14:00:00Z',
+    notes: 'Oprava aktualizácií bez API limitu',
+    apkName: 'MarseOS-AndroidTV.apk',
+    apkUrl: 'https://github.com/markub7b/Marse-OS/releases/download/v1.0.7/MarseOS-AndroidTV.apk',
+    releaseUrl: 'https://github.com/markub7b/Marse-OS/releases/tag/v1.0.7',
+  });
+
+  assert.ok(parsed);
+  assert.equal(parsed.version, '1.0.7');
+  assert.equal(parsed.tagName, 'v1.0.7');
+  assert.equal(
+    parsed.apkUrl,
+    'https://github.com/markub7b/Marse-OS/releases/download/v1.0.7/MarseOS-AndroidTV.apk'
+  );
+
+  // Rejects non-https apkUrl
+  const insecure = parseReleaseFromManifest({
+    version: '1.0.8',
+    apkUrl: 'http://evil.example/a.apk',
+  });
+  assert.ok(insecure);
+  assert.equal(insecure.apkUrl, null);
+  assert.equal(parseReleaseFromManifest({}), null);
 });

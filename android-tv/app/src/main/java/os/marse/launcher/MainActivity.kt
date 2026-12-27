@@ -266,6 +266,180 @@ class MarseAndroidBridge(
     }
 
     @JavascriptInterface
+    fun checkLatestRelease(repoSlug: String, requestId: String) {
+        val cleanRepo = repoSlug.trim()
+        val repoRegex = Regex("^[a-zA-Z0-9_.-]+/[a-zA-Z0-9_.-]+$")
+        if (!repoRegex.matches(cleanRepo)) {
+            emitUpdateCheckResult(
+                requestId = requestId,
+                ok = false,
+                error = "Zadajte platný GitHub repozitár v tvare meno/repozitár.",
+                release = null
+            )
+            return
+        }
+
+        executor.execute {
+            try {
+                val latestUrl = "https://github.com/$cleanRepo/releases/latest"
+                val conn = (URL(latestUrl).openConnection() as HttpURLConnection).apply {
+                    requestMethod = "GET"
+                    instanceFollowRedirects = false
+                    connectTimeout = 15000
+                    readTimeout = 15000
+                    setRequestProperty("User-Agent", "MarseOS-Updater")
+                }
+
+                val code = conn.responseCode
+                val location = conn.getHeaderField("Location")
+                conn.disconnect()
+
+                if (code in 300..399 && !location.isNullOrBlank()) {
+                    val marker = "/releases/tag/"
+                    val idx = location.indexOf(marker)
+                    if (idx >= 0) {
+                        val rawTag = location.substring(idx + marker.length)
+                            .substringBefore('?')
+                            .substringBefore('#')
+                            .trim('/')
+                        if (rawTag.isNotEmpty()) {
+                            var version = rawTag.removePrefix("v").removePrefix("V")
+                            var publishedAt = ""
+                            var notes = ""
+                            var apkName = "MarseOS-AndroidTV.apk"
+                            var apkUrl = "https://github.com/$cleanRepo/releases/download/$rawTag/$apkName"
+                            val releaseUrl = "https://github.com/$cleanRepo/releases/tag/$rawTag"
+
+                            // Optional enrichment from marse-latest.json (also zero API rate limit)
+                            val manifestUrl = "https://github.com/$cleanRepo/releases/download/$rawTag/marse-latest.json"
+                            val manifestText = fetchTextFollowRedirects(manifestUrl)
+                            if (!manifestText.isNullOrBlank()) {
+                                try {
+                                    val m = JSONObject(manifestText)
+                                    val mVersion = m.optString("version", "").trim()
+                                    if (mVersion.isNotEmpty()) version = mVersion
+                                    val mPublished = m.optString("publishedAt", "").trim()
+                                    if (mPublished.isNotEmpty()) publishedAt = mPublished
+                                    val mNotes = m.optString("notes", "").trim()
+                                    if (mNotes.isNotEmpty()) notes = mNotes
+                                    val mApkName = m.optString("apkName", "").trim()
+                                    if (mApkName.isNotEmpty()) apkName = mApkName
+                                    val mApkUrl = m.optString("apkUrl", "").trim()
+                                    if (mApkUrl.startsWith("https://")) apkUrl = mApkUrl
+                                } catch (e: Exception) {
+                                    // Keep redirect-derived defaults if manifest cannot be parsed
+                                }
+                            }
+
+                            val releaseObj = JSONObject().apply {
+                                put("version", version)
+                                put("tagName", rawTag)
+                                put("publishedAt", publishedAt)
+                                put("notes", notes)
+                                put("apkUrl", apkUrl)
+                                put("apkName", apkName)
+                                put("releaseUrl", releaseUrl)
+                            }
+                            emitUpdateCheckResult(requestId, true, "", releaseObj)
+                            return@execute
+                        }
+                    }
+                }
+
+                if (code == 200) {
+                    emitUpdateCheckResult(
+                        requestId = requestId,
+                        ok = false,
+                        error = "V repozitári zatiaľ nie je publikované žiadne vydanie (Release). Po zosynchronizovaní počkajte ~2 minúty na dokončenie GitHub Actions buildu.",
+                        release = null
+                    )
+                    return@execute
+                }
+
+                if (code == 404) {
+                    emitUpdateCheckResult(
+                        requestId = requestId,
+                        ok = false,
+                        error = "Repozitár $cleanRepo sa nenašiel alebo nie je verejný.",
+                        release = null
+                    )
+                    return@execute
+                }
+
+                emitUpdateCheckResult(
+                    requestId = requestId,
+                    ok = false,
+                    error = "Nepodarilo sa overiť aktualizácie (stav $code).",
+                    release = null
+                )
+            } catch (e: Exception) {
+                emitUpdateCheckResult(
+                    requestId = requestId,
+                    ok = false,
+                    error = "Nepodarilo sa pripojiť k GitHubu. Skontrolujte internetové pripojenie.",
+                    release = null
+                )
+            }
+        }
+    }
+
+    private fun fetchTextFollowRedirects(startUrl: String): String? {
+        return try {
+            var currentUrl = startUrl
+            var redirects = 0
+            while (redirects < 6) {
+                val conn = (URL(currentUrl).openConnection() as HttpURLConnection).apply {
+                    requestMethod = "GET"
+                    instanceFollowRedirects = false
+                    connectTimeout = 10000
+                    readTimeout = 10000
+                    setRequestProperty("User-Agent", "MarseOS-Updater")
+                }
+                val code = conn.responseCode
+                if (code in 300..399) {
+                    val location = conn.getHeaderField("Location")
+                    conn.disconnect()
+                    if (location.isNullOrBlank()) return null
+                    currentUrl = URL(URL(currentUrl), location).toString()
+                    redirects++
+                } else if (code in 200..299) {
+                    val text = conn.inputStream.bufferedReader().use { it.readText() }
+                    conn.disconnect()
+                    return text
+                } else {
+                    conn.disconnect()
+                    return null
+                }
+            }
+            null
+        } catch (e: Exception) {
+            null
+        }
+    }
+
+    private fun emitUpdateCheckResult(
+        requestId: String,
+        ok: Boolean,
+        error: String,
+        release: JSONObject?
+    ) {
+        val payload = JSONObject().apply {
+            put("requestId", requestId)
+            put("ok", ok)
+            put("error", error)
+            if (release != null) {
+                put("release", release)
+            }
+        }.toString()
+        activity.runOnUiThread {
+            webView.evaluateJavascript(
+                "window.dispatchEvent(new CustomEvent('marse-update-check', { detail: $payload }));",
+                null
+            )
+        }
+    }
+
+    @JavascriptInterface
     fun downloadAndInstallUpdate(apkUrl: String): Boolean {
         if (!apkUrl.startsWith("https://")) {
             emitUpdateProgress("error", 0, "Neplatná adresa aktualizácie.")

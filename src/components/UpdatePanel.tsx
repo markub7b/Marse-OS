@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react';
 import { CheckCircle2, Download, RefreshCw } from 'lucide-react';
-import { getNativeBridge } from '../logic/androidBridge';
+import { getNativeBridge, getNativeDeviceType } from '../logic/androidBridge';
 import {
   fetchLatestGithubRelease,
   isNewerVersion,
@@ -28,6 +28,7 @@ export function UpdatePanel({
   onReleaseDetected,
 }: UpdatePanelProps) {
   const bridge = getNativeBridge();
+  const nativeDeviceType = getNativeDeviceType();
   const currentVersion = bridge?.getAppVersionName?.() || '1.0.0';
   const builtInRepo = bridge?.getUpdateRepo?.() || '';
   const initialRepo = savedRepo || builtInRepo;
@@ -113,7 +114,11 @@ export function UpdatePanel({
           </h2>
           <p className="text-xs text-zinc-400 mt-1 tabular-nums">
             Aktuálna verzia: v{currentVersion} ·{' '}
-            {bridge ? 'Android TV aplikácia' : 'Webový náhľad'}
+            {bridge
+              ? nativeDeviceType === 'phone'
+                ? 'Android telefón'
+                : 'Android TV aplikácia'
+              : 'Webový náhľad'}
           </p>
         </div>
 
@@ -160,8 +165,8 @@ export function UpdatePanel({
           </button>
         </div>
         <p className="text-xs text-zinc-400">
-          Pri každej zmene nahranej na GitHub sa automaticky zostaví nová verzia APK a Marse OS na
-          televízore si ju dokáže stiahnuť jedným kliknutím.
+          Pri každej zmene nahranej na GitHub sa automaticky zostaví nová verzia APK a Marse OS si
+          ju dokáže stiahnuť jedným kliknutím priamo do zariadenia.
         </p>
       </form>
 
@@ -237,7 +242,7 @@ export function UpdatePanel({
 
           {downloadState.status === 'installing' && (
             <p className="text-xs text-zinc-200">
-              Stiahnuté. Potvrďte aktualizáciu v okne Android TV inštalátora.
+              Stiahnuté. Potvrďte aktualizáciu v okne Android inštalátora.
             </p>
           )}
 

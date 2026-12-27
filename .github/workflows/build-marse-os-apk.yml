@@ -57,10 +57,23 @@ jobs:
             -PmarseVersionName=1.0.${{ github.run_number }} \
             -PmarseGithubRepo=${{ github.repository }}
 
-      - name: Prepare APK artifact
+      - name: Prepare APK artifact and update manifest
         run: |
           mkdir -p apk-output
           cp android-tv/app/build/outputs/apk/debug/app-debug.apk apk-output/MarseOS-AndroidTV.apk
+          TAG="v1.0.${{ github.run_number }}"
+          PUBLISHED_AT="$(date -u +%Y-%m-%dT%H:%M:%SZ)"
+          cat <<EOF > apk-output/marse-latest.json
+          {
+            "version": "1.0.${{ github.run_number }}",
+            "tagName": "${TAG}",
+            "publishedAt": "${PUBLISHED_AT}",
+            "notes": "Automatické vydanie Marse OS ${TAG} pre Android TV aj Android telefón.",
+            "apkName": "MarseOS-AndroidTV.apk",
+            "apkUrl": "https://github.com/${{ github.repository }}/releases/download/${TAG}/MarseOS-AndroidTV.apk",
+            "releaseUrl": "https://github.com/${{ github.repository }}/releases/tag/${TAG}"
+          }
+          EOF
 
       - name: Upload MarseOS-AndroidTV.apk artifact
         uses: actions/upload-artifact@v4
@@ -75,9 +88,11 @@ jobs:
           tag_name: v1.0.${{ github.run_number }}
           name: Marse OS v1.0.${{ github.run_number }}
           body: |
-            Automatické vydanie **Marse OS v1.0.${{ github.run_number }}** pre Android TV.
-            Aplikácia Marse OS na televízore si túto aktualizáciu stiahne a nainštaluje priamo cez **Vzhľad -> Aktualizácie**.
-          files: apk-output/MarseOS-AndroidTV.apk
+            Automatické vydanie **Marse OS v1.0.${{ github.run_number }}** pre Android TV a Android telefón.
+            Aplikácia Marse OS si túto aktualizáciu stiahne a nainštaluje priamo cez **Vzhľad -> Aktualizácie**.
+          files: |
+            apk-output/MarseOS-AndroidTV.apk
+            apk-output/marse-latest.json
           make_latest: true
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
