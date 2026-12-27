@@ -1,5 +1,5 @@
 import { useEffect, useLayoutEffect, useRef, useState } from 'react';
-import { Check, Plus, SlidersHorizontal } from 'lucide-react';
+import { Check, Plus, Settings, SlidersHorizontal } from 'lucide-react';
 import { NavTab } from '../types/launcher';
 
 interface TopBarProps {
@@ -8,6 +8,7 @@ interface TopBarProps {
   editMode: boolean;
   onToggleEditMode: () => void;
   onOpenCustomAppModal: () => void;
+  onOpenQuickSettings?: () => void;
 }
 
 const NAV_ITEMS: { id: NavTab; label: string }[] = [
@@ -23,6 +24,7 @@ export function TopBar({
   editMode,
   onToggleEditMode,
   onOpenCustomAppModal,
+  onOpenQuickSettings,
 }: TopBarProps) {
   const navRef = useRef<HTMLElement | null>(null);
   const tabRefs = useRef<Partial<Record<NavTab, HTMLButtonElement | null>>>({});
@@ -101,8 +103,19 @@ export function TopBar({
           })}
         </nav>
 
-        {/* Zone 3: Single contextual liquid glass action */}
-        <div className="flex items-center shrink-0">
+        {/* Zone 3: Quick Settings gear + single contextual liquid glass action */}
+        <div className="flex items-center gap-2 shrink-0">
+          {onOpenQuickSettings && (
+            <button
+              type="button"
+              data-tv-id="nav-quick-settings"
+              onClick={onOpenQuickSettings}
+              aria-label="Rýchle nastavenia TV"
+              className="tv-focusable marse-floating-nav w-10 h-10 sm:w-[42px] sm:h-[42px] rounded-full inline-flex items-center justify-center text-zinc-200 hover:text-white shrink-0"
+            >
+              <Settings className="w-4 h-4" aria-hidden="true" />
+            </button>
+          )}
           {activeTab === 'apps' ? (
             <button
               type="button"

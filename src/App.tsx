@@ -61,6 +61,8 @@ import { CustomAppModal } from './components/CustomAppModal';
 import { FavoriteAppsGrid } from './components/FavoriteAppsGrid';
 import { MarseBootSplash } from './components/MarseBootSplash';
 import { QuickOptimizeModal } from './components/QuickOptimizeModal';
+import { TvQuickSettingsPanel } from './components/TvQuickSettingsPanel';
+import { syncNativeVolumeIfAvailable } from './logic/androidBridge';
 import { SystemOptimizerView } from './components/SystemOptimizerView';
 import { TopBar } from './components/TopBar';
 import { TvFocusCursor } from './components/TvFocusCursor';
@@ -166,6 +168,19 @@ export default function App() {
   const [pickerMode, setPickerMode] = useState<'apps' | 'widgets' | null>(null);
   const [customModalOpen, setCustomModalOpen] = useState(false);
   const [quickOptimizeOpen, setQuickOptimizeOpen] = useState(false);
+  const [quickSettingsOpen, setQuickSettingsOpen] = useState(false);
+  const [quickVolume, setQuickVolume] = useState<number>(() => {
+    const bridge = getNativeBridge();
+    if (bridge && typeof bridge.getVolumePercent === 'function') {
+      try {
+        return Math.max(0, Math.min(100, Math.round(bridge.getVolumePercent())));
+      } catch {
+        return 50;
+      }
+    }
+    return 50;
+  });
+  const [quickMuted, setQuickMuted] = useState(false);
   const [launchedApp, setLaunchedApp] = useState<AppItem | null>(null);
   const [screenOffReason, setScreenOffReason] = useState<string | null>(null);
   const [availableRelease, setAvailableRelease] = useState<ReleaseInfo | null>(null);
@@ -290,6 +305,25 @@ export default function App() {
       document.removeEventListener('visibilitychange', onVisibilityForWake);
     };
   }, [deviceMode, triggerWakeSplash]);
+
+  // Open Apple tvOS-style Quick Settings side panel when the TV remote Gear/Settings button is pressed
+  useEffect(() => {
+    const onOpenQuickSettings = () => {
+      const bridge = getNativeBridge();
+      if (bridge && typeof bridge.getVolumePercent === 'function') {
+        try {
+          const vol = Math.max(0, Math.min(100, Math.round(bridge.getVolumePercent())));
+          setQuickVolume(vol);
+          setQuickMuted(vol === 0);
+        } catch {
+          // Ignore bridge read failures
+        }
+      }
+      setQuickSettingsOpen(true);
+    };
+    window.addEventListener('marse-open-quick-settings', onOpenQuickSettings);
+    return () => window.removeEventListener('marse-open-quick-settings', onOpenQuickSettings);
+  }, []);
 
   // Quietly check for newer GitHub Release once on startup when a repo is configured
   useEffect(() => {
@@ -466,6 +500,11 @@ export default function App() {
           setLaunchedApp(null);
           return;
         }
+        if (quickSettingsOpen) {
+          e.preventDefault();
+          setQuickSettingsOpen(false);
+          return;
+        }
         if (quickOptimizeOpen) {
           e.preventDefault();
           setQuickOptimizeOpen(false);
@@ -521,7 +560,7 @@ export default function App() {
         e.key === 'ArrowRight'
       ) {
         const activeModal =
-          pickerMode || customModalOpen || quickOptimizeOpen
+          pickerMode || customModalOpen || quickOptimizeOpen || quickSettingsOpen
             ? document.querySelector<HTMLElement>('[role="dialog"]')
             : null;
         const scopeRoot: ParentNode = activeModal ?? document;
@@ -604,7 +643,7 @@ export default function App() {
 
     window.addEventListener('keydown', handleKeyDown);
     return () => window.removeEventListener('keydown', handleKeyDown);
-  }, [activeTab, customModalOpen, deviceMode, editMode, launchedApp, phoneView, pickerMode, quickOptimizeOpen, screenOffReason]);
+  }, [activeTab, customModalOpen, deviceMode, editMode, launchedApp, phoneView, pickerMode, quickOptimizeOpen, quickSettingsOpen, screenOffReason]);
 
   // Ensure TV always has an active focused item on initial mount for instant D-pad control
   useEffect(() => {
@@ -953,6 +992,19 @@ export default function App() {
               }
             }}
             onOpenCustomAppModal={() => setCustomModalOpen(true)}
+            onOpenQuickSettings={() => {
+              const bridge = getNativeBridge();
+              if (bridge && typeof bridge.getVolumePercent === 'function') {
+                try {
+                  const vol = Math.max(0, Math.min(100, Math.round(bridge.getVolumePercent())));
+                  setQuickVolume(vol);
+                  setQuickMuted(vol === 0);
+                } catch {
+                  // Ignore bridge read failures
+                }
+              }
+              setQuickSettingsOpen(true);
+            }}
           />
 
           <main
@@ -1278,6 +1330,43 @@ export default function App() {
         <QuickOptimizeModal
           onClose={() => setQuickOptimizeOpen(false)}
           onComplete={handleQuickOptimizeComplete}
+        />
+      )}
+
+      {/* Apple tvOS-style Quick Settings Side Drawer (replaces Google TV side settings) */}
+      {quickSettingsOpen && (
+        <TvQuickSettingsPanel
+          onClose={() => setQuickSettingsOpen(false)}
+          onQuickOptimize={() => setQuickOptimizeOpen(true)}
+          onOpenAppearance={() => {
+            if (deviceMode === 'phone') {
+              setPhoneView('settings');
+            } else {
+              handleTabChange('appearance');
+            }
+          }}
+          volumePercent={quickVolume}
+          muted={quickMuted}
+          onChangeVolume={(next) => {
+            setQuickVolume(next);
+            setQuickMuted(next === 0);
+            syncNativeVolumeIfAvailable(next, next === 0);
+          }}
+          onToggleMute={() => {
+            const bridge = getNativeBridge();
+            if (bridge && typeof bridge.toggleMute === 'function') {
+              const mutedNow = Boolean(bridge.toggleMute());
+              setQuickMuted(mutedNow);
+              if (!mutedNow && typeof bridge.getVolumePercent === 'function') {
+                setQuickVolume(Math.max(0, Math.min(100, Math.round(bridge.getVolumePercent()))));
+              }
+            } else {
+              const nextMuted = !quickMuted;
+              setQuickMuted(nextMuted);
+              syncNativeVolumeIfAvailable(quickVolume, nextMuted);
+            }
+          }}
+          onFeedback={showToast}
         />
       )}
 

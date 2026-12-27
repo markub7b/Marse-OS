@@ -233,6 +233,7 @@ class MainActivity : AppCompatActivity() {
     }
 
     override fun onDestroy() {
+        MarseHomeAccessibilityService.onSettingsKeyCapturedListener = null
         unregisterUnlockReceiver()
         unregisterScreenWakeReceiver()
         super.onDestroy()
@@ -276,12 +277,25 @@ class MainActivity : AppCompatActivity() {
                     view: WebView,
                     request: WebResourceRequest
                 ): WebResourceResponse? {
-                    return assetLoader.shouldInterceptRequest(request.url)
+                    val response = assetLoader.shouldInterceptRequest(request.url)
+                    val path = request.url.path?.lowercase().orEmpty()
+                    if (response != null && response.mimeType.isNullOrBlank()) {
+                        if (path.endsWith(".mp4")) {
+                            response.mimeType = "video/mp4"
+                        } else if (path.endsWith(".jpg") || path.endsWith(".jpeg")) {
+                            response.mimeType = "image/jpeg"
+                        }
+                    }
+                    return response
                 }
 
                 override fun onPageFinished(view: WebView?, url: String?) {
                     super.onPageFinished(view, url)
                     injectSafeAreaInsets()
+                    if (intent?.getBooleanExtra(MarseHomeAccessibilityService.EXTRA_OPEN_QUICK_SETTINGS, false) == true) {
+                        intent.removeExtra(MarseHomeAccessibilityService.EXTRA_OPEN_QUICK_SETTINGS)
+                        dispatchOpenQuickSettings()
+                    }
                 }
             }
         }
@@ -293,6 +307,18 @@ class MainActivity : AppCompatActivity() {
         bridge.ensureSelfAccessibilityEnabledIfPermitted()
         if (isTvHardware) {
             bridge.autoConnectAdbInBackground(force = true)
+        }
+        MarseHomeAccessibilityService.onSettingsKeyCapturedListener = { keyCode, scanCode ->
+            runOnUiThread {
+                if (::webView.isInitialized) {
+                    val keyName = MarseHomeAccessibilityService.formatKeyName(keyCode)
+                    val safeName = keyName.replace("'", "")
+                    webView.evaluateJavascript(
+                        "window.dispatchEvent(new CustomEvent('marse-settings-key-captured', { detail: { keyCode: $keyCode, scanCode: $scanCode, keyName: '$safeName' } }));",
+                        null
+                    )
+                }
+            }
         }
         webView.addJavascriptInterface(bridge, "MarseAndroidBridge")
 
@@ -318,6 +344,27 @@ class MainActivity : AppCompatActivity() {
         }
         webView.loadUrl("https://appassets.androidplatform.net/index.html")
         webView.requestFocus()
+    }
+
+    private fun dispatchOpenQuickSettings() {
+        if (!::webView.isInitialized) return
+        webView.post {
+            if (!isFinishing && !isDestroyed && ::webView.isInitialized) {
+                webView.evaluateJavascript(
+                    "window.dispatchEvent(new CustomEvent('marse-open-quick-settings'));",
+                    null
+                )
+            }
+        }
+    }
+
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        setIntent(intent)
+        if (intent.getBooleanExtra(MarseHomeAccessibilityService.EXTRA_OPEN_QUICK_SETTINGS, false)) {
+            intent.removeExtra(MarseHomeAccessibilityService.EXTRA_OPEN_QUICK_SETTINGS)
+            dispatchOpenQuickSettings()
+        }
     }
 
     override fun onPause() {
@@ -348,6 +395,10 @@ class MainActivity : AppCompatActivity() {
                 "window.dispatchEvent(new CustomEvent('marse-launcher-status-changed'));",
                 null
             )
+            if (intent?.getBooleanExtra(MarseHomeAccessibilityService.EXTRA_OPEN_QUICK_SETTINGS, false) == true) {
+                intent.removeExtra(MarseHomeAccessibilityService.EXTRA_OPEN_QUICK_SETTINGS)
+                dispatchOpenQuickSettings()
+            }
             if (isTvHardware && wasScreenOffForWakeSplash) {
                 dispatchWakeSplashDelayed()
             }
@@ -356,9 +407,26 @@ class MainActivity : AppCompatActivity() {
     }
 
     override fun dispatchKeyEvent(event: KeyEvent): Boolean {
-        if (event.keyCode == KeyEvent.KEYCODE_SETTINGS) {
-            if (event.action == KeyEvent.ACTION_UP) {
-                openTvSystemSettings(this)
+        if (isTvHardware &&
+            MarseHomeAccessibilityService.isCaptureModeActive() &&
+            !MarseHomeAccessibilityService.isReservedNavKey(event.keyCode)
+        ) {
+            if (event.action == KeyEvent.ACTION_DOWN && event.repeatCount == 0) {
+                MarseHomeAccessibilityService.saveCapturedSettingsKey(this, event.keyCode, event.scanCode)
+                MarseHomeAccessibilityService.notifyMainActivityCaptureEvent(event.keyCode, event.scanCode)
+            }
+            return true
+        }
+        if (isTvHardware &&
+            event.action == KeyEvent.ACTION_DOWN &&
+            event.repeatCount == 0 &&
+            !MarseHomeAccessibilityService.isReservedNavKey(event.keyCode)
+        ) {
+            MarseHomeAccessibilityService.recordLastRemoteKey(this, event.keyCode, event.scanCode)
+        }
+        if (isTvHardware && MarseHomeAccessibilityService.isSettingsTriggerKey(this, event.keyCode, event.scanCode)) {
+            if (event.action == KeyEvent.ACTION_DOWN && event.repeatCount == 0) {
+                dispatchOpenQuickSettings()
             }
             return true
         }
@@ -423,6 +491,46 @@ class MainActivity : AppCompatActivity() {
     companion object {
         const val REQ_CODE_ROLE_HOME = 4102
         const val KEY_LAST_TV_SEEN_UPTIME_MS = "marse_last_tv_seen_uptime_ms"
+
+        fun openTvSettingsSection(context: Context, section: String): Boolean {
+            val candidates = mutableListOf<Intent>()
+            when (section.lowercase()) {
+                "wifi", "network" -> {
+                    candidates.add(Intent(Settings.ACTION_WIFI_SETTINGS))
+                    candidates.add(Intent().setComponent(ComponentName("com.android.tv.settings", "com.android.tv.settings.connectivity.NetworkActivity")))
+                }
+                "bluetooth" -> {
+                    candidates.add(Intent(Settings.ACTION_BLUETOOTH_SETTINGS))
+                    candidates.add(Intent().setComponent(ComponentName("com.android.tv.settings", "com.android.tv.settings.accessories.AddAccessoryActivity")))
+                }
+                "accessibility" -> {
+                    candidates.add(Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS))
+                    candidates.add(Intent().setComponent(ComponentName("com.android.tv.settings", "com.android.tv.settings.system.AccessibilityActivity")))
+                }
+                "display" -> {
+                    candidates.add(Intent(Settings.ACTION_DISPLAY_SETTINGS))
+                    candidates.add(Intent().setComponent(ComponentName("com.android.tv.settings", "com.android.tv.settings.device.display.DisplayActivity")))
+                }
+                "sound" -> {
+                    candidates.add(Intent(Settings.ACTION_SOUND_SETTINGS))
+                    candidates.add(Intent().setComponent(ComponentName("com.android.tv.settings", "com.android.tv.settings.device.sound.SoundActivity")))
+                }
+                "storage" -> {
+                    candidates.add(Intent(Settings.ACTION_INTERNAL_STORAGE_SETTINGS))
+                    candidates.add(Intent().setComponent(ComponentName("com.android.tv.settings", "com.android.tv.settings.device.storage.StorageActivity")))
+                }
+            }
+            for (intent in candidates) {
+                try {
+                    intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                    context.startActivity(intent)
+                    return true
+                } catch (e: Exception) {
+                    // Try next fallback
+                }
+            }
+            return openTvSystemSettings(context)
+        }
 
         fun openTvSystemSettings(context: Context): Boolean {
             val pm = context.packageManager
@@ -1430,9 +1538,50 @@ class MarseAndroidBridge(
     }
 
     @JavascriptInterface
+    fun openSettingsSection(section: String): Boolean {
+        return MainActivity.openTvSettingsSection(context, section)
+    }
+
+    @JavascriptInterface
+    fun getSettingsKeyConfigJson(): String {
+        val prefs = MarseHomeAccessibilityService.getBootPrefs(context)
+        val customKey = prefs.getInt(MarseHomeAccessibilityService.KEY_CUSTOM_SETTINGS_KEYCODE, 0)
+        val customScan = prefs.getInt(MarseHomeAccessibilityService.KEY_CUSTOM_SETTINGS_SCANCODE, 0)
+        val lastKey = prefs.getInt(MarseHomeAccessibilityService.KEY_LAST_REMOTE_KEYCODE, 0)
+        val lastScan = prefs.getInt(MarseHomeAccessibilityService.KEY_LAST_REMOTE_SCANCODE, 0)
+        val lastName = prefs.getString(MarseHomeAccessibilityService.KEY_LAST_REMOTE_KEYNAME, "").orEmpty()
+        return JSONObject().apply {
+            put("customKeyCode", customKey)
+            put("customScanCode", customScan)
+            put("customKeyName", if (customKey > 0) MarseHomeAccessibilityService.formatKeyName(customKey) else "")
+            put("lastKeyCode", lastKey)
+            put("lastScanCode", lastScan)
+            put("lastKeyName", lastName)
+            put("captureActive", MarseHomeAccessibilityService.isCaptureModeActive())
+        }.toString()
+    }
+
+    @JavascriptInterface
+    fun startSettingsKeyCapture(): Boolean {
+        MarseHomeAccessibilityService.startSettingsKeyCaptureWindow(12_000L)
+        return true
+    }
+
+    @JavascriptInterface
+    fun cancelSettingsKeyCapture(): Boolean {
+        MarseHomeAccessibilityService.cancelSettingsKeyCaptureWindow()
+        return true
+    }
+
+    @JavascriptInterface
+    fun clearCustomSettingsKey(): Boolean {
+        MarseHomeAccessibilityService.clearCapturedSettingsKey(context)
+        return true
+    }
+
+    @JavascriptInterface
     fun openStorageSettings(): Boolean {
-        if (startSafeIntent(Intent(Settings.ACTION_INTERNAL_STORAGE_SETTINGS))) return true
-        return startSafeIntent(Intent(Settings.ACTION_SETTINGS))
+        return MainActivity.openTvSettingsSection(context, "storage")
     }
 
     @JavascriptInterface

@@ -401,6 +401,22 @@
   animation: marse-toast-in 165ms cubic-bezier(0.16, 1, 0.3, 1) both;
 }
 
+@keyframes marse-qs-in {
+  from {
+    opacity: 0;
+    transform: translate3d(28px, 0, 0);
+  }
+  to {
+    opacity: 1;
+    transform: translate3d(0, 0, 0);
+  }
+}
+
+.marse-qs-enter {
+  will-change: transform, opacity;
+  animation: marse-qs-in 190ms cubic-bezier(0.16, 1, 0.3, 1) both;
+}
+
 /* Minimal scrollbar for overflow drawers & picker modals */
 ::-webkit-scrollbar {
   width: 5px;

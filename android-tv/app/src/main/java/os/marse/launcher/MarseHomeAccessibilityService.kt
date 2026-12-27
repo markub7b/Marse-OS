@@ -247,9 +247,24 @@ class MarseHomeAccessibilityService : AccessibilityService() {
             return super.onKeyEvent(event)
         }
 
-        if (event.keyCode == KeyEvent.KEYCODE_SETTINGS) {
-            if (event.action == KeyEvent.ACTION_DOWN) {
-                MainActivity.openTvSystemSettings(this)
+        // Handle 1-click remote Settings button learning mode (ignores nav/back/home/volume/power)
+        if (isCaptureModeActive() && !isReservedNavKey(event.keyCode)) {
+            if (event.action == KeyEvent.ACTION_DOWN && event.repeatCount == 0) {
+                saveCapturedSettingsKey(this, event.keyCode, event.scanCode)
+                notifyMainActivityCaptureEvent(event.keyCode, event.scanCode)
+            }
+            return true
+        }
+
+        // Record last pressed non-navigation key for troubleshooting remote button codes
+        if (event.action == KeyEvent.ACTION_DOWN && event.repeatCount == 0 && !isReservedNavKey(event.keyCode)) {
+            recordLastRemoteKey(this, event.keyCode, event.scanCode)
+        }
+
+        // Intercept TV remote Settings / Gear / Quick-Settings Dashboard button globally (even inside YouTube!)
+        if (isSettingsTriggerKey(this, event.keyCode, event.scanCode)) {
+            if (event.action == KeyEvent.ACTION_DOWN && event.repeatCount == 0) {
+                openMarseQuickSettings(this)
             }
             return true
         }
@@ -406,6 +421,13 @@ class MarseHomeAccessibilityService : AccessibilityService() {
         const val KEY_LAST_AUTO_LAUNCH_SOURCE = "last_auto_launch_source"
         const val KEY_LAST_AUTO_LAUNCH_RESULT = "last_auto_launch_result"
         const val KEY_LAST_AUTO_LAUNCH_DETAIL = "last_auto_launch_detail"
+        const val KEY_CUSTOM_SETTINGS_KEYCODE = "custom_settings_keycode"
+        const val KEY_CUSTOM_SETTINGS_SCANCODE = "custom_settings_scancode"
+        const val KEY_LAST_REMOTE_KEYCODE = "last_remote_keycode"
+        const val KEY_LAST_REMOTE_SCANCODE = "last_remote_scancode"
+        const val KEY_LAST_REMOTE_KEYNAME = "last_remote_keyname"
+        const val KEY_LAST_REMOTE_AT_MS = "last_remote_at_ms"
+        const val EXTRA_OPEN_QUICK_SETTINGS = "marse_open_quick_settings"
 
         private const val REDIRECT_COOLDOWN_MS = 180L
         private const val BOOT_WINDOW_MS = 180_000L
@@ -417,6 +439,134 @@ class MarseHomeAccessibilityService : AccessibilityService() {
 
         @Volatile
         var lastForegroundAppPackage: String = ""
+
+        @Volatile
+        private var settingsCaptureUntilElapsedMs: Long = 0L
+
+        @Volatile
+        var onSettingsKeyCapturedListener: ((Int, Int) -> Unit)? = null
+
+        fun startSettingsKeyCaptureWindow(durationMs: Long = 12_000L) {
+            settingsCaptureUntilElapsedMs = SystemClock.elapsedRealtime() + durationMs.coerceIn(3_000L, 30_000L)
+        }
+
+        fun cancelSettingsKeyCaptureWindow() {
+            settingsCaptureUntilElapsedMs = 0L
+        }
+
+        fun isCaptureModeActive(): Boolean {
+            return settingsCaptureUntilElapsedMs > 0L &&
+                SystemClock.elapsedRealtime() < settingsCaptureUntilElapsedMs
+        }
+
+        fun isReservedNavKey(keyCode: Int): Boolean {
+            return when (keyCode) {
+                KeyEvent.KEYCODE_DPAD_UP,
+                KeyEvent.KEYCODE_DPAD_DOWN,
+                KeyEvent.KEYCODE_DPAD_LEFT,
+                KeyEvent.KEYCODE_DPAD_RIGHT,
+                KeyEvent.KEYCODE_DPAD_CENTER,
+                KeyEvent.KEYCODE_ENTER,
+                KeyEvent.KEYCODE_NUMPAD_ENTER,
+                KeyEvent.KEYCODE_BACK,
+                KeyEvent.KEYCODE_HOME,
+                KeyEvent.KEYCODE_POWER,
+                KeyEvent.KEYCODE_SLEEP,
+                KeyEvent.KEYCODE_WAKEUP,
+                KeyEvent.KEYCODE_VOLUME_UP,
+                KeyEvent.KEYCODE_VOLUME_DOWN,
+                KeyEvent.KEYCODE_VOLUME_MUTE,
+                KeyEvent.KEYCODE_UNKNOWN -> true
+                else -> false
+            }
+        }
+
+        fun formatKeyName(keyCode: Int): String {
+            return try {
+                KeyEvent.keyCodeToString(keyCode).removePrefix("KEYCODE_")
+            } catch (e: Exception) {
+                "KEY_$keyCode"
+            }
+        }
+
+        fun recordLastRemoteKey(context: Context, keyCode: Int, scanCode: Int) {
+            try {
+                getBootPrefs(context).edit()
+                    .putInt(KEY_LAST_REMOTE_KEYCODE, keyCode)
+                    .putInt(KEY_LAST_REMOTE_SCANCODE, scanCode)
+                    .putString(KEY_LAST_REMOTE_KEYNAME, formatKeyName(keyCode))
+                    .putLong(KEY_LAST_REMOTE_AT_MS, System.currentTimeMillis())
+                    .apply()
+            } catch (e: Exception) {
+                // Ignore prefs errors
+            }
+        }
+
+        fun saveCapturedSettingsKey(context: Context, keyCode: Int, scanCode: Int) {
+            settingsCaptureUntilElapsedMs = 0L
+            recordLastRemoteKey(context, keyCode, scanCode)
+            try {
+                getBootPrefs(context).edit()
+                    .putInt(KEY_CUSTOM_SETTINGS_KEYCODE, keyCode)
+                    .putInt(KEY_CUSTOM_SETTINGS_SCANCODE, scanCode)
+                    .apply()
+            } catch (e: Exception) {
+                // Ignore prefs errors
+            }
+        }
+
+        fun clearCapturedSettingsKey(context: Context) {
+            settingsCaptureUntilElapsedMs = 0L
+            try {
+                getBootPrefs(context).edit()
+                    .remove(KEY_CUSTOM_SETTINGS_KEYCODE)
+                    .remove(KEY_CUSTOM_SETTINGS_SCANCODE)
+                    .apply()
+            } catch (e: Exception) {
+                // Ignore prefs errors
+            }
+        }
+
+        fun notifyMainActivityCaptureEvent(keyCode: Int, scanCode: Int) {
+            onSettingsKeyCapturedListener?.invoke(keyCode, scanCode)
+        }
+
+        fun isSettingsTriggerKey(context: Context, keyCode: Int, scanCode: Int): Boolean {
+            if (isReservedNavKey(keyCode)) return false
+            val prefs = try {
+                getBootPrefs(context)
+            } catch (e: Exception) {
+                null
+            }
+            if (prefs != null) {
+                val customKey = prefs.getInt(KEY_CUSTOM_SETTINGS_KEYCODE, 0)
+                val customScan = prefs.getInt(KEY_CUSTOM_SETTINGS_SCANCODE, 0)
+                if (customKey > 0 && keyCode == customKey) return true
+                if (customScan > 0 && scanCode == customScan) return true
+            }
+            if (keyCode == KeyEvent.KEYCODE_SETTINGS || keyCode == KeyEvent.KEYCODE_NOTIFICATION) {
+                return true
+            }
+            val keyName = formatKeyName(keyCode).uppercase()
+            return keyName.contains("SETTING") || keyName.contains("DASHBOARD") || keyName.contains("QUICK_SETTING")
+        }
+
+        fun openMarseQuickSettings(context: Context): Boolean {
+            return try {
+                val intent = Intent(context, MainActivity::class.java).apply {
+                    putExtra(EXTRA_OPEN_QUICK_SETTINGS, true)
+                    addFlags(
+                        Intent.FLAG_ACTIVITY_NEW_TASK
+                            or Intent.FLAG_ACTIVITY_REORDER_TO_FRONT
+                            or Intent.FLAG_ACTIVITY_SINGLE_TOP
+                    )
+                }
+                context.startActivity(intent)
+                true
+            } catch (e: Exception) {
+                MainActivity.openTvSystemSettings(context)
+            }
+        }
 
         fun isUserUnlockedSafe(context: Context): Boolean {
             return if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.N) {

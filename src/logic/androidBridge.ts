@@ -38,6 +38,11 @@ export interface NativeAndroidBridge {
   testAutoStartNow?(delayMs: number): boolean;
   openDeveloperSettings?(): boolean;
   openStorageSettings?(): boolean;
+  openSettingsSection?(section: string): boolean;
+  getSettingsKeyConfigJson?(): string;
+  startSettingsKeyCapture?(): boolean;
+  cancelSettingsKeyCapture?(): boolean;
+  clearCustomSettingsKey?(): boolean;
   getSystemHealthJson?(): string;
   getManageablePackagesJson?(): string;
   getRunningProcessesJson?(host: string, port: number, requestId: string): void;
