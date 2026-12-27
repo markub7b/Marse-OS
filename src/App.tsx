@@ -1,11 +1,16 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
-import { Eye, Power } from 'lucide-react';
+import { Download, Eye, Power } from 'lucide-react';
 import { WALLPAPER_ASSETS } from './data/catalog';
 import {
   getNativeBridge,
   launchNativeAppIfAvailable,
   parseNativeAppsJson,
 } from './logic/androidBridge';
+import {
+  fetchLatestGithubRelease,
+  isNewerVersion,
+  ReleaseInfo,
+} from './logic/updater';
 import { DpadDirection, findNextSpatialFocus, SpatialRect } from './logic/dpadNavigation';
 import {
   addCustomApp,
@@ -76,7 +81,27 @@ export default function App() {
   const [customModalOpen, setCustomModalOpen] = useState(false);
   const [launchedApp, setLaunchedApp] = useState<AppItem | null>(null);
   const [screenOffReason, setScreenOffReason] = useState<string | null>(null);
+  const [availableRelease, setAvailableRelease] = useState<ReleaseInfo | null>(null);
   const [now, setNow] = useState(() => new Date());
+
+  // Quietly check for newer GitHub Release once on startup when a repo is configured
+  useEffect(() => {
+    const bridge = getNativeBridge();
+    const repo = state.settings.updateRepo || bridge?.getUpdateRepo?.() || '';
+    const currentVersion = bridge?.getAppVersionName?.() || '1.0.0';
+    if (!repo) return;
+
+    let cancelled = false;
+    fetchLatestGithubRelease(repo).then((res) => {
+      if (cancelled || !res.ok) return;
+      if (isNewerVersion(res.release.version, currentVersion)) {
+        setAvailableRelease(res.release);
+      }
+    });
+    return () => {
+      cancelled = true;
+    };
+  }, [state.settings.updateRepo]);
 
   // Persist launcher layout and preferences immediately to localStorage
   useEffect(() => {
@@ -361,27 +386,40 @@ export default function App() {
                       Režim úprav: presúvajte alebo odoberajte widgety a obľúbené aplikácie.
                     </p>
                   ) : (
-                    <button
-                      type="button"
-                      role="switch"
-                      aria-checked={state.settings.seniorMode}
-                      data-tv-id="senior-mode-home-toggle"
-                      onClick={() =>
-                        setState((prev) => setSeniorMode(prev, !prev.settings.seniorMode))
-                      }
-                      className={`tv-focusable inline-flex items-center gap-2 px-3.5 py-2 text-xs sm:text-sm font-medium rounded-xl border whitespace-nowrap ${
-                        state.settings.seniorMode
-                          ? 'bg-white text-zinc-950 border-white'
-                          : 'bg-white/[0.06] text-zinc-200 border-white/12 hover:bg-white/[0.12]'
-                      }`}
-                    >
-                      <Eye className="w-4 h-4 shrink-0" aria-hidden="true" />
-                      <span>
-                        {state.settings.seniorMode
-                          ? 'Prehľadný režim: Zapnutý'
-                          : 'Prehľadný režim (Pre seniorov)'}
-                      </span>
-                    </button>
+                    <>
+                      {availableRelease && (
+                        <button
+                          type="button"
+                          data-tv-id="home-update-btn"
+                          onClick={() => handleTabChange('appearance')}
+                          className="tv-focusable inline-flex items-center gap-2 px-3.5 py-2 text-xs sm:text-sm font-medium rounded-xl bg-white text-zinc-950 hover:bg-zinc-200 whitespace-nowrap"
+                        >
+                          <Download className="w-4 h-4 shrink-0" aria-hidden="true" />
+                          <span>Aktualizácia v{availableRelease.version}</span>
+                        </button>
+                      )}
+                      <button
+                        type="button"
+                        role="switch"
+                        aria-checked={state.settings.seniorMode}
+                        data-tv-id="senior-mode-home-toggle"
+                        onClick={() =>
+                          setState((prev) => setSeniorMode(prev, !prev.settings.seniorMode))
+                        }
+                        className={`tv-focusable inline-flex items-center gap-2 px-3.5 py-2 text-xs sm:text-sm font-medium rounded-xl border whitespace-nowrap ${
+                          state.settings.seniorMode
+                            ? 'bg-white text-zinc-950 border-white'
+                            : 'bg-white/[0.06] text-zinc-200 border-white/12 hover:bg-white/[0.12]'
+                        }`}
+                      >
+                        <Eye className="w-4 h-4 shrink-0" aria-hidden="true" />
+                        <span>
+                          {state.settings.seniorMode
+                            ? 'Prehľadný režim: Zapnutý'
+                            : 'Prehľadný režim (Pre seniorov)'}
+                        </span>
+                      </button>
+                    </>
                   )}
                 </div>
               </section>
@@ -434,6 +472,8 @@ export default function App() {
         {activeTab === 'appearance' && (
           <AppearanceView
             settings={state.settings}
+            availableRelease={availableRelease}
+            onReleaseDetected={setAvailableRelease}
             onUpdateSettings={(patch) => setState((prev) => updateSettings(prev, patch))}
             onToggleSeniorMode={(enabled) =>
               setState((prev) => setSeniorMode(prev, enabled))

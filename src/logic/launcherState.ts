@@ -48,6 +48,7 @@ export function createDefaultSettings(): LauncherSettings {
     showClockHero: true,
     showWidgets: true,
     showRemoteHints: true,
+    updateRepo: '',
   };
 }
 

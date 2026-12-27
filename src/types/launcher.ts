@@ -115,6 +115,7 @@ export interface LauncherSettings {
   showClockHero: boolean;
   showWidgets: boolean;
   showRemoteHints: boolean;
+  updateRepo: string;
 }
 
 export interface LauncherState {

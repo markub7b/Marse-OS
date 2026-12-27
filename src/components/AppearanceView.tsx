@@ -1,9 +1,13 @@
 import { Check, Eye, RotateCcw } from 'lucide-react';
 import { WALLPAPER_OPTIONS } from '../data/catalog';
+import { ReleaseInfo } from '../logic/updater';
 import { FontScale, LauncherSettings, TileSize, WallpaperId } from '../types/launcher';
+import { UpdatePanel } from './UpdatePanel';
 
 interface AppearanceViewProps {
   settings: LauncherSettings;
+  availableRelease: ReleaseInfo | null;
+  onReleaseDetected: (release: ReleaseInfo | null) => void;
   onUpdateSettings: (patch: Partial<LauncherSettings>) => void;
   onToggleSeniorMode: (enabled: boolean) => void;
   onResetAll: () => void;
@@ -23,6 +27,8 @@ const FONT_SCALES: { id: FontScale; label: string; hint: string }[] = [
 
 export function AppearanceView({
   settings,
+  availableRelease,
+  onReleaseDetected,
   onUpdateSettings,
   onToggleSeniorMode,
   onResetAll,
@@ -292,6 +298,14 @@ export function AppearanceView({
           })}
         </div>
       </div>
+
+      {/* Built-in Marse OS Auto-Updater */}
+      <UpdatePanel
+        savedRepo={settings.updateRepo}
+        onSaveRepo={(repo) => onUpdateSettings({ updateRepo: repo })}
+        availableRelease={availableRelease}
+        onReleaseDetected={onReleaseDetected}
+      />
     </section>
   );
 }

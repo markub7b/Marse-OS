@@ -8,6 +8,10 @@ export interface NativeAndroidBridge {
   getVolumePercent(): number;
   setVolumePercent(percent: number): void;
   toggleMute(): boolean;
+  getAppVersionName?(): string;
+  getAppVersionCode?(): number;
+  getUpdateRepo?(): string;
+  downloadAndInstallUpdate?(apkUrl: string): boolean;
 }
 
 declare global {

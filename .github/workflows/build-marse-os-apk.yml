@@ -5,6 +5,9 @@ on:
     branches: [main, master]
   workflow_dispatch:
 
+permissions:
+  contents: write
+
 jobs:
   build-apk:
     runs-on: ubuntu-latest
@@ -16,11 +19,11 @@ jobs:
       - name: Setup Node.js
         uses: actions/setup-node@v4
         with:
-          node-version: "20"
+          node-version: "22"
 
       - name: Build Marse OS web UI
         run: |
-          npm install
+          npm install --legacy-peer-deps
           npm run build
 
       - name: Bundle web UI into Android TV assets
@@ -35,23 +38,46 @@ jobs:
           distribution: "temurin"
           java-version: "17"
 
+      - name: Preserve consistent signing keystore for seamless in-place TV updates
+        uses: actions/cache@v4
+        with:
+          path: ~/.android/debug.keystore
+          key: marse-os-debug-keystore-v1
+
       - name: Setup Gradle
         uses: gradle/actions/setup-gradle@v4
         with:
           gradle-version: "8.7"
 
-      - name: Build Marse OS Android TV APK
+      - name: Build versioned Marse OS Android TV APK
         working-directory: android-tv
-        run: gradle assembleDebug --no-daemon
+        run: |
+          gradle assembleDebug --no-daemon \
+            -PmarseVersionCode=${{ github.run_number }} \
+            -PmarseVersionName=1.0.${{ github.run_number }} \
+            -PmarseGithubRepo=${{ github.repository }}
 
-      - name: Copy APK with clean filename
+      - name: Prepare APK artifact
         run: |
           mkdir -p apk-output
           cp android-tv/app/build/outputs/apk/debug/app-debug.apk apk-output/MarseOS-AndroidTV.apk
 
-      - name: Upload MarseOS-AndroidTV.apk
+      - name: Upload MarseOS-AndroidTV.apk artifact
         uses: actions/upload-artifact@v4
         with:
           name: MarseOS-AndroidTV-APK
           path: apk-output/MarseOS-AndroidTV.apk
           retention-days: 30
+
+      - name: Publish GitHub Release for in-app auto-updates
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: v1.0.${{ github.run_number }}
+          name: Marse OS v1.0.${{ github.run_number }}
+          body: |
+            Automatické vydanie **Marse OS v1.0.${{ github.run_number }}** pre Android TV.
+            Aplikácia Marse OS na televízore si túto aktualizáciu stiahne a nainštaluje priamo cez **Vzhľad -> Aktualizácie**.
+          files: apk-output/MarseOS-AndroidTV.apk
+          make_latest: true
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}

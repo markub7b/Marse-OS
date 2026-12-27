@@ -11,6 +11,7 @@ import android.graphics.Color
 import android.graphics.drawable.BitmapDrawable
 import android.graphics.drawable.Drawable
 import android.media.AudioManager
+import android.net.Uri
 import android.os.Build
 import android.os.Bundle
 import android.provider.Settings
@@ -24,10 +25,16 @@ import android.webkit.WebSettings
 import android.webkit.WebView
 import android.webkit.WebViewClient
 import androidx.appcompat.app.AppCompatActivity
+import androidx.core.content.FileProvider
 import androidx.webkit.WebViewAssetLoader
 import org.json.JSONArray
 import org.json.JSONObject
 import java.io.ByteArrayOutputStream
+import java.io.File
+import java.io.FileOutputStream
+import java.net.HttpURLConnection
+import java.net.URL
+import java.util.concurrent.Executors
 
 class MainActivity : AppCompatActivity() {
 
@@ -67,7 +74,7 @@ class MainActivity : AppCompatActivity() {
                 }
             }
 
-            addJavascriptInterface(MarseAndroidBridge(this@MainActivity), "MarseAndroidBridge")
+            addJavascriptInterface(MarseAndroidBridge(this@MainActivity, this), "MarseAndroidBridge")
             loadUrl("https://appassets.androidplatform.net/index.html")
         }
 
@@ -84,7 +91,6 @@ class MainActivity : AppCompatActivity() {
     }
 
     override fun dispatchKeyEvent(event: KeyEvent): Boolean {
-        // Send TV remote Back key as Escape to Marse OS UI instead of exiting the home launcher
         if (event.keyCode == KeyEvent.KEYCODE_BACK && event.action == KeyEvent.ACTION_UP) {
             webView.evaluateJavascript(
                 "window.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }));",
@@ -108,10 +114,172 @@ class MainActivity : AppCompatActivity() {
     }
 }
 
-class MarseAndroidBridge(private val context: Context) {
+class MarseAndroidBridge(
+    private val activity: AppCompatActivity,
+    private val webView: WebView
+) {
+    private val context: Context = activity.applicationContext
+    private val executor = Executors.newSingleThreadExecutor()
 
     @JavascriptInterface
     fun isNativeLauncher(): Boolean = true
+
+    @JavascriptInterface
+    fun getAppVersionName(): String = BuildConfig.VERSION_NAME
+
+    @JavascriptInterface
+    fun getAppVersionCode(): Int = BuildConfig.VERSION_CODE
+
+    @JavascriptInterface
+    fun getUpdateRepo(): String = BuildConfig.GITHUB_REPO
+
+    @JavascriptInterface
+    fun downloadAndInstallUpdate(apkUrl: String): Boolean {
+        if (!apkUrl.startsWith("https://")) {
+            emitUpdateProgress("error", 0, "Neplatná adresa aktualizácie.")
+            return false
+        }
+
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O &&
+            !context.packageManager.canRequestPackageInstalls()
+        ) {
+            emitUpdateProgress(
+                "permission",
+                0,
+                "Povoľte inštaláciu aktualizácií pre Marse OS v nastaveniach TV a skúste znova."
+            )
+            activity.runOnUiThread {
+                try {
+                    val intent = Intent(
+                        Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES,
+                        Uri.parse("package:${context.packageName}")
+                    ).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                    activity.startActivity(intent)
+                } catch (_: Exception) {
+                    // Fallback ignored
+                }
+            }
+            return false
+        }
+
+        emitUpdateProgress("downloading", 1, "")
+        executor.execute {
+            try {
+                val updatesDir = File(context.cacheDir, "updates").apply { mkdirs() }
+                val apkFile = File(updatesDir, "MarseOS-update.apk")
+                if (apkFile.exists()) apkFile.delete()
+
+                var currentUrl = apkUrl
+                var connection: HttpURLConnection? = null
+                var redirects = 0
+                while (redirects < 6) {
+                    val conn = (URL(currentUrl).openConnection() as HttpURLConnection).apply {
+                        instanceFollowRedirects = false
+                        connectTimeout = 15000
+                        readTimeout = 30000
+                        setRequestProperty("User-Agent", "MarseOS-Updater")
+                    }
+                    val code = conn.responseCode
+                    if (code in 300..399) {
+                        val location = conn.getHeaderField("Location")
+                        conn.disconnect()
+                        if (location.isNullOrBlank()) {
+                            throw IllegalStateException("Chýba presmerovanie pri sťahovaní.")
+                        }
+                        currentUrl = location
+                        redirects++
+                    } else {
+                        connection = conn
+                        break
+                    }
+                }
+
+                val activeConn = connection
+                    ?: throw IllegalStateException("Príliš veľa presmerovaní pri sťahovaní.")
+
+                if (activeConn.responseCode !in 200..299) {
+                    val code = activeConn.responseCode
+                    activeConn.disconnect()
+                    throw IllegalStateException("Sťahovanie zlyhalo (HTTP $code).")
+                }
+
+                val totalBytes = activeConn.contentLengthLong
+                var downloaded = 0L
+                var lastPct = -1
+
+                activeConn.inputStream.use { input ->
+                    FileOutputStream(apkFile).use { output ->
+                        val buffer = ByteArray(16 * 1024)
+                        while (true) {
+                            val read = input.read(buffer)
+                            if (read <= 0) break
+                            output.write(buffer, 0, read)
+                            downloaded += read
+                            if (totalBytes > 0) {
+                                val pct = ((downloaded * 100L) / totalBytes).toInt().coerceIn(1, 99)
+                                if (pct != lastPct && (pct - lastPct >= 3 || pct == 99)) {
+                                    lastPct = pct
+                                    emitUpdateProgress("downloading", pct, "")
+                                }
+                            }
+                        }
+                    }
+                }
+                activeConn.disconnect()
+
+                if (!apkFile.exists() || apkFile.length() < 10_000L) {
+                    throw IllegalStateException("Stiahnutý súbor aktualizácie je neúplný.")
+                }
+
+                emitUpdateProgress("installing", 100, "")
+
+                val contentUri = FileProvider.getUriForFile(
+                    context,
+                    "${context.packageName}.fileprovider",
+                    apkFile
+                )
+
+                val installIntent = Intent(Intent.ACTION_VIEW).apply {
+                    setDataAndType(contentUri, "application/vnd.android.package-archive")
+                    addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                    addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+                }
+
+                activity.runOnUiThread {
+                    try {
+                        activity.startActivity(installIntent)
+                    } catch (e: Exception) {
+                        emitUpdateProgress(
+                            "error",
+                            0,
+                            "Nepodarilo sa otvoriť inštalátor: ${e.localizedMessage ?: "neznáma chyba"}"
+                        )
+                    }
+                }
+            } catch (e: Exception) {
+                emitUpdateProgress(
+                    "error",
+                    0,
+                    e.localizedMessage ?: "Chyba pri sťahovaní aktualizácie."
+                )
+            }
+        }
+        return true
+    }
+
+    private fun emitUpdateProgress(status: String, percent: Int, error: String) {
+        val payload = JSONObject().apply {
+            put("status", status)
+            put("percent", percent)
+            put("error", error)
+        }.toString()
+        activity.runOnUiThread {
+            webView.evaluateJavascript(
+                "window.dispatchEvent(new CustomEvent('marse-update-progress', { detail: $payload }));",
+                null
+            )
+        }
+    }
 
     @JavascriptInterface
     fun getInstalledAppsJson(): String {

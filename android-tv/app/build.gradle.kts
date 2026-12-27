@@ -3,6 +3,10 @@ plugins {
     id("org.jetbrains.kotlin.android")
 }
 
+val marseVersionCode = (project.findProperty("marseVersionCode") as String?)?.toIntOrNull() ?: 1
+val marseVersionName = (project.findProperty("marseVersionName") as String?) ?: "1.0.0"
+val marseGithubRepo = (project.findProperty("marseGithubRepo") as String?) ?: ""
+
 android {
     namespace = "os.marse.launcher"
     compileSdk = 34
@@ -11,8 +15,14 @@ android {
         applicationId = "os.marse.launcher"
         minSdk = 24
         targetSdk = 34
-        versionCode = 1
-        versionName = "1.0.0"
+        versionCode = marseVersionCode
+        versionName = marseVersionName
+
+        buildConfigField("String", "GITHUB_REPO", "\"${marseGithubRepo.replace("\"", "")}\"")
+    }
+
+    buildFeatures {
+        buildConfig = true
     }
 
     buildTypes {
