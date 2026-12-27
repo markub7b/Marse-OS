@@ -193,7 +193,7 @@ class MarseAndroidBridge(
             obj.put("level", pct.coerceIn(0, 100))
             obj.put("isCharging", isCharging)
             obj.toString()
-        } catch (_: Exception) {
+        } catch (e: Exception) {
             obj.put("level", 100)
             obj.put("isCharging", false)
             obj.toString()
@@ -213,7 +213,7 @@ class MarseAndroidBridge(
             cameraManager.setTorchMode(torchCameraId, next)
             torchEnabled = next
             torchEnabled
-        } catch (_: Exception) {
+        } catch (e: Exception) {
             false
         }
     }
@@ -223,7 +223,10 @@ class MarseAndroidBridge(
 
     @JavascriptInterface
     fun openMessages(): Boolean {
-        val smsIntent = Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_APP_MESSAGING)
+        val smsIntent = Intent.makeMainSelectorActivity(
+            Intent.ACTION_MAIN,
+            Intent.CATEGORY_APP_MESSAGING
+        )
         if (startSafeIntent(smsIntent)) return true
         return startSafeIntent(Intent(Intent.ACTION_VIEW, Uri.parse("sms:")))
     }
@@ -233,7 +236,10 @@ class MarseAndroidBridge(
 
     @JavascriptInterface
     fun openBrowser(): Boolean {
-        val browserIntent = Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_APP_BROWSER)
+        val browserIntent = Intent.makeMainSelectorActivity(
+            Intent.ACTION_MAIN,
+            Intent.CATEGORY_APP_BROWSER
+        )
         if (startSafeIntent(browserIntent)) return true
         return startSafeIntent(Intent(Intent.ACTION_VIEW, Uri.parse("https://www.google.com")))
     }
@@ -251,7 +257,7 @@ class MarseAndroidBridge(
         return try {
             context.startActivity(intent)
             true
-        } catch (_: Exception) {
+        } catch (e: Exception) {
             false
         }
     }
@@ -278,7 +284,7 @@ class MarseAndroidBridge(
                         Uri.parse("package:${context.packageName}")
                     ).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
                     activity.startActivity(intent)
-                } catch (_: Exception) {
+                } catch (e: Exception) {
                     // Fallback ignored
                 }
             }
@@ -459,7 +465,7 @@ class MarseAndroidBridge(
         return try {
             context.startActivity(intent)
             true
-        } catch (_: Exception) {
+        } catch (e: Exception) {
             false
         }
     }
@@ -472,7 +478,7 @@ class MarseAndroidBridge(
         return try {
             context.startActivity(intent)
             true
-        } catch (_: Exception) {
+        } catch (e: Exception) {
             false
         }
     }
@@ -548,7 +554,7 @@ class MarseAndroidBridge(
             bitmap.compress(Bitmap.CompressFormat.PNG, 85, stream)
             val b64 = Base64.encodeToString(stream.toByteArray(), Base64.NO_WRAP)
             "data:image/png;base64,$b64"
-        } catch (_: Exception) {
+        } catch (e: Exception) {
             null
         }
     }
