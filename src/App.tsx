@@ -179,7 +179,27 @@ export default function App() {
   });
   const [now, setNow] = useState(() => new Date());
   const [splashRunId, setSplashRunId] = useState(1);
-  const [splashVisible, setSplashVisible] = useState(true);
+  const [splashVisible, setSplashVisible] = useState<boolean>(() => {
+    const initialViewport = readViewportMetrics();
+    const initialMode = resolveDeviceMode({
+      preference: state.settings.deviceModePreference,
+      nativeDeviceType: getNativeDeviceType(),
+      viewportWidth: initialViewport.width,
+      viewportHeight: initialViewport.height,
+      coarsePointer: initialViewport.coarsePointer,
+      urlSearch: typeof window !== 'undefined' ? window.location.search : '',
+    });
+    if (initialMode !== 'tv') return false;
+    const bridge = getNativeBridge();
+    if (bridge && typeof bridge.shouldPlayTvSplash === 'function') {
+      try {
+        return Boolean(bridge.shouldPlayTvSplash());
+      } catch {
+        return false;
+      }
+    }
+    return true;
+  });
   const hiddenAtRef = useRef<number | null>(null);
   const lastFocusedTvRef = useRef<{ id: string; rect: SpatialRect } | null>(null);
 
@@ -208,29 +228,7 @@ export default function App() {
     [showToast]
   );
 
-  // Replay Marse OS intro animation when waking TV / phone from standby
-  useEffect(() => {
-    const onNativeWake = () => {
-      triggerWakeSplash();
-    };
-    const onVisibilityForWake = () => {
-      if (document.visibilityState === 'hidden') {
-        hiddenAtRef.current = Date.now();
-      } else if (document.visibilityState === 'visible') {
-        const hiddenMs = hiddenAtRef.current ? Date.now() - hiddenAtRef.current : 0;
-        hiddenAtRef.current = null;
-        if (!getNativeBridge() && hiddenMs >= 15000) {
-          triggerWakeSplash();
-        }
-      }
-    };
-    window.addEventListener('marse-wake-splash', onNativeWake);
-    document.addEventListener('visibilitychange', onVisibilityForWake);
-    return () => {
-      window.removeEventListener('marse-wake-splash', onNativeWake);
-      document.removeEventListener('visibilitychange', onVisibilityForWake);
-    };
-  }, [triggerWakeSplash]);
+  // Wake splash listener moved below deviceMode resolution so phone never triggers it
 
   useEffect(() => {
     if (!toastMessage) return;
@@ -264,6 +262,34 @@ export default function App() {
       viewport.width,
     ]
   );
+
+  // Replay Marse OS intro animation ONLY on TV after true power-off/standby (never on phone or Home from YouTube)
+  useEffect(() => {
+    if (deviceMode !== 'tv') {
+      setSplashVisible(false);
+      return;
+    }
+    const onNativeWake = () => {
+      triggerWakeSplash();
+    };
+    const onVisibilityForWake = () => {
+      if (document.visibilityState === 'hidden') {
+        hiddenAtRef.current = Date.now();
+      } else if (document.visibilityState === 'visible') {
+        const hiddenMs = hiddenAtRef.current ? Date.now() - hiddenAtRef.current : 0;
+        hiddenAtRef.current = null;
+        if (!getNativeBridge() && hiddenMs >= 15000) {
+          triggerWakeSplash();
+        }
+      }
+    };
+    window.addEventListener('marse-wake-splash', onNativeWake);
+    document.addEventListener('visibilitychange', onVisibilityForWake);
+    return () => {
+      window.removeEventListener('marse-wake-splash', onNativeWake);
+      document.removeEventListener('visibilitychange', onVisibilityForWake);
+    };
+  }, [deviceMode, triggerWakeSplash]);
 
   // Quietly check for newer GitHub Release once on startup when a repo is configured
   useEffect(() => {
@@ -1304,8 +1330,8 @@ export default function App() {
         </div>
       )}
 
-      {/* Cinematic Startup & Standby-Wake Intro */}
-      {splashVisible && (
+      {/* Cinematic Startup & Standby-Wake Intro (TV only) */}
+      {deviceMode === 'tv' && splashVisible && (
         <MarseBootSplash key={splashRunId} onDone={handleSplashDone} />
       )}
     </div>

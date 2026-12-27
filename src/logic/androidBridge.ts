@@ -8,6 +8,7 @@ export interface BatteryStatus {
 export interface NativeAndroidBridge {
   isNativeLauncher(): boolean;
   getDeviceType?(): string;
+  shouldPlayTvSplash?(): boolean;
   getInstalledAppsJson(): string;
   launchApp(packageId: string): boolean;
   openSystemSettings(): boolean;

@@ -503,29 +503,29 @@
 .mw-twinkle { transform-origin: 35.5px 14px; animation: mw-twinkle 3.2s ease-in-out infinite; }
 .mw-twinkle-delay { transform-origin: 13px 15px; animation: mw-twinkle 3.6s ease-in-out 1.2s infinite; }
 
-/* Apple-inspired Marse OS startup & standby-wake splash */
-@keyframes marse-splash-orb {
-  0% { opacity: 0; transform: scale(0.76); }
-  38% { opacity: 0.72; transform: scale(1.06); }
-  100% { opacity: 0.18; transform: scale(1.18); }
+/* Apple-inspired Marse OS startup & standby-wake splash (GPU-only for 60fps on Android TV) */
+@keyframes marse-splash-glow {
+  0% { opacity: 0; }
+  38% { opacity: 0.78; }
+  100% { opacity: 0.34; }
 }
 
 @keyframes marse-splash-wordmark {
-  0% { opacity: 0; transform: translate3d(0, 14px, 0) scale(0.96); letter-spacing: 0.08em; }
-  45% { opacity: 1; transform: translate3d(0, 0, 0) scale(1); letter-spacing: -0.04em; }
-  100% { opacity: 1; transform: translate3d(0, 0, 0) scale(1); letter-spacing: -0.04em; }
+  0% { opacity: 0; transform: translate3d(0, 12px, 0) scale(0.955); }
+  52% { opacity: 1; transform: translate3d(0, 0, 0) scale(1); }
+  100% { opacity: 1; transform: translate3d(0, 0, 0) scale(1); }
+}
+
+@keyframes marse-splash-line {
+  0%, 14% { opacity: 0; transform: scaleX(0.18); }
+  62% { opacity: 0.9; transform: scaleX(1); }
+  100% { opacity: 0.65; transform: scaleX(1); }
 }
 
 @keyframes marse-splash-credit {
-  0%, 26% { opacity: 0; transform: translate3d(0, 8px, 0); }
-  68% { opacity: 0.88; transform: translate3d(0, 0, 0); }
-  100% { opacity: 0.82; transform: translate3d(0, 0, 0); }
-}
-
-@keyframes marse-splash-sheen {
-  0% { transform: translate3d(-120%, 0, 0) skewX(-20deg); opacity: 0; }
-  35% { opacity: 0.9; }
-  100% { transform: translate3d(220%, 0, 0) skewX(-20deg); opacity: 0; }
+  0%, 24% { opacity: 0; transform: translate3d(0, 8px, 0); }
+  68% { opacity: 0.9; transform: translate3d(0, 0, 0); }
+  100% { opacity: 0.84; transform: translate3d(0, 0, 0); }
 }
 
 @keyframes marse-splash-exit {
@@ -533,24 +533,33 @@
   100% { opacity: 0; }
 }
 
-.marse-splash-orb {
-  animation: marse-splash-orb 2.1s cubic-bezier(0.16, 1, 0.3, 1) forwards;
+.marse-splash-glow {
+  will-change: opacity;
+  backface-visibility: hidden;
+  animation: marse-splash-glow 1.6s cubic-bezier(0.16, 1, 0.3, 1) forwards;
 }
 
 .marse-splash-wordmark {
-  animation: marse-splash-wordmark 1.15s cubic-bezier(0.16, 1, 0.3, 1) forwards;
+  will-change: transform, opacity;
+  backface-visibility: hidden;
+  animation: marse-splash-wordmark 0.95s cubic-bezier(0.16, 1, 0.3, 1) forwards;
+}
+
+.marse-splash-line {
+  will-change: transform, opacity;
+  backface-visibility: hidden;
+  animation: marse-splash-line 1.15s cubic-bezier(0.16, 1, 0.3, 1) forwards;
 }
 
 .marse-splash-credit {
-  animation: marse-splash-credit 1.45s cubic-bezier(0.16, 1, 0.3, 1) forwards;
-}
-
-.marse-splash-sheen {
-  animation: marse-splash-sheen 1.45s cubic-bezier(0.22, 1, 0.36, 1) 0.25s forwards;
+  will-change: transform, opacity;
+  backface-visibility: hidden;
+  animation: marse-splash-credit 1.25s cubic-bezier(0.16, 1, 0.3, 1) forwards;
 }
 
 .marse-splash-leaving {
-  animation: marse-splash-exit 480ms cubic-bezier(0.16, 1, 0.3, 1) forwards;
+  will-change: opacity;
+  animation: marse-splash-exit 340ms cubic-bezier(0.16, 1, 0.3, 1) forwards;
 }
 
 @media (prefers-reduced-motion: reduce) {
@@ -585,10 +594,11 @@
   .mw-lightning,
   .mw-twinkle,
   .mw-twinkle-delay,
-  .marse-splash-orb,
+  .marse-splash-glow,
   .marse-splash-wordmark,
+  .marse-splash-line,
   .marse-splash-credit,
-  .marse-splash-sheen {
+  .marse-splash-leaving {
     animation: none !important;
   }
 }

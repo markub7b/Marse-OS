@@ -243,7 +243,18 @@ class MarseHomeAccessibilityService : AccessibilityService() {
     }
 
     override fun onKeyEvent(event: KeyEvent?): Boolean {
-        if (event == null || event.keyCode != KeyEvent.KEYCODE_HOME) {
+        if (event == null) {
+            return super.onKeyEvent(event)
+        }
+
+        if (event.keyCode == KeyEvent.KEYCODE_SETTINGS) {
+            if (event.action == KeyEvent.ACTION_DOWN) {
+                MainActivity.openTvSystemSettings(this)
+            }
+            return true
+        }
+
+        if (event.keyCode != KeyEvent.KEYCODE_HOME) {
             return super.onKeyEvent(event)
         }
 

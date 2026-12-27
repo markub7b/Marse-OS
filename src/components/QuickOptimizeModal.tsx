@@ -99,6 +99,15 @@ export function QuickOptimizeModal({ onClose, onComplete }: QuickOptimizeModalPr
     const prevOverflow = document.body.style.overflow;
     document.body.style.overflow = 'hidden';
 
+    // Immediately pull focus into the modal so TvFocusCursor never lingers behind it during optimization
+    window.requestAnimationFrame(() => {
+      const target = document.querySelector<HTMLElement>('[data-tv-id="quick-opt-close-btn"]');
+      if (target) {
+        target.focus({ preventScroll: true });
+        window.dispatchEvent(new CustomEvent('marse-tv-focus-refresh'));
+      }
+    });
+
     void runOptimization();
 
     return () => {
@@ -129,8 +138,7 @@ export function QuickOptimizeModal({ onClose, onComplete }: QuickOptimizeModalPr
       aria-modal="true"
       aria-labelledby="quick-opt-title"
       data-testid="quick-optimize-modal"
-      className="fixed inset-0 z-[60] flex items-center justify-center p-4 sm:p-6 bg-black/72"
-      style={{ backdropFilter: 'blur(20px)', WebkitBackdropFilter: 'blur(20px)' }}
+      className="fixed inset-0 z-[60] flex items-center justify-center p-4 sm:p-6 bg-[#040508]/88"
       onClick={(e) => {
         if (e.target === e.currentTarget && !isRunning) onClose();
       }}

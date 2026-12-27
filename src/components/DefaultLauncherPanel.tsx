@@ -373,6 +373,66 @@ export function DefaultLauncherPanel({ deviceMode }: DefaultLauncherPanelProps) 
       ? 'Marse OS predvolený · Google TV v zálohe'
       : 'Google TV aktívny (predvolený)';
 
+  if (!isTvFlow) {
+    const phoneActive = status.isDefaultHome;
+    return (
+      <div
+        data-testid="default-launcher-panel"
+        className={`marse-surface p-5 sm:p-6 rounded-[24px] space-y-4 ${
+          phoneActive ? 'border-emerald-400/35' : ''
+        }`}
+      >
+        <div className="flex items-start justify-between gap-3">
+          <div className="space-y-1 min-w-0">
+            <h2 className="font-display text-lg font-medium tracking-[-0.015em] text-white">
+              Predvolený launcher
+            </h2>
+            <p className="text-xs sm:text-sm text-zinc-400 leading-relaxed">
+              {phoneActive
+                ? 'Marse OS je nastavený ako predvolená domovská obrazovka telefónu.'
+                : 'Nastavte Marse OS ako predvolenú domovskú obrazovku pre okamžité spúšťanie.'}
+            </p>
+          </div>
+          <span
+            data-testid="default-launcher-status-text"
+            className={`shrink-0 inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-[11px] font-medium border ${
+              phoneActive
+                ? 'bg-emerald-400/12 border-emerald-300/30 text-emerald-300'
+                : 'bg-white/[0.05] border-white/[0.12] text-zinc-400'
+            }`}
+          >
+            {phoneActive && <CheckCircle2 className="w-3.5 h-3.5" aria-hidden="true" />}
+            <span>{phoneActive ? 'Aktívne' : status.isNative ? 'Nenastavené' : 'Ukážka'}</span>
+          </span>
+        </div>
+
+        <button
+          type="button"
+          data-testid="set-default-launcher-btn"
+          onClick={handleSetDefaultLauncher}
+          className="w-full sm:w-auto inline-flex items-center justify-center gap-2 px-5 py-2.5 rounded-full bg-white text-zinc-950 text-xs sm:text-sm font-semibold hover:bg-zinc-200 transition-colors"
+        >
+          <Home className="w-4 h-4" aria-hidden="true" />
+          <span>
+            {phoneActive ? 'Zmeniť predvolený launcher' : 'Nastaviť ako predvolený launcher'}
+          </span>
+        </button>
+
+        {feedback && (
+          <p
+            role="status"
+            data-testid="default-launcher-feedback"
+            className={`text-xs leading-relaxed ${
+              feedback.ok ? 'text-emerald-300' : 'text-amber-300'
+            }`}
+          >
+            {feedback.text}
+          </p>
+        )}
+      </div>
+    );
+  }
+
   return (
     <div
       data-testid="default-launcher-panel"

@@ -63,7 +63,21 @@ export function TvFocusCursor({ highContrast }: TvFocusCursorProps) {
     };
 
     const measureAndApply = (el: HTMLElement | null) => {
+      if (document.querySelector('[data-testid="marse-boot-splash"]')) {
+        setRect((prev) => (prev.visible ? { ...prev, visible: false } : prev));
+        return;
+      }
       if (!el || !el.isConnected || !el.hasAttribute('data-tv-id')) {
+        setRect((prev) => (prev.visible ? { ...prev, visible: false } : prev));
+        return;
+      }
+      if ((el as HTMLButtonElement).disabled || el.getAttribute('aria-disabled') === 'true') {
+        setRect((prev) => (prev.visible ? { ...prev, visible: false } : prev));
+        return;
+      }
+      const dialogs = document.querySelectorAll<HTMLElement>('[role="dialog"][aria-modal="true"]');
+      const topDialog = dialogs.length > 0 ? dialogs[dialogs.length - 1] : null;
+      if (topDialog && !topDialog.contains(el)) {
         setRect((prev) => (prev.visible ? { ...prev, visible: false } : prev));
         return;
       }

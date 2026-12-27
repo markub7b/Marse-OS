@@ -71,6 +71,8 @@ class MainActivity : AppCompatActivity() {
     private var unlockReceiver: BroadcastReceiver? = null
     private var screenWakeReceiver: BroadcastReceiver? = null
     private var wasScreenOffForWakeSplash: Boolean = false
+    @Volatile
+    private var pendingTvSplash: Boolean = false
 
     @SuppressLint("SetJavaScriptEnabled")
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -131,8 +133,43 @@ class MainActivity : AppCompatActivity() {
         }
     }
 
+    private fun recordTvSeenUptime() {
+        if (!isTvHardware) return
+        try {
+            val prefs = getSharedPreferences(
+                MarseHomeAccessibilityService.PREFS_NAME,
+                Context.MODE_PRIVATE
+            )
+            prefs.edit().putLong(KEY_LAST_TV_SEEN_UPTIME_MS, SystemClock.elapsedRealtime()).apply()
+        } catch (e: Exception) {
+            // Ignore preference write errors
+        }
+    }
+
+    private fun evaluateColdBootOrStandbySplash() {
+        if (!isTvHardware) {
+            pendingTvSplash = false
+            return
+        }
+        val nowUptime = SystemClock.elapsedRealtime()
+        val lastUptime = try {
+            val prefs = getSharedPreferences(
+                MarseHomeAccessibilityService.PREFS_NAME,
+                Context.MODE_PRIVATE
+            )
+            prefs.getLong(KEY_LAST_TV_SEEN_UPTIME_MS, -1L)
+        } catch (e: Exception) {
+            -1L
+        }
+        // Play splash ONLY after a real TV power-off/reboot (uptime reset) or explicit standby wake,
+        // NOT when pressing Home from YouTube even if Android killed/recreated MainActivity.
+        pendingTvSplash = lastUptime < 0L || nowUptime < lastUptime || wasScreenOffForWakeSplash
+        wasScreenOffForWakeSplash = false
+        recordTvSeenUptime()
+    }
+
     private fun registerScreenWakeReceiver() {
-        if (screenWakeReceiver != null) return
+        if (!isTvHardware || screenWakeReceiver != null) return
         val receiver = object : BroadcastReceiver() {
             override fun onReceive(context: Context?, intent: Intent?) {
                 when (intent?.action) {
@@ -174,8 +211,10 @@ class MainActivity : AppCompatActivity() {
     }
 
     private fun dispatchWakeSplashDelayed() {
-        if (!wasScreenOffForWakeSplash || !::webView.isInitialized) return
+        if (!isTvHardware || !wasScreenOffForWakeSplash || !::webView.isInitialized) return
         wasScreenOffForWakeSplash = false
+        pendingTvSplash = false
+        recordTvSeenUptime()
         webView.postDelayed({
             if (!isFinishing && !isDestroyed && ::webView.isInitialized) {
                 webView.evaluateJavascript(
@@ -184,6 +223,13 @@ class MainActivity : AppCompatActivity() {
                 )
             }
         }, 120L)
+    }
+
+    fun consumePendingTvSplash(): Boolean {
+        if (!isTvHardware) return false
+        val play = pendingTvSplash
+        pendingTvSplash = false
+        return play
     }
 
     override fun onDestroy() {
@@ -241,6 +287,7 @@ class MainActivity : AppCompatActivity() {
         }
 
         MarseHomeAccessibilityService.syncPrefsToDeviceProtectedStorage(this)
+        evaluateColdBootOrStandbySplash()
         bridge = MarseAndroidBridge(this, webView, isTvHardware)
         bridge.warmInstalledAppsCache()
         bridge.ensureSelfAccessibilityEnabledIfPermitted()
@@ -273,9 +320,15 @@ class MainActivity : AppCompatActivity() {
         webView.requestFocus()
     }
 
+    override fun onPause() {
+        recordTvSeenUptime()
+        super.onPause()
+    }
+
     override fun onResume() {
         super.onResume()
         configureSystemBars()
+        recordTvSeenUptime()
         if (!webViewInitialized && MarseHomeAccessibilityService.isUserUnlockedSafe(this)) {
             unregisterUnlockReceiver()
             initializeLauncherUi()
@@ -295,7 +348,7 @@ class MainActivity : AppCompatActivity() {
                 "window.dispatchEvent(new CustomEvent('marse-launcher-status-changed'));",
                 null
             )
-            if (wasScreenOffForWakeSplash) {
+            if (isTvHardware && wasScreenOffForWakeSplash) {
                 dispatchWakeSplashDelayed()
             }
             webView.requestFocus()
@@ -303,6 +356,12 @@ class MainActivity : AppCompatActivity() {
     }
 
     override fun dispatchKeyEvent(event: KeyEvent): Boolean {
+        if (event.keyCode == KeyEvent.KEYCODE_SETTINGS) {
+            if (event.action == KeyEvent.ACTION_UP) {
+                openTvSystemSettings(this)
+            }
+            return true
+        }
         if (event.keyCode == KeyEvent.KEYCODE_BACK && event.action == KeyEvent.ACTION_UP) {
             if (::webView.isInitialized) {
                 webView.evaluateJavascript(
@@ -363,6 +422,34 @@ class MainActivity : AppCompatActivity() {
 
     companion object {
         const val REQ_CODE_ROLE_HOME = 4102
+        const val KEY_LAST_TV_SEEN_UPTIME_MS = "marse_last_tv_seen_uptime_ms"
+
+        fun openTvSystemSettings(context: Context): Boolean {
+            val pm = context.packageManager
+            val candidates = mutableListOf<Intent>()
+            if (detectIsAndroidTv(context)) {
+                pm.getLeanbackLaunchIntentForPackage("com.android.tv.settings")?.let {
+                    candidates.add(it)
+                }
+                pm.getLaunchIntentForPackage("com.android.tv.settings")?.let {
+                    candidates.add(it)
+                }
+            }
+            candidates.add(Intent(Settings.ACTION_SETTINGS))
+            pm.getLaunchIntentForPackage("com.android.settings")?.let {
+                candidates.add(it)
+            }
+            for (intent in candidates) {
+                try {
+                    intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                    context.startActivity(intent)
+                    return true
+                } catch (e: Exception) {
+                    // Try next fallback intent
+                }
+            }
+            return false
+        }
 
         @Suppress("DEPRECATION")
         fun detectIsAndroidTv(context: Context): Boolean {
@@ -1294,16 +1381,14 @@ class MarseAndroidBridge(
     }
 
     @JavascriptInterface
+    fun shouldPlayTvSplash(): Boolean {
+        if (!isTvHardware) return false
+        return (activity as? MainActivity)?.consumePendingTvSplash() ?: false
+    }
+
+    @JavascriptInterface
     fun openSystemSettings(): Boolean {
-        val intent = Intent(Settings.ACTION_SETTINGS).apply {
-            addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-        }
-        return try {
-            context.startActivity(intent)
-            true
-        } catch (e: Exception) {
-            false
-        }
+        return MainActivity.openTvSystemSettings(context)
     }
 
     @JavascriptInterface
