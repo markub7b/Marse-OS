@@ -10,6 +10,7 @@ import {
   TileSize,
   WallpaperId,
 } from '../types/launcher';
+import { DefaultLauncherPanel } from './DefaultLauncherPanel';
 import { UpdatePanel } from './UpdatePanel';
 
 interface AppearanceViewProps {
@@ -189,6 +190,9 @@ export function AppearanceView({
           })}
         </div>
       </div>
+
+      {/* Default Launcher setup for Android Phone & TCL / Google TV */}
+      <DefaultLauncherPanel deviceMode={deviceMode} />
 
       {/* Dedicated Senior-Friendly Accessibility Mode Panel */}
       <div

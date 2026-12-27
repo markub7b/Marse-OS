@@ -38,29 +38,28 @@ jobs:
           distribution: "temurin"
           java-version: "17"
 
-      - name: Preserve consistent signing keystore for seamless in-place TV updates
-        uses: actions/cache@v4
-        with:
-          path: ~/.android/debug.keystore
-          key: marse-os-debug-keystore-v1
+      - name: Verify permanent signing keystore
+        run: |
+          keytool -list -keystore android-tv/app/marse-signing.p12 -storetype PKCS12 -storepass marseos2026
 
       - name: Setup Gradle
         uses: gradle/actions/setup-gradle@v4
         with:
           gradle-version: "8.7"
 
-      - name: Build versioned Marse OS Android TV APK
+      - name: Build versioned Marse OS Android APK
         working-directory: android-tv
         run: |
-          gradle assembleDebug --no-daemon \
-            -PmarseVersionCode=${{ github.run_number }} \
+          VERSION_CODE=$((100 + ${{ github.run_number }}))
+          gradle assembleRelease --no-daemon \
+            -PmarseVersionCode=${VERSION_CODE} \
             -PmarseVersionName=1.0.${{ github.run_number }} \
             -PmarseGithubRepo=${{ github.repository }}
 
       - name: Prepare APK artifact and update manifest
         run: |
           mkdir -p apk-output
-          cp android-tv/app/build/outputs/apk/debug/app-debug.apk apk-output/MarseOS-AndroidTV.apk
+          cp android-tv/app/build/outputs/apk/release/app-release.apk apk-output/MarseOS-AndroidTV.apk
           TAG="v1.0.${{ github.run_number }}"
           PUBLISHED_AT="$(date -u +%Y-%m-%dT%H:%M:%SZ)"
           cat <<EOF > apk-output/marse-latest.json

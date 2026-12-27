@@ -25,8 +25,24 @@ android {
         buildConfig = true
     }
 
+    signingConfigs {
+        create("marse") {
+            storeFile = file("marse-signing.p12")
+            storeType = "PKCS12"
+            storePassword = (project.findProperty("marseStorePassword") as String?) ?: "marseos2026"
+            keyAlias = (project.findProperty("marseKeyAlias") as String?) ?: "marseos"
+            keyPassword = (project.findProperty("marseKeyPassword") as String?) ?: "marseos2026"
+            enableV1Signing = true
+            enableV2Signing = true
+        }
+    }
+
     buildTypes {
-        release {
+        getByName("debug") {
+            signingConfig = signingConfigs.getByName("marse")
+        }
+        getByName("release") {
+            signingConfig = signingConfigs.getByName("marse")
             isMinifyEnabled = false
             proguardFiles(
                 getDefaultProguardFile("proguard-android-optimize.txt"),

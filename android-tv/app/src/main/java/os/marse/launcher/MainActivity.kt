@@ -2,6 +2,8 @@ package os.marse.launcher
 
 import android.annotation.SuppressLint
 import android.app.UiModeManager
+import android.app.role.RoleManager
+import android.content.ComponentName
 import android.content.Context
 import android.content.Intent
 import android.content.IntentFilter
@@ -42,6 +44,7 @@ import org.json.JSONArray
 import org.json.JSONObject
 import java.io.ByteArrayOutputStream
 import java.io.File
+import java.io.FileInputStream
 import java.io.FileOutputStream
 import java.net.HttpURLConnection
 import java.net.URL
@@ -138,6 +141,10 @@ class MainActivity : AppCompatActivity() {
         }
         if (::webView.isInitialized) {
             injectSafeAreaInsets()
+            webView.evaluateJavascript(
+                "window.dispatchEvent(new CustomEvent('marse-launcher-status-changed'));",
+                null
+            )
             webView.requestFocus()
         }
     }
@@ -202,6 +209,8 @@ class MainActivity : AppCompatActivity() {
     }
 
     companion object {
+        const val REQ_CODE_ROLE_HOME = 4102
+
         @Suppress("DEPRECATION")
         fun detectIsAndroidTv(context: Context): Boolean {
             val uiModeManager = context.getSystemService(Context.UI_MODE_SERVICE) as? UiModeManager
@@ -333,6 +342,138 @@ class MarseAndroidBridge(
             data = Uri.parse("package:$packageId")
         }
         return startSafeIntent(intent)
+    }
+
+    @JavascriptInterface
+    fun getDefaultLauncherStatusJson(): String {
+        val obj = JSONObject()
+        val currentHomePkg = resolveCurrentHomePackage()
+        val isDefaultHome = currentHomePkg == context.packageName
+        val isAccessibilityEnabled = isHomeAccessibilityServiceEnabled()
+        val prefs = context.getSharedPreferences(
+            MarseHomeAccessibilityService.PREFS_NAME,
+            Context.MODE_PRIVATE
+        )
+        val homeOverrideEnabled = prefs.getBoolean(
+            MarseHomeAccessibilityService.KEY_HOME_OVERRIDE_ENABLED,
+            true
+        )
+
+        obj.put("isDefaultHome", isDefaultHome)
+        obj.put("isAccessibilityEnabled", isAccessibilityEnabled)
+        obj.put("homeOverrideEnabled", homeOverrideEnabled)
+        obj.put("isTv", isTvHardware)
+        obj.put("currentHomePackage", currentHomePkg)
+        return obj.toString()
+    }
+
+    @JavascriptInterface
+    @Suppress("DEPRECATION")
+    fun requestSetDefaultLauncher(): String {
+        if (resolveCurrentHomePackage() == context.packageName) {
+            // Still allow user to inspect/change default home settings if desired
+            if (startSafeIntent(Intent(Settings.ACTION_HOME_SETTINGS))) {
+                return "home_settings"
+            }
+            return "already_default"
+        }
+
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+            try {
+                val roleManager = context.getSystemService(RoleManager::class.java)
+                if (roleManager != null &&
+                    roleManager.isRoleAvailable(RoleManager.ROLE_HOME) &&
+                    !roleManager.isRoleHeld(RoleManager.ROLE_HOME)
+                ) {
+                    val roleIntent = roleManager.createRequestRoleIntent(RoleManager.ROLE_HOME)
+                    activity.runOnUiThread {
+                        try {
+                            activity.startActivityForResult(
+                                roleIntent,
+                                MainActivity.REQ_CODE_ROLE_HOME
+                            )
+                        } catch (e: Exception) {
+                            // Handled if user falls back to settings
+                        }
+                    }
+                    return "role_dialog"
+                }
+            } catch (e: Exception) {
+                // Fall through to standard settings intents
+            }
+        }
+
+        if (startSafeIntent(Intent(Settings.ACTION_HOME_SETTINGS))) {
+            return "home_settings"
+        }
+
+        if (startSafeIntent(Intent(Settings.ACTION_MANAGE_DEFAULT_APPS_SETTINGS))) {
+            return "default_apps"
+        }
+
+        return "unavailable"
+    }
+
+    @JavascriptInterface
+    fun openAccessibilitySettings(): Boolean {
+        if (startSafeIntent(Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS))) {
+            return true
+        }
+        return startSafeIntent(Intent(Settings.ACTION_SETTINGS))
+    }
+
+    @JavascriptInterface
+    fun setHomeOverrideEnabled(enabled: Boolean): Boolean {
+        return try {
+            val prefs = context.getSharedPreferences(
+                MarseHomeAccessibilityService.PREFS_NAME,
+                Context.MODE_PRIVATE
+            )
+            prefs.edit()
+                .putBoolean(MarseHomeAccessibilityService.KEY_HOME_OVERRIDE_ENABLED, enabled)
+                .apply()
+            true
+        } catch (e: Exception) {
+            false
+        }
+    }
+
+    private fun resolveCurrentHomePackage(): String {
+        return try {
+            val intent = Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_HOME)
+            val resolved = context.packageManager.resolveActivity(
+                intent,
+                PackageManager.MATCH_DEFAULT_ONLY
+            )
+            resolved?.activityInfo?.packageName?.trim().orEmpty()
+        } catch (e: Exception) {
+            ""
+        }
+    }
+
+    private fun isHomeAccessibilityServiceEnabled(): Boolean {
+        return try {
+            val expectedComponent = ComponentName(
+                context,
+                MarseHomeAccessibilityService::class.java
+            )
+            val expectedFlat = expectedComponent.flattenToString()
+            val expectedShort = expectedComponent.flattenToShortString()
+            val enabledServices = Settings.Secure.getString(
+                context.contentResolver,
+                Settings.Secure.ENABLED_ACCESSIBILITY_SERVICES
+            ) ?: return false
+
+            enabledServices
+                .split(':')
+                .any { entry ->
+                    val trimmed = entry.trim()
+                    trimmed.equals(expectedFlat, ignoreCase = true) ||
+                        trimmed.equals(expectedShort, ignoreCase = true)
+                }
+        } catch (e: Exception) {
+            false
+        }
     }
 
     private fun startSafeIntent(intent: Intent): Boolean {
@@ -617,6 +758,18 @@ class MarseAndroidBridge(
                     throw IllegalStateException("Stiahnutý súbor aktualizácie je neúplný.")
                 }
 
+                if (totalBytes > 0L && downloaded < totalBytes) {
+                    throw IllegalStateException("Sťahovanie aktualizácie bolo prerušené pred dokončením.")
+                }
+
+                val isValidApkZip = FileInputStream(apkFile).use { fis ->
+                    val magic = ByteArray(2)
+                    fis.read(magic) == 2 && magic[0] == 0x50.toByte() && magic[1] == 0x4B.toByte()
+                }
+                if (!isValidApkZip) {
+                    throw IllegalStateException("Stiahnutý súbor nie je platný balík APK.")
+                }
+
                 emitUpdateProgress("installing", 100, "")
 
                 val contentUri = FileProvider.getUriForFile(
@@ -628,6 +781,7 @@ class MarseAndroidBridge(
                 val installIntent = Intent(Intent.ACTION_VIEW).apply {
                     setDataAndType(contentUri, "application/vnd.android.package-archive")
                     addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                    addFlags(Intent.FLAG_ACTIVITY_CLEAR_TOP)
                     addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
                 }
 

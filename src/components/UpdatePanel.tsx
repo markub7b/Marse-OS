@@ -242,9 +242,16 @@ export function UpdatePanel({
           )}
 
           {downloadState.status === 'installing' && (
-            <p className="text-xs text-zinc-200">
-              Stiahnuté. Potvrďte aktualizáciu v okne Android inštalátora.
-            </p>
+            <div className="space-y-1">
+              <p className="text-xs text-zinc-200">
+                Stiahnuté. Potvrďte aktualizáciu v okne Android inštalátora.
+              </p>
+              <p className="text-[11px] text-zinc-400">
+                Ak prechádzate zo staršej testovacej verzie a Android vypíše „Aplikácia nebola
+                nainštalovaná“, odinštalujte starú verziu raz a nainštalujte novú — všetky ďalšie
+                aktualizácie už prebehnú priamo.
+              </p>
+            </div>
           )}
 
           {(downloadState.status === 'error' || downloadState.status === 'permission') &&

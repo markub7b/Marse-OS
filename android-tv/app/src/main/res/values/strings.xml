@@ -1,4 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <string name="app_name">Marse OS</string>
+    <string name="accessibility_service_label">Marse OS – Predvolený launcher</string>
+    <string name="accessibility_service_description">Umožňuje používať Marse OS ako predvolený launcher na Android TV a Google TV (napr. TCL), keď systém skryje nastavenie predvolenej plochy.</string>
 </resources>

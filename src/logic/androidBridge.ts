@@ -26,7 +26,28 @@ export interface NativeAndroidBridge {
   openCamera?(): boolean;
   openBrowser?(): boolean;
   openAppInfo?(packageId: string): boolean;
+  getDefaultLauncherStatusJson?(): string;
+  requestSetDefaultLauncher?(): string;
+  openAccessibilitySettings?(): boolean;
+  setHomeOverrideEnabled?(enabled: boolean): boolean;
 }
+
+export interface DefaultLauncherStatus {
+  isNative: boolean;
+  isDefaultHome: boolean;
+  isAccessibilityEnabled: boolean;
+  homeOverrideEnabled: boolean;
+  isTv: boolean;
+  currentHomePackage: string;
+}
+
+export type DefaultLauncherRequestResult =
+  | 'role_dialog'
+  | 'home_settings'
+  | 'default_apps'
+  | 'already_default'
+  | 'unavailable'
+  | 'web_preview';
 
 declare global {
   interface Window {
@@ -147,5 +168,104 @@ export function syncNativeVolumeIfAvailable(volumePercent: number, muted: boolea
     }
   } catch {
     // Ignore bridge errors on restricted devices
+  }
+}
+
+export function parseDefaultLauncherStatusJson(rawJson: string): DefaultLauncherStatus {
+  const fallback: DefaultLauncherStatus = {
+    isNative: false,
+    isDefaultHome: false,
+    isAccessibilityEnabled: false,
+    homeOverrideEnabled: true,
+    isTv: false,
+    currentHomePackage: '',
+  };
+  if (!rawJson) return fallback;
+  try {
+    const parsed = JSON.parse(rawJson) as Partial<DefaultLauncherStatus>;
+    return {
+      isNative: true,
+      isDefaultHome: Boolean(parsed.isDefaultHome),
+      isAccessibilityEnabled: Boolean(parsed.isAccessibilityEnabled),
+      homeOverrideEnabled:
+        typeof parsed.homeOverrideEnabled === 'boolean' ? parsed.homeOverrideEnabled : true,
+      isTv: Boolean(parsed.isTv),
+      currentHomePackage:
+        typeof parsed.currentHomePackage === 'string' ? parsed.currentHomePackage.trim() : '',
+    };
+  } catch {
+    return fallback;
+  }
+}
+
+export function getDefaultLauncherStatus(): DefaultLauncherStatus {
+  const bridge = getNativeBridge();
+  if (!bridge || typeof bridge.getDefaultLauncherStatusJson !== 'function') {
+    return {
+      isNative: Boolean(bridge),
+      isDefaultHome: false,
+      isAccessibilityEnabled: false,
+      homeOverrideEnabled: true,
+      isTv: getNativeDeviceType() === 'tv',
+      currentHomePackage: '',
+    };
+  }
+  try {
+    return parseDefaultLauncherStatusJson(bridge.getDefaultLauncherStatusJson());
+  } catch {
+    return {
+      isNative: true,
+      isDefaultHome: false,
+      isAccessibilityEnabled: false,
+      homeOverrideEnabled: true,
+      isTv: getNativeDeviceType() === 'tv',
+      currentHomePackage: '',
+    };
+  }
+}
+
+export function requestSetDefaultLauncher(): DefaultLauncherRequestResult {
+  const bridge = getNativeBridge();
+  if (!bridge || typeof bridge.requestSetDefaultLauncher !== 'function') {
+    return 'web_preview';
+  }
+  try {
+    const res = bridge.requestSetDefaultLauncher();
+    if (
+      res === 'role_dialog' ||
+      res === 'home_settings' ||
+      res === 'default_apps' ||
+      res === 'already_default' ||
+      res === 'unavailable'
+    ) {
+      return res;
+    }
+    return 'unavailable';
+  } catch {
+    return 'unavailable';
+  }
+}
+
+export function openAccessibilitySettings(): boolean {
+  const bridge = getNativeBridge();
+  if (!bridge || typeof bridge.openAccessibilitySettings !== 'function') {
+    return false;
+  }
+  try {
+    return Boolean(bridge.openAccessibilitySettings());
+  } catch {
+    return false;
+  }
+}
+
+export function setHomeOverrideEnabled(enabled: boolean): boolean {
+  const bridge = getNativeBridge();
+  if (!bridge || typeof bridge.setHomeOverrideEnabled !== 'function') {
+    return false;
+  }
+  try {
+    return Boolean(bridge.setHomeOverrideEnabled(enabled));
+  } catch {
+    return false;
   }
 }
