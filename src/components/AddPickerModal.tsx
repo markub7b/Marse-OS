@@ -192,7 +192,7 @@ export function AddPickerModal({
       aria-modal="true"
       aria-labelledby="picker-modal-title"
       data-testid="add-picker-modal"
-      className="fixed inset-0 z-50 flex items-center justify-center p-4 sm:p-6 bg-black/68 backdrop-blur-[18px]"
+      className="fixed inset-0 z-50 flex items-center justify-center p-4 sm:p-6 bg-[#040508]/88"
       onClick={(e) => {
         if (e.target === e.currentTarget) onClose();
       }}

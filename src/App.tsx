@@ -898,14 +898,19 @@ export default function App() {
       className="relative min-h-screen flex flex-col bg-[#050609] text-zinc-100 overflow-x-hidden"
     >
       {/* Ambient Apple Aerial / Liquid Glass Wallpaper Layer with Measured Obsidian Scrim */}
-      <div aria-hidden="true" className="fixed inset-0 z-0 pointer-events-none">
+      <div
+        aria-hidden="true"
+        className="fixed inset-0 z-0 pointer-events-none"
+        style={{ contain: 'strict', transform: 'translate3d(0, 0, 0)' }}
+      >
         {activeWallpaperUrl && !state.settings.highContrast ? (
           <>
             <img
               src={activeWallpaperUrl}
               alt=""
+              decoding="async"
               referrerPolicy="no-referrer"
-              className="w-full h-full object-cover opacity-90 transition-opacity duration-500"
+              className="w-full h-full object-cover opacity-90"
             />
             <div className="absolute inset-0 bg-gradient-to-b from-[#040508]/68 via-[#040508]/26 to-[#040508]/94" />
             <div className="absolute inset-0 bg-gradient-to-r from-[#040508]/72 via-[#040508]/14 to-[#040508]/40" />
@@ -1419,7 +1424,7 @@ export default function App() {
           role="status"
           aria-live="polite"
           data-testid="marse-toast"
-          className="marse-toast-enter marse-floating-nav fixed bottom-6 left-1/2 z-[75] px-5 py-2.5 rounded-full text-xs sm:text-sm font-medium text-white shadow-2xl pointer-events-none whitespace-nowrap"
+          className="marse-toast-enter marse-floating-nav fixed bottom-6 left-1/2 z-[75] px-5 py-2.5 rounded-full text-xs sm:text-sm font-medium text-white pointer-events-none whitespace-nowrap"
         >
           {toastMessage}
         </div>

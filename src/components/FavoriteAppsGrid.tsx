@@ -202,8 +202,8 @@ export const FavoriteAppsGrid = memo(function FavoriteAppsGrid({
                       }`}
                       style={{
                         boxShadow: highContrast
-                          ? '0 10px 24px -10px rgba(0,0,0,0.9)'
-                          : `inset 0 1px 0 rgba(255,255,255,0.28), 0 14px 28px -12px rgba(0,0,0,0.92), 0 0 26px -8px ${app.accentHex}68`,
+                          ? 'inset 0 1px 0 rgba(255,255,255,0.28)'
+                          : `inset 0 1px 0 rgba(255,255,255,0.30), 0 0 0 1px ${app.accentHex}38`,
                       }}
                     >
                       <AppBrandIcon

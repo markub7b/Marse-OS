@@ -14,7 +14,7 @@ export function AppLaunchOverlay({ app, onExit }: AppLaunchOverlayProps) {
       role="dialog"
       aria-modal="true"
       aria-labelledby="launched-app-title"
-      className="fixed inset-0 z-50 flex flex-col items-center justify-center p-6 bg-[#07080B]/95 backdrop-blur-xl"
+      className="fixed inset-0 z-50 flex flex-col items-center justify-center p-6 bg-[#050609]/96"
     >
       <div
         className="w-full max-w-md rounded-3xl p-8 border border-white/12 text-center space-y-6"

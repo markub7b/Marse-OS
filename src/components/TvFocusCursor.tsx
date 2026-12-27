@@ -25,6 +25,8 @@ function syncAmbilightDom(accentHex: string | null, highContrast: boolean) {
  */
 export function TvFocusCursor({ highContrast }: TvFocusCursorProps) {
   const lastAccentRef = useRef<string | null>(null);
+  const timerRef = useRef<number | null>(null);
+  const rafRef = useRef<number | null>(null);
 
   useEffect(() => {
     if (highContrast) {
@@ -33,12 +35,28 @@ export function TvFocusCursor({ highContrast }: TvFocusCursorProps) {
       return;
     }
 
+    const scheduleAmbilight = (accent: string | null) => {
+      if (timerRef.current !== null) {
+        window.clearTimeout(timerRef.current);
+      }
+      if (rafRef.current !== null) {
+        window.cancelAnimationFrame(rafRef.current);
+      }
+      timerRef.current = window.setTimeout(() => {
+        timerRef.current = null;
+        rafRef.current = window.requestAnimationFrame(() => {
+          rafRef.current = null;
+          syncAmbilightDom(accent, false);
+        });
+      }, 130);
+    };
+
     const applyFromEl = (el: HTMLElement | null) => {
       const tvEl = el?.closest<HTMLElement>('[data-tv-id]') ?? null;
       const accent = tvEl?.dataset.tvAccent || null;
       if (lastAccentRef.current === accent) return;
       lastAccentRef.current = accent;
-      syncAmbilightDom(accent, false);
+      scheduleAmbilight(accent);
     };
 
     const handleFocusIn = (e: FocusEvent) => {
@@ -54,6 +72,8 @@ export function TvFocusCursor({ highContrast }: TvFocusCursorProps) {
     handleRefresh();
 
     return () => {
+      if (timerRef.current !== null) window.clearTimeout(timerRef.current);
+      if (rafRef.current !== null) window.cancelAnimationFrame(rafRef.current);
       document.removeEventListener('focusin', handleFocusIn, true);
       window.removeEventListener('marse-tv-focus-refresh', handleRefresh);
     };
