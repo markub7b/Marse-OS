@@ -782,7 +782,7 @@ export function PhoneShell({
                   </div>
                 ) : (
                   <div
-                    className={`grid gap-2 ${
+                    className={`grid gap-2.5 ${
                       seniorMode ? 'grid-cols-3' : 'grid-cols-4'
                     }`}
                   >
@@ -790,11 +790,16 @@ export function PhoneShell({
                       <div key={app.id} className="relative">
                         <button
                           type="button"
-                          onClick={() => onLaunchApp(app)}
-                          className={`w-full px-1.5 py-2.5 rounded-2xl border flex flex-col items-center justify-center gap-1.5 transition-all active:scale-[0.96] ${
+                          onClick={() => {
+                            if (editMode) return;
+                            onLaunchApp(app);
+                          }}
+                          className={`w-full px-1.5 py-2.5 rounded-2xl border flex flex-col items-center justify-center gap-1.5 transition-transform active:scale-[0.96] ${
                             settings.highContrast
                               ? 'bg-zinc-950 border-white/25'
-                              : 'bg-zinc-950/70 border-white/10 hover:bg-white/[0.08]'
+                              : editMode
+                                ? 'bg-zinc-950/85 border-white/22'
+                                : 'bg-zinc-950/70 border-white/10 hover:bg-white/[0.08]'
                           }`}
                         >
                           <span
@@ -822,11 +827,15 @@ export function PhoneShell({
                         {editMode && (
                           <button
                             type="button"
-                            onClick={() => onRemoveFavorite(app.id)}
+                            data-testid={`phone-grid-remove-${app.id}`}
+                            onClick={(e) => {
+                              e.stopPropagation();
+                              onRemoveFavorite(app.id);
+                            }}
                             aria-label={`Odobrať ${app.name} z plochy`}
-                            className="absolute -top-1.5 -right-1.5 w-7 h-7 rounded-full bg-zinc-900 border border-white/20 text-zinc-200 hover:text-red-300 flex items-center justify-center"
+                            className="absolute -top-2 -right-2 z-20 w-8 h-8 rounded-full bg-red-500 text-white border-2 border-[#07090E] shadow-lg active:scale-90 transition-transform flex items-center justify-center"
                           >
-                            <X className="w-3.5 h-3.5" aria-hidden="true" />
+                            <X className="w-4 h-4" aria-hidden="true" />
                           </button>
                         )}
                       </div>

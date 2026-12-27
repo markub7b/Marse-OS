@@ -41,12 +41,12 @@ export function AddPickerModal({
       role="dialog"
       aria-modal="true"
       aria-labelledby="picker-modal-title"
-      className="fixed inset-0 z-50 flex items-center justify-center p-4 sm:p-6 bg-black/75 backdrop-blur-sm"
+      className="fixed inset-0 z-50 flex items-center justify-center p-4 sm:p-6 bg-black/80"
       onClick={(e) => {
         if (e.target === e.currentTarget) onClose();
       }}
     >
-      <div className="marse-modal-enter w-full max-w-2xl max-h-[82vh] flex flex-col rounded-3xl bg-[#0D1017]/95 backdrop-blur-xl border border-white/14 shadow-2xl overflow-hidden">
+      <div className="marse-modal-enter w-full max-w-2xl max-h-[82vh] flex flex-col rounded-3xl bg-[#0D1017] border border-white/14 shadow-2xl overflow-hidden">
         <div className="flex items-center justify-between gap-4 px-6 py-5 border-b border-white/[0.08]">
           <div>
             <h2 id="picker-modal-title" className="font-display text-xl font-medium text-white">
@@ -79,11 +79,12 @@ export function AddPickerModal({
                 />
                 <input
                   type="text"
+                  data-tv-id="picker-search-input"
                   value={query}
                   onChange={(e) => setQuery(e.target.value)}
                   placeholder="Filtrovať aplikácie..."
                   aria-label="Filtrovať aplikácie"
-                  className="w-full pl-9 pr-3 py-2 text-sm bg-white/[0.05] border border-white/10 rounded-lg text-white placeholder:text-zinc-500 focus:outline-none focus:border-white/35"
+                  className="tv-focusable w-full pl-9 pr-3 py-2 text-sm bg-white/[0.05] border border-white/10 rounded-lg text-white placeholder:text-zinc-500 focus:outline-none focus:border-white/35"
                 />
               </div>
               <button

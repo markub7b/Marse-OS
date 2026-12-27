@@ -9,10 +9,12 @@ export interface SpatialRect {
 }
 
 /**
- * Pure spatial 2D focus navigation for Android TV D-Pad (Arrow keys).
- * Uses edge-overlap alignment (like Android Leanback / Projectivy) so moving
- * vertically or horizontally between buttons of different widths (e.g. wide cards
- * and compact edit/delete buttons) stays predictable and never traps focus.
+ * Row-aware 2D spatial focus navigation tailored for Android TV remotes (D-Pad).
+ * - Vertical moves (Up/Down) naturally land on directly aligned items first, while
+ *   never skipping an immediate adjacent row when items are offset horizontally
+ *   (e.g., shorter grid rows or left/right alternating settings controls).
+ * - Horizontal moves (Left/Right) stay locked to the current visual row when peers
+ *   exist, preventing accidental diagonal jumps across sections.
  */
 export function findNextSpatialFocus(
   currentId: string | null,
@@ -33,12 +35,93 @@ export function findNextSpatialFocus(
   const cx = cLeft + current.width / 2;
   const cy = cTop + current.height / 2;
 
+  const isVertical = direction === 'ArrowDown' || direction === 'ArrowUp';
+
+  if (isVertical) {
+    const strictlyDirectional = visible.filter((item) => {
+      if (item.id === current.id) return false;
+      const iTop = item.top;
+      const iBottom = item.top + item.height;
+      return direction === 'ArrowDown' ? iTop >= cBottom - 8 : iBottom <= cTop + 8;
+    });
+
+    const pool =
+      strictlyDirectional.length > 0
+        ? strictlyDirectional
+        : visible.filter((item) => {
+            if (item.id === current.id) return false;
+            const iy = item.top + item.height / 2;
+            return direction === 'ArrowDown' ? iy > cy + 6 : iy < cy - 6;
+          });
+
+    if (pool.length === 0) return current.id;
+
+    let bestId: string | null = null;
+    let bestScore = Number.POSITIVE_INFINITY;
+
+    for (const item of pool) {
+      const iLeft = item.left;
+      const iRight = item.left + item.width;
+      const iTop = item.top;
+      const iBottom = item.top + item.height;
+      const ix = iLeft + item.width / 2;
+      const iy = iTop + item.height / 2;
+
+      const vGap =
+        direction === 'ArrowDown'
+          ? Math.max(0, iTop - cBottom)
+          : Math.max(0, cTop - iBottom);
+      const dy = Math.abs(iy - cy);
+      const dx = Math.abs(ix - cx);
+
+      const hOverlap = Math.min(cRight, iRight) - Math.max(cLeft, iLeft);
+      const hGap = Math.max(0, Math.max(iLeft - cRight, cLeft - iRight));
+
+      let score = 0;
+      if (hOverlap > 0) {
+        // Directly aligned in the column: prefer centered items without punishing wide buttons
+        score = vGap * 1.32 + Math.min(dx, 220) * 0.14;
+      } else {
+        // Horizontally offset: moderate penalty so immediate lower/upper rows are never skipped
+        score =
+          vGap * 1.45 +
+          Math.min(hGap, 240) * 0.62 +
+          Math.max(0, hGap - 240) * 0.42;
+      }
+
+      if (score < bestScore) {
+        bestScore = score;
+        bestId = item.id;
+      }
+    }
+
+    return bestId ?? current.id;
+  }
+
+  // Horizontal navigation (ArrowLeft / ArrowRight)
+  const directional = visible.filter((item) => {
+    if (item.id === current.id) return false;
+    const ix = item.left + item.width / 2;
+    return direction === 'ArrowRight' ? ix > cx + 4 : ix < cx - 4;
+  });
+
+  if (directional.length === 0) return current.id;
+
+  // Prefer peers on the same visual row first
+  const sameRow = directional.filter((item) => {
+    const iTop = item.top;
+    const iBottom = item.top + item.height;
+    const vOverlap = Math.min(cBottom, iBottom) - Math.max(cTop, iTop);
+    const vGap = Math.max(0, Math.max(iTop - cBottom, cTop - iBottom));
+    return vOverlap > 0 || vGap <= 36;
+  });
+
+  const pool = sameRow.length > 0 ? sameRow : directional;
+
   let bestId: string | null = null;
   let bestScore = Number.POSITIVE_INFINITY;
 
-  for (const item of visible) {
-    if (item.id === current.id) continue;
-
+  for (const item of pool) {
     const iLeft = item.left;
     const iRight = item.left + item.width;
     const iTop = item.top;
@@ -46,37 +129,18 @@ export function findNextSpatialFocus(
     const ix = iLeft + item.width / 2;
     const iy = iTop + item.height / 2;
 
-    const dx = ix - cx;
-    const dy = iy - cy;
+    const hGap =
+      direction === 'ArrowRight'
+        ? Math.max(0, iLeft - cRight)
+        : Math.max(0, cLeft - iRight);
+    const dx = Math.abs(ix - cx);
+    const dy = Math.abs(iy - cy);
 
-    let primary = 0;
-    let secondary = 0;
+    const vOverlap = Math.min(cBottom, iBottom) - Math.max(cTop, iTop);
+    const vGap = Math.max(0, Math.max(iTop - cBottom, cTop - iBottom));
 
-    if (direction === 'ArrowRight') {
-      if (dx <= 4) continue;
-      primary = Math.max(0, iLeft - cRight) + dx * 0.25;
-      const vOverlap = Math.min(cBottom, iBottom) - Math.max(cTop, iTop);
-      const vGap = Math.max(0, Math.max(iTop - cBottom, cTop - iBottom));
-      secondary = vOverlap > 0 ? Math.abs(dy) * 0.25 : vGap * 2.8 + Math.abs(dy) * 0.6;
-    } else if (direction === 'ArrowLeft') {
-      if (dx >= -4) continue;
-      primary = Math.max(0, cLeft - iRight) + -dx * 0.25;
-      const vOverlap = Math.min(cBottom, iBottom) - Math.max(cTop, iTop);
-      const vGap = Math.max(0, Math.max(iTop - cBottom, cTop - iBottom));
-      secondary = vOverlap > 0 ? Math.abs(dy) * 0.25 : vGap * 2.8 + Math.abs(dy) * 0.6;
-    } else if (direction === 'ArrowDown') {
-      if (dy <= 4) continue;
-      primary = Math.max(0, iTop - cBottom) + dy * 0.25;
-      const hOverlap = Math.min(cRight, iRight) - Math.max(cLeft, iLeft);
-      const hGap = Math.max(0, Math.max(iLeft - cRight, cLeft - iRight));
-      secondary = hOverlap > 0 ? Math.abs(dx) * 0.2 : hGap * 2.4 + Math.abs(dx) * 0.5;
-    } else if (direction === 'ArrowUp') {
-      if (dy >= -4) continue;
-      primary = Math.max(0, cTop - iBottom) + -dy * 0.25;
-      const hOverlap = Math.min(cRight, iRight) - Math.max(cLeft, iLeft);
-      const hGap = Math.max(0, Math.max(iLeft - cRight, cLeft - iRight));
-      secondary = hOverlap > 0 ? Math.abs(dx) * 0.2 : hGap * 2.4 + Math.abs(dx) * 0.5;
-    }
+    const primary = hGap * 1.25 + dx * 0.2;
+    const secondary = vOverlap > 0 ? dy * 0.25 : vGap * 3.8 + dy * 0.6;
 
     const score = primary + secondary;
     if (score < bestScore) {

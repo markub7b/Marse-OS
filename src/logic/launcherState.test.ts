@@ -14,8 +14,10 @@ import {
   moveFavoriteApp,
   movePhoneFavoriteApp,
   moveWidget,
+  reconcileNativeFavorites,
   recordAppLaunch,
   removeFavoriteApp,
+  removePhoneFavoriteApp,
   removeWidget,
   serializeState,
   setSeniorMode,
@@ -262,4 +264,73 @@ test('spatial D-pad reliably reaches widget edit/delete buttons and ignores hidd
   // Initial focus skips zero-size hidden element
   assert.equal(findNextSpatialFocus(null, layout, 'ArrowDown'), 'add-widget-btn');
 });
+
+test('reconcileNativeFavorites seeds once and allows removing all native favorites permanently', () => {
+  const nativeApps = parseNativeAppsJson(
+    JSON.stringify([
+      { packageId: 'sk.bank365', name: '365.bank', category: 'nastroje' },
+      { packageId: 'com.action', name: 'Action', category: 'nastroje' },
+      { packageId: 'com.telekom.magiogo', name: 'Magio TV', category: 'video' },
+    ])
+  );
+
+  const initial = createInitialState();
+  const seeded = reconcileNativeFavorites(initial, nativeApps);
+  assert.equal(seeded.nativeTvSeeded, true);
+  assert.equal(seeded.nativePhoneSeeded, true);
+  // TV prioritizes streaming/video apps first
+  assert.equal(seeded.favoriteAppIds[0], 'android-com.telekom.magiogo');
+  assert.deepEqual(seeded.phoneFavoriteAppIds, [
+    'android-sk.bank365',
+    'android-com.action',
+    'android-com.telekom.magiogo',
+  ]);
+
+  // Removing a phone favorite actually removes it and survives re-reconciliation + persistence
+  const afterRemoveOne = removePhoneFavoriteApp(seeded, 'android-sk.bank365');
+  assert.equal(afterRemoveOne.phoneFavoriteAppIds.includes('android-sk.bank365'), false);
+
+  const afterRemoveAll = removePhoneFavoriteApp(
+    removePhoneFavoriteApp(afterRemoveOne, 'android-com.action'),
+    'android-com.telekom.magiogo'
+  );
+  assert.deepEqual(afterRemoveAll.phoneFavoriteAppIds, []);
+
+  // Reloading from storage and reconciling again must NOT resurrect deleted native favorites
+  const reloaded = reconcileNativeFavorites(
+    deserializeState(serializeState(afterRemoveAll)),
+    nativeApps
+  );
+  assert.deepEqual(reloaded.phoneFavoriteAppIds, []);
+  assert.equal(reloaded.nativePhoneSeeded, true);
+});
+
+test('spatial D-pad ArrowDown reaches horizontally offset button in the immediate next row without skipping it', () => {
+  // Simulates shorter row 2 (only left tiles) below row 1 right tile, with widgets below in row 3
+  const layout: SpatialRect[] = [
+    { id: 'row1-right', left: 960, top: 240, width: 300, height: 140 },
+    { id: 'row2-col1', left: 56, top: 396, width: 300, height: 140 },
+    { id: 'row2-col2', left: 372, top: 396, width: 300, height: 140 },
+    { id: 'row3-widget-right', left: 900, top: 640, width: 360, height: 200 },
+  ];
+
+  assert.equal(findNextSpatialFocus('row1-right', layout, 'ArrowDown'), 'row2-col2');
+
+  // Simulates TopBar Domov (center) above Netflix (center) vs Zrýchliť TV (far right)
+  const heroLayout: SpatialRect[] = [
+    { id: 'nav-home', left: 520, top: 20, width: 70, height: 36 },
+    { id: 'home-optimize', left: 960, top: 120, width: 120, height: 40 },
+    { id: 'tile-netflix', left: 380, top: 240, width: 300, height: 140 },
+  ];
+  assert.equal(findNextSpatialFocus('nav-home', heroLayout, 'ArrowDown'), 'tile-netflix');
+
+  // Simulates alternating left/right rows in Settings / Optimizer
+  const settingsLayout: SpatialRect[] = [
+    { id: 'row1-left-btn', left: 80, top: 160, width: 180, height: 44 },
+    { id: 'row2-right-toggle', left: 1020, top: 224, width: 120, height: 44 },
+    { id: 'row5-left-btn', left: 80, top: 520, width: 180, height: 44 },
+  ];
+  assert.equal(findNextSpatialFocus('row1-left-btn', settingsLayout, 'ArrowDown'), 'row2-right-toggle');
+});
+
 

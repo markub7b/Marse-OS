@@ -209,7 +209,7 @@ export const FavoriteAppsGrid = memo(function FavoriteAppsGrid({
               className={`tv-focusable tv-tile ${cardHeightClass} rounded-3xl border border-dashed flex flex-col items-center justify-center gap-2 text-zinc-300 hover:text-white ${
                 highContrast
                   ? 'border-white/35 bg-white/[0.04] hover:bg-white/[0.09]'
-                  : 'border-white/18 hover:border-white/40 bg-black/25 hover:bg-white/[0.06] backdrop-blur-sm'
+                  : 'border-white/18 hover:border-white/40 bg-[#0D1017]/88 hover:bg-white/[0.07]'
               }`}
             >
               <Plus className={seniorMode ? 'w-6 h-6' : 'w-5 h-5'} aria-hidden="true" />

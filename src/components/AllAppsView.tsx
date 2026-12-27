@@ -55,11 +55,12 @@ export function AllAppsView({
           />
           <input
             type="text"
+            data-tv-id="all-apps-search-input"
             value={query}
             onChange={(e) => setQuery(e.target.value)}
             placeholder="Hľadať aplikáciu..."
             aria-label="Hľadať aplikáciu"
-            className="w-full pl-10 pr-4 py-2.5 text-sm bg-zinc-950/75 border border-white/12 rounded-xl text-white placeholder:text-zinc-500 focus:outline-none focus:border-white/40"
+            className="tv-focusable w-full pl-10 pr-4 py-2.5 text-sm bg-zinc-950/75 border border-white/12 rounded-xl text-white placeholder:text-zinc-500 focus:outline-none focus:border-white/40"
           />
         </div>
       </div>

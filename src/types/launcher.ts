@@ -141,6 +141,8 @@ export interface LauncherState {
   widgets: WidgetInstance[];
   recentAppIds: string[];
   settings: LauncherSettings;
+  nativeTvSeeded?: boolean;
+  nativePhoneSeeded?: boolean;
 }
 
 export interface CustomAppDraft {

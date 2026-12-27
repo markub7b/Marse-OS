@@ -498,10 +498,11 @@ export function SystemOptimizerView({ onShowToast }: SystemOptimizerViewProps) {
               </label>
               <input
                 id="adb-host-input"
+                data-tv-id="opt-adb-host-input"
                 type="text"
                 value={adbHost}
                 onChange={(e) => setAdbHost(e.target.value)}
-                className="w-full px-3 py-2 text-sm font-mono rounded-xl bg-white/[0.05] border border-white/12 text-white focus:outline-none focus:border-white/40"
+                className="tv-focusable w-full px-3 py-2 text-sm font-mono rounded-xl bg-white/[0.05] border border-white/12 text-white focus:outline-none focus:border-white/40"
               />
             </div>
             <div className="space-y-1">
@@ -510,11 +511,12 @@ export function SystemOptimizerView({ onShowToast }: SystemOptimizerViewProps) {
               </label>
               <input
                 id="adb-port-input"
+                data-tv-id="opt-adb-port-input"
                 type="text"
                 inputMode="numeric"
                 value={adbPort}
                 onChange={(e) => setAdbPort(e.target.value)}
-                className="w-full px-3 py-2 text-sm font-mono rounded-xl bg-white/[0.05] border border-white/12 text-white focus:outline-none focus:border-white/40"
+                className="tv-focusable w-full px-3 py-2 text-sm font-mono rounded-xl bg-white/[0.05] border border-white/12 text-white focus:outline-none focus:border-white/40"
               />
             </div>
           </div>
@@ -669,11 +671,12 @@ export function SystemOptimizerView({ onShowToast }: SystemOptimizerViewProps) {
             />
             <input
               type="text"
+              data-tv-id="debloat-search-input"
               value={searchQuery}
               onChange={(e) => setSearchQuery(e.target.value)}
               placeholder="Hľadať systémovú aplikáciu..."
               aria-label="Hľadať systémovú aplikáciu"
-              className="w-full pl-10 pr-4 py-2 text-sm bg-white/[0.05] border border-white/12 rounded-xl text-white placeholder:text-zinc-500 focus:outline-none focus:border-white/40"
+              className="tv-focusable w-full pl-10 pr-4 py-2 text-sm bg-white/[0.05] border border-white/12 rounded-xl text-white placeholder:text-zinc-500 focus:outline-none focus:border-white/40"
             />
           </div>
         </div>

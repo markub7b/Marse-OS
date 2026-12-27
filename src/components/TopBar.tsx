@@ -24,7 +24,7 @@ export function TopBar({
   onOpenCustomAppModal,
 }: TopBarProps) {
   return (
-    <header className="relative z-20 flex items-center justify-between gap-2 sm:gap-8 px-4 sm:px-10 lg:px-14 h-16 sm:h-[76px] bg-[#06070B]/65 backdrop-blur-md border-b border-white/[0.08]">
+    <header className="marse-tv-header relative z-20 flex items-center justify-between gap-2 sm:gap-8 px-4 sm:px-10 lg:px-14 h-16 sm:h-[76px] border-b border-white/[0.08]">
       {/* Zone 1: Single-line brand wordmark */}
       <button
         type="button"

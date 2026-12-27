@@ -99,6 +99,74 @@ export function getPhoneFavoriteApps(state: LauncherState): AppItem[] {
     .filter((item): item is AppItem => Boolean(item));
 }
 
+const TV_CATEGORY_PRIORITY: Record<AppCategory, number> = {
+  video: 0,
+  hudba: 1,
+  hry: 2,
+  nastroje: 3,
+};
+
+/**
+ * Seeds native Android TV and Phone favorite lists once when real device apps load,
+ * replacing web preview placeholder IDs with actual installed package IDs so that
+ * pinning, reordering, and deleting favorites persist reliably on Android hardware.
+ */
+export function reconcileNativeFavorites(
+  state: LauncherState,
+  nativeApps: AppItem[]
+): LauncherState {
+  if (nativeApps.length === 0) return state;
+
+  const validIds = new Set([
+    ...nativeApps.map((app) => app.id),
+    ...state.customApps.map((app) => app.id),
+  ]);
+
+  let nextFavoriteAppIds = state.favoriteAppIds;
+  let nextTvSeeded = Boolean(state.nativeTvSeeded);
+  if (!nextTvSeeded) {
+    const existingValid = state.favoriteAppIds.filter((id) => validIds.has(id));
+    if (existingValid.length > 0) {
+      nextFavoriteAppIds = existingValid;
+    } else {
+      const prioritizedTv = [...nativeApps].sort((a, b) => {
+        const diff = TV_CATEGORY_PRIORITY[a.category] - TV_CATEGORY_PRIORITY[b.category];
+        return diff !== 0 ? diff : a.name.localeCompare(b.name, 'sk');
+      });
+      nextFavoriteAppIds = prioritizedTv.slice(0, 8).map((app) => app.id);
+    }
+    nextTvSeeded = true;
+  }
+
+  let nextPhoneFavoriteAppIds = state.phoneFavoriteAppIds;
+  let nextPhoneSeeded = Boolean(state.nativePhoneSeeded);
+  if (!nextPhoneSeeded) {
+    const existingValid = state.phoneFavoriteAppIds.filter((id) => validIds.has(id));
+    nextPhoneFavoriteAppIds =
+      existingValid.length > 0
+        ? existingValid
+        : nativeApps.slice(0, 6).map((app) => app.id);
+    nextPhoneSeeded = true;
+  }
+
+  if (
+    nextTvSeeded === state.nativeTvSeeded &&
+    nextPhoneSeeded === state.nativePhoneSeeded &&
+    nextFavoriteAppIds === state.favoriteAppIds &&
+    nextPhoneFavoriteAppIds === state.phoneFavoriteAppIds
+  ) {
+    return state;
+  }
+
+  return {
+    ...state,
+    favoriteAppIds: nextFavoriteAppIds,
+    phoneFavoriteAppIds: nextPhoneFavoriteAppIds,
+    nativeTvSeeded: nextTvSeeded,
+    nativePhoneSeeded: nextPhoneSeeded,
+  };
+}
+
 export function addFavoriteApp(state: LauncherState, appId: string): LauncherState {
   if (state.favoriteAppIds.includes(appId)) {
     return state;
@@ -522,6 +590,8 @@ export function deserializeState(raw: string | null): LauncherState {
       widgets,
       recentAppIds,
       settings,
+      nativeTvSeeded: Boolean(parsed.nativeTvSeeded),
+      nativePhoneSeeded: Boolean(parsed.nativePhoneSeeded),
     };
   } catch {
     return createInitialState();

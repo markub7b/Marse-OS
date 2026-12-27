@@ -29,6 +29,7 @@ import {
   moveFavoriteApp,
   movePhoneFavoriteApp,
   moveWidget,
+  reconcileNativeFavorites,
   recordAppLaunch,
   removeFavoriteApp,
   removePhoneFavoriteApp,
@@ -51,6 +52,7 @@ import { CustomAppModal } from './components/CustomAppModal';
 import { FavoriteAppsGrid } from './components/FavoriteAppsGrid';
 import { SystemOptimizerView } from './components/SystemOptimizerView';
 import { TopBar } from './components/TopBar';
+import { TvFocusCursor } from './components/TvFocusCursor';
 import { WidgetDeck } from './components/WidgetDeck';
 import { PhoneShell, PhoneView } from './components/phone/PhoneShell';
 
@@ -93,12 +95,25 @@ function readViewportMetrics() {
   };
 }
 
+function readInstalledNativeApps(): AppItem[] {
+  const bridge = getNativeBridge();
+  if (!bridge) return [];
+  try {
+    return parseNativeAppsJson(bridge.getInstalledAppsJson());
+  } catch {
+    return [];
+  }
+}
+
 export default function App() {
+  const nativeApps = useMemo(() => readInstalledNativeApps(), []);
+
   const [state, setState] = useState<LauncherState>(() => {
     try {
-      return deserializeState(window.localStorage.getItem(STORAGE_KEY));
+      const restored = deserializeState(window.localStorage.getItem(STORAGE_KEY));
+      return reconcileNativeFavorites(restored, nativeApps);
     } catch {
-      return createInitialState();
+      return reconcileNativeFavorites(createInitialState(), nativeApps);
     }
   });
 
@@ -312,8 +327,19 @@ export default function App() {
           const nextEl = nodes.find((el) => el.dataset.tvId === nextId);
           if (nextEl) {
             e.preventDefault();
-            nextEl.focus({ preventScroll: false });
-            nextEl.scrollIntoView({ block: 'nearest', inline: 'nearest', behavior: 'smooth' });
+            nextEl.focus({ preventScroll: true });
+
+            const rect = nextEl.getBoundingClientRect();
+            const safeTop = 92;
+            const safeBottom = window.innerHeight - 72;
+            if (rect.top < safeTop || rect.bottom > safeBottom) {
+              const targetY = Math.max(
+                0,
+                window.scrollY + rect.top - window.innerHeight * 0.36
+              );
+              window.scrollTo({ top: targetY, behavior: 'smooth' });
+            }
+            window.dispatchEvent(new CustomEvent('marse-tv-focus-refresh'));
           }
         }
       }
@@ -323,15 +349,26 @@ export default function App() {
     return () => window.removeEventListener('keydown', handleKeyDown);
   }, [activeTab, customModalOpen, deviceMode, editMode, launchedApp, phoneView, pickerMode, screenOffReason]);
 
-  const nativeApps = useMemo(() => {
-    const bridge = getNativeBridge();
-    if (!bridge) return [];
-    try {
-      return parseNativeAppsJson(bridge.getInstalledAppsJson());
-    } catch {
-      return [];
-    }
-  }, []);
+  // Ensure TV always has an active focused item on initial mount for instant D-pad control
+  useEffect(() => {
+    if (deviceMode !== 'tv') return;
+    const id = window.requestAnimationFrame(() => {
+      const active = document.activeElement as HTMLElement | null;
+      if (active && active !== document.body && active.hasAttribute('data-tv-id')) {
+        window.dispatchEvent(new CustomEvent('marse-tv-focus-refresh'));
+        return;
+      }
+      const initialTarget =
+        document.querySelector<HTMLElement>('[data-tv-id^="fav-app-"]') ??
+        document.querySelector<HTMLElement>('[data-tv-id="opt-quick-clean-btn"]') ??
+        document.querySelector<HTMLElement>('[data-tv-id="nav-home"]');
+      if (initialTarget) {
+        initialTarget.focus({ preventScroll: true });
+        window.dispatchEvent(new CustomEvent('marse-tv-focus-refresh'));
+      }
+    });
+    return () => window.cancelAnimationFrame(id);
+  }, [activeTab, deviceMode]);
 
   // TV catalog (or native Android TV apps)
   const tvAllApps = useMemo(() => {
@@ -344,10 +381,9 @@ export default function App() {
   const tvFavoriteApps = useMemo(() => {
     if (nativeApps.length > 0) {
       const map = new Map(tvAllApps.map((a) => [a.id, a]));
-      const pinned = state.favoriteAppIds
+      return state.favoriteAppIds
         .map((id) => map.get(id))
         .filter((item): item is AppItem => Boolean(item));
-      return pinned.length > 0 ? pinned : nativeApps.slice(0, 8);
     }
     return getFavoriteApps(state);
   }, [nativeApps, state, tvAllApps]);
@@ -363,10 +399,9 @@ export default function App() {
   const phoneFavoriteApps = useMemo(() => {
     if (nativeApps.length > 0) {
       const map = new Map(phoneAllApps.map((a) => [a.id, a]));
-      const pinned = state.phoneFavoriteAppIds
+      return state.phoneFavoriteAppIds
         .map((id) => map.get(id))
         .filter((item): item is AppItem => Boolean(item));
-      return pinned.length > 0 ? pinned : nativeApps.slice(0, 6);
     }
     return getPhoneFavoriteApps(state);
   }, [nativeApps, phoneAllApps, state]);
@@ -421,10 +456,10 @@ export default function App() {
   );
 
   const handleResetAll = useCallback(() => {
-    setState(createInitialState());
+    setState(reconcileNativeFavorites(createInitialState(), nativeApps));
     setEditMode(false);
     showToast('Predvolené rozloženie obnovené');
-  }, [showToast]);
+  }, [nativeApps, showToast]);
 
   const handleTriggerScreenOff = useCallback((reason: string) => {
     setScreenOffReason(reason);
@@ -549,9 +584,16 @@ export default function App() {
           activeView={phoneView}
           onChangeView={setPhoneView}
           onLaunchApp={handleLaunchApp}
-          onToggleFavorite={(id) => setState((prev) => togglePhoneFavoriteApp(prev, id))}
+          onToggleFavorite={(id) => {
+            const alreadyPinned = state.phoneFavoriteAppIds.includes(id);
+            setState((prev) => togglePhoneFavoriteApp(prev, id));
+            showToast(alreadyPinned ? 'Aplikácia odopnutá z plochy' : 'Aplikácia pripnutá na plochu');
+          }}
           onMoveFavorite={(id, dir) => setState((prev) => movePhoneFavoriteApp(prev, id, dir))}
-          onRemoveFavorite={(id) => setState((prev) => removePhoneFavoriteApp(prev, id))}
+          onRemoveFavorite={(id) => {
+            setState((prev) => removePhoneFavoriteApp(prev, id));
+            showToast('Aplikácia odopnutá z plochy');
+          }}
           onDeleteCustomApp={(id) => setState((prev) => deleteCustomApp(prev, id))}
           onOpenCustomApp={() => setCustomModalOpen(true)}
           onAddNote={handleAddPhoneNote}
@@ -563,6 +605,7 @@ export default function App() {
         />
       ) : (
         <>
+          <TvFocusCursor highContrast={state.settings.highContrast} />
           <TopBar
             activeTab={activeTab}
             onTabChange={handleTabChange}
