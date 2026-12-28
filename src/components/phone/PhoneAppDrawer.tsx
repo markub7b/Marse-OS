@@ -1,15 +1,22 @@
 import { useMemo, useRef, useState } from 'react';
-import { ArrowLeft, Briefcase, Grid2x2, List, Plus, Search, Star, Trash2, X } from 'lucide-react';
+import { ArrowLeft, Briefcase, Eye, EyeOff, Grid2x2, List, Plus, Search, Star, Trash2, X } from 'lucide-react';
+import { getIconShapeRadiusClass } from '../../logic/backup';
 import { getDisplaySubtitle } from '../../logic/systemTools';
-import { AppCategory, AppItem } from '../../types/launcher';
+import { AppCategory, AppItem, IconShape } from '../../types/launcher';
 import { AppBrandIcon } from '../AppBrandIcon';
+import { PinLockModal } from '../PinLockModal';
 
 interface PhoneAppDrawerProps {
   allApps: AppItem[];
   favoriteAppIds: string[];
+  hiddenAppIds?: string[];
+  privacyPin?: string;
+  iconShape?: IconShape;
+  showIconLabels?: boolean;
   seniorMode: boolean;
   onLaunchApp: (app: AppItem) => void;
   onToggleFavorite: (appId: string) => void;
+  onToggleHiddenApp?: (appId: string) => void;
   onDeleteCustomApp: (appId: string) => void;
   onOpenCustomApp: () => void;
   onClose: () => void;
@@ -36,40 +43,70 @@ function getLetterBucket(name: string): string {
 export function PhoneAppDrawer({
   allApps,
   favoriteAppIds,
+  hiddenAppIds = [],
+  privacyPin = '',
+  iconShape = 'squircle',
+  showIconLabels = true,
   seniorMode,
   onLaunchApp,
   onToggleFavorite,
+  onToggleHiddenApp,
   onDeleteCustomApp,
   onOpenCustomApp,
   onClose,
 }: PhoneAppDrawerProps) {
   const [query, setQuery] = useState('');
-  const [category, setCategory] = useState<AppCategory | 'all' | 'work'>('all');
+  const [category, setCategory] = useState<AppCategory | 'all' | 'work' | 'hidden'>('all');
   const [viewMode, setViewMode] = useState<'list' | 'grid'>('grid');
   const [activeLetter, setActiveLetter] = useState<string | null>(null);
+  const [isScrubbing, setIsScrubbing] = useState(false);
+  const [pinPromptOpen, setPinPromptOpen] = useState(false);
   const sectionRefs = useRef<Record<string, HTMLDivElement | null>>({});
+  const railRef = useRef<HTMLElement | null>(null);
+
+  const hiddenSet = useMemo(() => new Set(hiddenAppIds), [hiddenAppIds]);
+  const hiddenAppsCount = useMemo(
+    () => allApps.filter((app) => hiddenSet.has(app.id)).length,
+    [allApps, hiddenSet]
+  );
 
   const workAppsCount = useMemo(
-    () => allApps.filter((app) => app.isWorkProfile).length,
-    [allApps]
+    () => allApps.filter((app) => app.isWorkProfile && !hiddenSet.has(app.id)).length,
+    [allApps, hiddenSet]
   );
 
   const visibleTabs = useMemo(() => {
-    const tabs: { id: AppCategory | 'all' | 'work'; label: string }[] = [...CATEGORY_TABS];
+    const tabs: { id: AppCategory | 'all' | 'work' | 'hidden'; label: string }[] = [...CATEGORY_TABS];
     if (workAppsCount > 0) {
       tabs.push({ id: 'work', label: `Pracovné (${workAppsCount})` });
     }
+    if (hiddenAppsCount > 0) {
+      tabs.push({ id: 'hidden', label: `Skryté (${hiddenAppsCount})` });
+    }
     return tabs;
-  }, [workAppsCount]);
+  }, [hiddenAppsCount, workAppsCount]);
+
+  const effectiveCategory =
+    category === 'work' && workAppsCount === 0
+      ? 'all'
+      : category === 'hidden' && hiddenAppsCount === 0
+        ? 'all'
+        : category;
 
   const filteredApps = useMemo(() => {
     const q = query.trim().toLowerCase();
     const sorted = [...allApps].sort((a, b) => a.name.localeCompare(b.name, 'sk'));
     return sorted.filter((app) => {
-      if (category === 'work') {
-        if (!app.isWorkProfile) return false;
-      } else if (category !== 'all' && app.category !== category) {
-        return false;
+      const isHidden = hiddenSet.has(app.id);
+      if (effectiveCategory === 'hidden') {
+        if (!isHidden) return false;
+      } else {
+        if (isHidden) return false;
+        if (effectiveCategory === 'work') {
+          if (!app.isWorkProfile) return false;
+        } else if (effectiveCategory !== 'all' && app.category !== effectiveCategory) {
+          return false;
+        }
       }
       if (!q) return true;
       return (
@@ -78,7 +115,10 @@ export function PhoneAppDrawer({
         app.packageId.toLowerCase().includes(q)
       );
     });
-  }, [allApps, category, query]);
+  }, [allApps, effectiveCategory, hiddenSet, query]);
+
+  const iconRadiusMd = getIconShapeRadiusClass(iconShape, 'md');
+  const iconRadiusSm = getIconShapeRadiusClass(iconShape, 'sm');
 
   const grouped = useMemo(() => {
     const map = new Map<string, AppItem[]>();
@@ -98,11 +138,24 @@ export function PhoneAppDrawer({
   const letters = useMemo(() => grouped.map(([letter]) => letter), [grouped]);
   const favoriteSet = useMemo(() => new Set(favoriteAppIds), [favoriteAppIds]);
 
-  const jumpToLetter = (letter: string) => {
+  const jumpToLetter = (letter: string, instant = false) => {
     setActiveLetter(letter);
     const el = sectionRefs.current[letter];
     if (el) {
-      el.scrollIntoView({ behavior: 'smooth', block: 'start' });
+      el.scrollIntoView({ behavior: instant ? 'auto' : 'smooth', block: 'start' });
+    }
+  };
+
+  const handleRailScrub = (clientY: number) => {
+    const rail = railRef.current;
+    if (!rail || letters.length === 0) return;
+    const rect = rail.getBoundingClientRect();
+    if (rect.height <= 0) return;
+    const ratio = Math.max(0, Math.min(0.9999, (clientY - rect.top) / rect.height));
+    const idx = Math.floor(ratio * letters.length);
+    const target = letters[idx];
+    if (target && target !== activeLetter) {
+      jumpToLetter(target, true);
     }
   };
 
@@ -195,14 +248,20 @@ export function PhoneAppDrawer({
         className="flex items-center gap-1.5 overflow-x-auto pb-2 mb-3 no-scrollbar"
       >
         {visibleTabs.map((tab) => {
-          const active = category === tab.id;
+          const active = effectiveCategory === tab.id;
           return (
             <button
               key={tab.id}
               type="button"
               role="tab"
               aria-selected={active}
-              onClick={() => setCategory(tab.id)}
+              onClick={() => {
+                if (tab.id === 'hidden' && effectiveCategory !== 'hidden' && privacyPin.length === 4) {
+                  setPinPromptOpen(true);
+                  return;
+                }
+                setCategory(tab.id);
+              }}
               className={`min-h-[34px] px-3.5 rounded-full text-xs font-medium whitespace-nowrap shrink-0 transition-all active:scale-95 ${
                 active
                   ? 'bg-white text-zinc-950 font-semibold'
@@ -252,7 +311,7 @@ export function PhoneAppDrawer({
                     >
                       <span className="relative">
                         <span
-                          className={`relative rounded-[18px] flex items-center justify-center border border-white/[0.18] overflow-hidden ${
+                          className={`relative ${iconRadiusMd} flex items-center justify-center border border-white/[0.18] overflow-hidden ${
                             seniorMode ? 'w-[62px] h-[62px]' : 'w-[56px] h-[56px]'
                           } ${app.isPaused ? 'opacity-55 grayscale' : ''}`}
                           style={{
@@ -284,13 +343,15 @@ export function PhoneAppDrawer({
                           </span>
                         )}
                       </span>
-                      <span
-                        className={`w-full text-center font-medium leading-tight truncate px-0.5 ${
-                          app.isPaused ? 'text-zinc-400' : 'text-zinc-100'
-                        } ${seniorMode ? 'text-xs' : 'text-[11px]'}`}
-                      >
-                        {app.name}
-                      </span>
+                      {(showIconLabels || seniorMode) && (
+                        <span
+                          className={`w-full text-center font-medium leading-tight truncate px-0.5 ${
+                            app.isPaused ? 'text-zinc-400' : 'text-zinc-100'
+                          } ${seniorMode ? 'text-xs' : 'text-[11px]'}`}
+                        >
+                          {app.name}
+                        </span>
+                      )}
                     </button>
 
                     <button
@@ -346,7 +407,7 @@ export function PhoneAppDrawer({
                           >
                             <span className="relative shrink-0">
                               <span
-                                className={`rounded-[14px] flex items-center justify-center border border-white/16 overflow-hidden ${
+                                className={`${iconRadiusSm} flex items-center justify-center border border-white/16 overflow-hidden ${
                                   seniorMode ? 'w-11 h-11' : 'w-10 h-10'
                                 } ${app.isPaused ? 'opacity-55 grayscale' : ''}`}
                                 style={{ backgroundColor: app.surfaceHex }}
@@ -387,6 +448,25 @@ export function PhoneAppDrawer({
                             </span>
                           </button>
 
+                          {onToggleHiddenApp && (
+                            <button
+                              type="button"
+                              onClick={() => onToggleHiddenApp(app.id)}
+                              aria-label={
+                                hiddenSet.has(app.id)
+                                  ? `Zobraziť ${app.name}`
+                                  : `Skryť ${app.name}`
+                              }
+                              className="min-h-[40px] min-w-[40px] inline-flex items-center justify-center rounded-full text-zinc-500 hover:text-white hover:bg-white/[0.06] shrink-0"
+                            >
+                              {hiddenSet.has(app.id) ? (
+                                <Eye className="w-4 h-4" aria-hidden="true" />
+                              ) : (
+                                <EyeOff className="w-4 h-4" aria-hidden="true" />
+                              )}
+                            </button>
+                          )}
+
                           {app.isCustom && (
                             <button
                               type="button"
@@ -398,27 +478,29 @@ export function PhoneAppDrawer({
                             </button>
                           )}
 
-                          <button
-                            type="button"
-                            aria-pressed={isPinned}
-                            aria-label={
-                              isPinned
-                                ? `Odopnúť ${app.name} z plochy`
-                                : `Pripnúť ${app.name} na plochu`
-                            }
-                            onClick={() => onToggleFavorite(app.id)}
-                            className={`min-h-[42px] min-w-[42px] inline-flex items-center justify-center rounded-full transition-colors shrink-0 ${
-                              isPinned
-                                ? 'text-amber-300 bg-amber-400/14'
-                                : 'text-zinc-500 hover:text-zinc-200 hover:bg-white/[0.06]'
-                            }`}
-                          >
-                            <Star
-                              className="w-4 h-4"
-                              fill={isPinned ? 'currentColor' : 'none'}
-                              aria-hidden="true"
-                            />
-                          </button>
+                          {effectiveCategory !== 'hidden' && (
+                            <button
+                              type="button"
+                              aria-pressed={isPinned}
+                              aria-label={
+                                isPinned
+                                  ? `Odopnúť ${app.name} z plochy`
+                                  : `Pripnúť ${app.name} na plochu`
+                              }
+                              onClick={() => onToggleFavorite(app.id)}
+                              className={`min-h-[42px] min-w-[42px] inline-flex items-center justify-center rounded-full transition-colors shrink-0 ${
+                                isPinned
+                                  ? 'text-amber-300 bg-amber-400/14'
+                                  : 'text-zinc-500 hover:text-zinc-200 hover:bg-white/[0.06]'
+                              }`}
+                            >
+                              <Star
+                                className="w-4 h-4"
+                                fill={isPinned ? 'currentColor' : 'none'}
+                                aria-hidden="true"
+                              />
+                            </button>
+                          )}
                         </div>
                       );
                     })}
@@ -429,30 +511,67 @@ export function PhoneAppDrawer({
           )}
         </div>
 
-        {/* Sleek A–Z Quick-Jump Rail (list mode only) */}
+        {/* Niagara-style Touch-Draggable Wave Alphabet Scrubber (list mode only) */}
         {viewMode === 'list' && letters.length > 1 && (
-          <nav
-            aria-label="Abecedný register aplikácií"
-            className="marse-floating-nav fixed right-2 top-1/2 -translate-y-1/2 z-20 flex flex-col items-center py-2 px-0.5 rounded-full"
-          >
-            {letters.map((letter) => (
-              <button
-                key={letter}
-                type="button"
-                onClick={() => jumpToLetter(letter)}
-                aria-label={`Prejsť na písmeno ${letter}`}
-                className={`w-6 h-5 flex items-center justify-center rounded-full text-[10px] font-semibold transition-colors ${
-                  activeLetter === letter
-                    ? 'bg-white text-zinc-950'
-                    : 'text-zinc-400 hover:text-white'
-                }`}
+          <>
+            {isScrubbing && activeLetter && (
+              <div
+                aria-hidden="true"
+                className="marse-vision-modal fixed right-16 top-1/2 -translate-y-1/2 z-30 w-16 h-16 rounded-full flex items-center justify-center pointer-events-none"
               >
-                {letter}
-              </button>
-            ))}
-          </nav>
+                <span className="font-display text-3xl font-semibold text-white">
+                  {activeLetter}
+                </span>
+              </div>
+            )}
+            <nav
+              ref={railRef}
+              aria-label="Abecedný register aplikácií"
+              onPointerDown={(e) => {
+                e.currentTarget.setPointerCapture(e.pointerId);
+                setIsScrubbing(true);
+                handleRailScrub(e.clientY);
+              }}
+              onPointerMove={(e) => {
+                if (!isScrubbing) return;
+                handleRailScrub(e.clientY);
+              }}
+              onPointerUp={() => setIsScrubbing(false)}
+              onPointerCancel={() => setIsScrubbing(false)}
+              className="marse-floating-nav fixed right-2 top-1/2 -translate-y-1/2 z-20 flex flex-col items-center py-2 px-0.5 rounded-full touch-none select-none"
+            >
+              {letters.map((letter) => (
+                <button
+                  key={letter}
+                  type="button"
+                  onClick={() => jumpToLetter(letter)}
+                  aria-label={`Prejsť na písmeno ${letter}`}
+                  className={`w-6 h-5 flex items-center justify-center rounded-full text-[10px] font-semibold transition-transform ${
+                    activeLetter === letter
+                      ? 'bg-white text-zinc-950 scale-115'
+                      : 'text-zinc-400 hover:text-white'
+                  }`}
+                >
+                  {letter}
+                </button>
+              ))}
+            </nav>
+          </>
         )}
       </div>
+
+      {pinPromptOpen && (
+        <PinLockModal
+          title="Odomknúť skryté aplikácie"
+          subtitle="Zadajte váš 4-miestny PIN kód."
+          expectedPin={privacyPin}
+          onSuccess={() => {
+            setPinPromptOpen(false);
+            setCategory('hidden');
+          }}
+          onCancel={() => setPinPromptOpen(false)}
+        />
+      )}
     </section>
   );
 }

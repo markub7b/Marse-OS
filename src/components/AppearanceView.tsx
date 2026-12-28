@@ -1,16 +1,21 @@
-import { Check, Eye, RotateCcw, Smartphone, Tv } from 'lucide-react';
+import { Check, Eye, Moon, RotateCcw, Smartphone, Tv } from 'lucide-react';
 import { WALLPAPER_OPTIONS } from '../data/catalog';
 import { ReleaseInfo } from '../logic/updater';
 import {
+  AppItem,
   DeviceMode,
   DeviceModePreference,
   FontScale,
+  IconShape,
   LauncherSettings,
+  LauncherState,
   PhoneLayoutMode,
   TileSize,
   WallpaperId,
 } from '../types/launcher';
+import { BackupRestoreCard } from './BackupRestoreCard';
 import { DefaultLauncherPanel } from './DefaultLauncherPanel';
+import { HiddenAppsPanel } from './HiddenAppsPanel';
 import { RemoteKeySettingsCard } from './RemoteKeySettingsCard';
 import { UpdatePanel } from './UpdatePanel';
 
@@ -18,10 +23,16 @@ interface AppearanceViewProps {
   deviceMode: DeviceMode;
   nativeDeviceType: 'tv' | 'phone' | null;
   settings: LauncherSettings;
+  fullState?: LauncherState;
+  allApps?: AppItem[];
   availableRelease: ReleaseInfo | null;
   onReleaseDetected: (release: ReleaseInfo | null) => void;
   onUpdateSettings: (patch: Partial<LauncherSettings>) => void;
   onToggleSeniorMode: (enabled: boolean) => void;
+  onToggleHiddenApp?: (appId: string) => void;
+  onSavePrivacyPin?: (pin: string) => void;
+  onImportState?: (nextState: LauncherState) => void;
+  onOpenAmbientClock?: () => void;
   onResetAll: () => void;
 }
 
@@ -48,14 +59,26 @@ const DEVICE_MODE_OPTIONS: { id: DeviceModePreference; label: string; hint: stri
   { id: 'phone', label: 'Telefón', hint: 'Jednoručné ovládanie' },
 ];
 
+const ICON_SHAPES: { id: IconShape; label: string; hint: string }[] = [
+  { id: 'squircle', label: 'Zaoblený', hint: 'Štýl iOS / tvOS' },
+  { id: 'circle', label: 'Kruh', hint: 'Čistý kruhový tvar' },
+  { id: 'rounded', label: 'Hranatý', hint: 'Kompaktné rohy' },
+];
+
 export function AppearanceView({
   deviceMode,
   nativeDeviceType,
   settings,
+  fullState,
+  allApps = [],
   availableRelease,
   onReleaseDetected,
   onUpdateSettings,
   onToggleSeniorMode,
+  onToggleHiddenApp,
+  onSavePrivacyPin,
+  onImportState,
+  onOpenAmbientClock,
   onResetAll,
 }: AppearanceViewProps) {
   const selectWallpaper = (wallpaper: WallpaperId) => {
@@ -84,6 +107,11 @@ export function AppearanceView({
       key: 'showClockHero' as const,
       label: 'Veľké hodiny a dátum',
       desc: 'Zobraziť čas v hornej časti domovskej obrazovky',
+    },
+    {
+      key: 'showIconLabels' as const,
+      label: 'Názvy pod ikonami',
+      desc: 'Vypnutím získate ultračistý režim len s ikonami (ako Niagara / Apple)',
     },
     ...(deviceMode === 'tv'
       ? [
@@ -132,15 +160,28 @@ export function AppearanceView({
           </p>
         </div>
 
-        <button
-          type="button"
-          data-tv-id="reset-launcher-btn"
-          onClick={onResetAll}
-          className="tv-focusable inline-flex items-center gap-2 px-4 py-2 min-h-[42px] text-xs font-medium rounded-full bg-white/[0.06] text-zinc-200 hover:text-white hover:bg-white/[0.12] border border-white/[0.12] whitespace-nowrap shrink-0 self-start sm:self-auto"
-        >
-          <RotateCcw className="w-3.5 h-3.5" aria-hidden="true" />
-          <span>Obnoviť predvolené</span>
-        </button>
+        <div className="flex flex-wrap items-center gap-2 self-start sm:self-auto">
+          {onOpenAmbientClock && (
+            <button
+              type="button"
+              data-tv-id="open-ambient-clock-btn"
+              onClick={onOpenAmbientClock}
+              className="tv-focusable inline-flex items-center gap-2 px-4 py-2 min-h-[42px] text-xs font-medium rounded-full bg-white/[0.08] text-white hover:bg-white/[0.15] border border-white/[0.14] whitespace-nowrap shrink-0"
+            >
+              <Moon className="w-3.5 h-3.5" aria-hidden="true" />
+              <span>Nočné hodiny</span>
+            </button>
+          )}
+          <button
+            type="button"
+            data-tv-id="reset-launcher-btn"
+            onClick={onResetAll}
+            className="tv-focusable inline-flex items-center gap-2 px-4 py-2 min-h-[42px] text-xs font-medium rounded-full bg-white/[0.06] text-zinc-200 hover:text-white hover:bg-white/[0.12] border border-white/[0.12] whitespace-nowrap shrink-0"
+          >
+            <RotateCcw className="w-3.5 h-3.5" aria-hidden="true" />
+            <span>Obnoviť predvolené</span>
+          </button>
+        </div>
       </div>
 
       {/* Automatic TV vs Phone Device Detection Panel */}
@@ -405,6 +446,45 @@ export function AppearanceView({
               </>
             )}
           </div>
+
+          <div className="space-y-3 pt-4 border-t border-white/[0.08]">
+            <div>
+              <h2 className="font-display text-lg font-medium text-zinc-100">
+                Tvar ikon aplikácií
+              </h2>
+              <p className="text-xs text-zinc-400 mt-0.5">
+                Zmeňte geometriu ikon v štýle prémiových launcherov.
+              </p>
+            </div>
+            <div className="grid grid-cols-3 gap-2.5">
+              {ICON_SHAPES.map((option) => {
+                const active = (settings.iconShape ?? 'squircle') === option.id;
+                return (
+                  <button
+                    key={option.id}
+                    type="button"
+                    data-tv-id={`icon-shape-${option.id}`}
+                    aria-pressed={active}
+                    onClick={() => onUpdateSettings({ iconShape: option.id })}
+                    className={`tv-focusable p-3 min-h-[56px] rounded-xl border text-left ${
+                      active
+                        ? 'bg-white text-zinc-950 border-white'
+                        : 'bg-white/[0.04] text-zinc-200 border-white/10 hover:bg-white/[0.09]'
+                    }`}
+                  >
+                    <p className="text-sm font-semibold">{option.label}</p>
+                    <p
+                      className={`text-xs mt-0.5 ${
+                        active ? 'text-zinc-600' : 'text-zinc-400'
+                      }`}
+                    >
+                      {option.hint}
+                    </p>
+                  </button>
+                );
+              })}
+            </div>
+          </div>
         </div>
 
         <div className="marse-surface relative overflow-hidden p-6 rounded-[24px] space-y-3">
@@ -414,7 +494,10 @@ export function AppearanceView({
           </h2>
 
           {visibilityToggles.map((toggle) => {
-            const checked = settings[toggle.key];
+            const checked =
+              toggle.key === 'showIconLabels'
+                ? settings.showIconLabels !== false
+                : settings[toggle.key];
             return (
               <div
                 key={toggle.key}
@@ -448,6 +531,22 @@ export function AppearanceView({
           })}
         </div>
       </div>
+
+      {/* Hidden Apps & Privacy PIN Lock */}
+      {onToggleHiddenApp && onSavePrivacyPin && (
+        <HiddenAppsPanel
+          allApps={allApps}
+          hiddenAppIds={fullState?.hiddenAppIds ?? []}
+          privacyPin={settings.privacyPin ?? ''}
+          onToggleHiddenApp={onToggleHiddenApp}
+          onSavePrivacyPin={onSavePrivacyPin}
+        />
+      )}
+
+      {/* Backup & Restore JSON */}
+      {fullState && onImportState && (
+        <BackupRestoreCard state={fullState} onImportState={onImportState} />
+      )}
 
       {/* Built-in Marse OS Auto-Updater */}
       <UpdatePanel

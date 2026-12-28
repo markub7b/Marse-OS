@@ -35,6 +35,7 @@ export type AppIconKey =
 export type DeviceMode = 'tv' | 'phone';
 export type DeviceModePreference = 'auto' | 'tv' | 'phone';
 export type PhoneLayoutMode = 'list' | 'grid';
+export type IconShape = 'squircle' | 'circle' | 'rounded';
 
 export interface AppItem {
   id: string;
@@ -141,15 +142,21 @@ export interface LauncherSettings {
   deviceModePreference: DeviceModePreference;
   phoneLayout: PhoneLayoutMode;
   phoneWeatherCityId: string;
+  iconShape?: IconShape;
+  showIconLabels?: boolean;
+  privacyPin?: string;
 }
 
 export interface LauncherState {
   favoriteAppIds: string[];
   phoneFavoriteAppIds: string[];
+  hiddenAppIds?: string[];
   phoneNotes: NoteEntry[];
   customApps: AppItem[];
   widgets: WidgetInstance[];
   recentAppIds: string[];
+  focusMinutesToday?: number;
+  focusDateKey?: string;
   settings: LauncherSettings;
   nativeTvSeeded?: boolean;
   nativePhoneSeeded?: boolean;

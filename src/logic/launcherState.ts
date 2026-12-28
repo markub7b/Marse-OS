@@ -62,6 +62,9 @@ export function createDefaultSettings(): LauncherSettings {
     deviceModePreference: 'auto',
     phoneLayout: 'list',
     phoneWeatherCityId: 'auto',
+    iconShape: 'squircle',
+    showIconLabels: true,
+    privacyPin: '',
   };
 }
 
@@ -69,10 +72,13 @@ export function createInitialState(): LauncherState {
   return {
     favoriteAppIds: [...DEFAULT_FAVORITE_APP_IDS],
     phoneFavoriteAppIds: [...DEFAULT_PHONE_FAVORITE_IDS],
+    hiddenAppIds: [],
     phoneNotes: createDefaultPhoneNotes(),
     customApps: [],
     widgets: createDefaultWidgets(),
     recentAppIds: ['youtube', 'netflix', 'spotify'],
+    focusMinutesToday: 0,
+    focusDateKey: '',
     settings: createDefaultSettings(),
   };
 }
@@ -307,6 +313,77 @@ export function deletePhoneNote(state: LauncherState, noteId: string): LauncherS
   return {
     ...state,
     phoneNotes: state.phoneNotes.filter((n) => n.id !== noteId),
+  };
+}
+
+export function toggleHiddenApp(state: LauncherState, appId: string): LauncherState {
+  const current = state.hiddenAppIds ?? [];
+  if (current.includes(appId)) {
+    return {
+      ...state,
+      hiddenAppIds: current.filter((id) => id !== appId),
+    };
+  }
+  return {
+    ...state,
+    hiddenAppIds: [...current, appId],
+    favoriteAppIds: state.favoriteAppIds.filter((id) => id !== appId),
+    phoneFavoriteAppIds: state.phoneFavoriteAppIds.filter((id) => id !== appId),
+    recentAppIds: state.recentAppIds.filter((id) => id !== appId),
+  };
+}
+
+export function togglePrivacyPin(
+  state: LauncherState,
+  pin: string
+): { ok: true; state: LauncherState } | { ok: false; error: string } {
+  const trimmed = pin.trim();
+  if (trimmed === '') {
+    return {
+      ok: true,
+      state: {
+        ...state,
+        settings: {
+          ...state.settings,
+          privacyPin: '',
+        },
+      },
+    };
+  }
+  if (!/^\d{4}$/.test(trimmed)) {
+    return {
+      ok: false,
+      error: 'PIN musí obsahovať presne 4 číslice.',
+    };
+  }
+  return {
+    ok: true,
+    state: {
+      ...state,
+      settings: {
+        ...state.settings,
+        privacyPin: trimmed,
+      },
+    },
+  };
+}
+
+export function addFocusMinutes(
+  state: LauncherState,
+  minutes: number,
+  dateKey?: string
+): LauncherState {
+  const safeMinutes = Math.max(0, Math.round(minutes));
+  if (safeMinutes === 0) return state;
+  const now = new Date();
+  const todayKey =
+    dateKey ||
+    `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}-${String(now.getDate()).padStart(2, '0')}`;
+  const base = state.focusDateKey === todayKey ? state.focusMinutesToday ?? 0 : 0;
+  return {
+    ...state,
+    focusDateKey: todayKey,
+    focusMinutesToday: Math.min(1440, base + safeMinutes),
   };
 }
 
@@ -577,18 +654,48 @@ export function deserializeState(raw: string | null): LauncherState {
         )
       : defaults.recentAppIds;
 
+    const hiddenAppIds = Array.isArray(parsed.hiddenAppIds)
+      ? parsed.hiddenAppIds.filter((id): id is string => typeof id === 'string' && id.trim().length > 0)
+      : [];
+
+    const rawSettings: Partial<LauncherSettings> =
+      parsed.settings && typeof parsed.settings === 'object' ? parsed.settings : {};
+    const validIconShape =
+      rawSettings.iconShape === 'circle' ||
+      rawSettings.iconShape === 'rounded' ||
+      rawSettings.iconShape === 'squircle'
+        ? rawSettings.iconShape
+        : 'squircle';
+    const validPin =
+      typeof rawSettings.privacyPin === 'string' && /^\d{4}$/.test(rawSettings.privacyPin.trim())
+        ? rawSettings.privacyPin.trim()
+        : '';
+
     const settings: LauncherSettings = {
       ...defaults.settings,
-      ...(parsed.settings ?? {}),
+      ...rawSettings,
+      iconShape: validIconShape,
+      showIconLabels:
+        typeof rawSettings.showIconLabels === 'boolean' ? rawSettings.showIconLabels : true,
+      privacyPin: validPin,
     };
+
+    const focusMinutesToday =
+      typeof parsed.focusMinutesToday === 'number' && Number.isFinite(parsed.focusMinutesToday)
+        ? Math.max(0, Math.min(1440, Math.round(parsed.focusMinutesToday)))
+        : 0;
+    const focusDateKey = typeof parsed.focusDateKey === 'string' ? parsed.focusDateKey : '';
 
     return {
       favoriteAppIds,
       phoneFavoriteAppIds,
+      hiddenAppIds,
       phoneNotes,
       customApps,
       widgets,
       recentAppIds,
+      focusMinutesToday,
+      focusDateKey,
       settings,
       nativeTvSeeded: Boolean(parsed.nativeTvSeeded),
       nativePhoneSeeded: Boolean(parsed.nativePhoneSeeded),

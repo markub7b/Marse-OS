@@ -3,6 +3,7 @@ import { Download, Eye, Power, RotateCcw, Zap } from 'lucide-react';
 import { WALLPAPER_ASSETS } from './data/catalog';
 import {
   getLastActiveAppPackage,
+  getNativeBatteryStatus,
   getNativeBridge,
   getNativeDeviceType,
   launchNativeAppIfAvailable,
@@ -24,6 +25,7 @@ import {
 import { DpadDirection, findNextSpatialFocus, SpatialRect } from './logic/dpadNavigation';
 import {
   addCustomApp,
+  addFocusMinutes,
   addPhoneNote,
   addWidget,
   createInitialState,
@@ -46,14 +48,17 @@ import {
   setSeniorMode,
   STORAGE_KEY,
   toggleFavoriteApp,
+  toggleHiddenApp,
   togglePhoneFavoriteApp,
   togglePhoneNote,
+  togglePrivacyPin,
   updateSettings,
   updateWidgetConfig,
 } from './logic/launcherState';
 import { AppItem, CustomAppDraft, LauncherState, NavTab, SleepEndAction } from './types/launcher';
 import { AddPickerModal } from './components/AddPickerModal';
 import { AllAppsView } from './components/AllAppsView';
+import { AmbientClockOverlay } from './components/AmbientClockOverlay';
 import { AppBrandIcon } from './components/AppBrandIcon';
 import { AppearanceView } from './components/AppearanceView';
 import { AppLaunchOverlay } from './components/AppLaunchOverlay';
@@ -169,6 +174,7 @@ export default function App() {
   const [customModalOpen, setCustomModalOpen] = useState(false);
   const [quickOptimizeOpen, setQuickOptimizeOpen] = useState(false);
   const [quickSettingsOpen, setQuickSettingsOpen] = useState(false);
+  const [ambientClockOpen, setAmbientClockOpen] = useState(false);
   const [quickVolume, setQuickVolume] = useState<number>(() => {
     const bridge = getNativeBridge();
     if (bridge && typeof bridge.getVolumePercent === 'function') {
@@ -721,15 +727,18 @@ export default function App() {
     return getAllApps(state);
   }, [nativeApps, state]);
 
+  const hiddenAppIdSet = useMemo(() => new Set(state.hiddenAppIds ?? []), [state.hiddenAppIds]);
+
   const tvFavoriteApps = useMemo(() => {
     if (nativeApps.length > 0) {
       const map = new Map(tvAllApps.map((a) => [a.id, a]));
       return state.favoriteAppIds
+        .filter((id) => !hiddenAppIdSet.has(id))
         .map((id) => map.get(id))
         .filter((item): item is AppItem => Boolean(item));
     }
-    return getFavoriteApps(state);
-  }, [nativeApps, state, tvAllApps]);
+    return getFavoriteApps(state).filter((item) => !hiddenAppIdSet.has(item.id));
+  }, [hiddenAppIdSet, nativeApps, state, tvAllApps]);
 
   // Phone catalog (or native Android Phone apps)
   const phoneAllApps = useMemo(() => {
@@ -743,18 +752,57 @@ export default function App() {
     if (nativeApps.length > 0) {
       const map = new Map(phoneAllApps.map((a) => [a.id, a]));
       return state.phoneFavoriteAppIds
+        .filter((id) => !hiddenAppIdSet.has(id))
         .map((id) => map.get(id))
         .filter((item): item is AppItem => Boolean(item));
     }
-    return getPhoneFavoriteApps(state);
-  }, [nativeApps, phoneAllApps, state]);
+    return getPhoneFavoriteApps(state).filter((item) => !hiddenAppIdSet.has(item.id));
+  }, [hiddenAppIdSet, nativeApps, phoneAllApps, state]);
 
   const phoneRecentApps = useMemo(() => {
     const map = new Map(phoneAllApps.map((a) => [a.id, a]));
     return state.recentAppIds
+      .filter((id) => !hiddenAppIdSet.has(id))
       .map((id) => map.get(id))
       .filter((item): item is AppItem => Boolean(item));
-  }, [phoneAllApps, state.recentAppIds]);
+  }, [hiddenAppIdSet, phoneAllApps, state.recentAppIds]);
+
+  const todayKey = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}-${String(now.getDate()).padStart(2, '0')}`;
+  const focusMinutesToday = state.focusDateKey === todayKey ? state.focusMinutesToday ?? 0 : 0;
+
+  const handleToggleHiddenApp = useCallback(
+    (appId: string) => {
+      setState((prev) => {
+        const wasHidden = (prev.hiddenAppIds ?? []).includes(appId);
+        showToast(wasHidden ? 'Aplikácia bola zobrazená' : 'Aplikácia bola skrytá');
+        return toggleHiddenApp(prev, appId);
+      });
+    },
+    [showToast]
+  );
+
+  const handleSavePrivacyPin = useCallback(
+    (pin: string) => {
+      setState((prev) => {
+        const res = togglePrivacyPin(prev, pin);
+        if (!res.ok) {
+          showToast(res.error);
+          return prev;
+        }
+        showToast(pin ? '4-miestny PIN zámok bol uložený' : 'PIN zámok bol zrušený');
+        return res.state;
+      });
+    },
+    [showToast]
+  );
+
+  const handleImportState = useCallback(
+    (nextState: LauncherState) => {
+      setState(reconcileNativeFavorites(nextState, nativeApps));
+      showToast('Záloha Marse OS bola obnovená');
+    },
+    [nativeApps, showToast]
+  );
 
   // Read active night comfort overlays from the Night Mode widget (TV mode only)
   const nightWidget = deviceMode === 'tv' ? state.widgets.find((w) => w.type === 'nightMode') : undefined;
@@ -997,6 +1045,8 @@ export default function App() {
           recentApps={phoneRecentApps}
           notes={state.phoneNotes}
           settings={state.settings}
+          fullState={state}
+          focusMinutesToday={focusMinutesToday}
           nativeDeviceType={nativeDeviceType}
           availableRelease={availableRelease}
           onReleaseDetected={setAvailableRelease}
@@ -1013,6 +1063,14 @@ export default function App() {
             setState((prev) => togglePhoneFavoriteApp(prev, id));
             showToast(alreadyPinned ? 'Aplikácia odopnutá z plochy' : 'Aplikácia pripnutá na plochu');
           }}
+          onToggleHiddenApp={handleToggleHiddenApp}
+          onSavePrivacyPin={handleSavePrivacyPin}
+          onImportState={handleImportState}
+          onCompleteFocusMinutes={(mins) => {
+            setState((prev) => addFocusMinutes(prev, mins));
+            showToast(`Sústredenie dokončené (+${mins} min)`);
+          }}
+          onOpenAmbientClock={() => setAmbientClockOpen(true)}
           onMoveFavorite={(id, dir) => setState((prev) => movePhoneFavoriteApp(prev, id, dir))}
           onRemoveFavorite={(id) => {
             setState((prev) => removePhoneFavoriteApp(prev, id));
@@ -1280,6 +1338,8 @@ export default function App() {
                 <FavoriteAppsGrid
                   apps={tvFavoriteApps}
                   tileSize={state.settings.tileSize}
+                  iconShape={state.settings.iconShape}
+                  showIconLabels={state.settings.showIconLabels}
                   editMode={editMode}
                   seniorMode={state.settings.seniorMode}
                   highContrast={state.settings.highContrast}
@@ -1312,12 +1372,16 @@ export default function App() {
               <AllAppsView
                 allApps={tvAllApps}
                 favoriteAppIds={state.favoriteAppIds}
+                hiddenAppIds={state.hiddenAppIds ?? []}
+                privacyPin={state.settings.privacyPin ?? ''}
+                iconShape={state.settings.iconShape}
                 onLaunchApp={handleLaunchApp}
                 onToggleFavorite={(id) => {
                   const alreadyPinned = state.favoriteAppIds.includes(id);
                   setState((prev) => toggleFavoriteApp(prev, id));
                   showToast(alreadyPinned ? 'Aplikácia odopnutá z plochy' : 'Aplikácia pripnutá na plochu');
                 }}
+                onToggleHiddenApp={handleToggleHiddenApp}
                 onDeleteCustomApp={(id) => setState((prev) => deleteCustomApp(prev, id))}
                 onOpenCustomApp={() => setCustomModalOpen(true)}
               />
@@ -1332,12 +1396,18 @@ export default function App() {
                 deviceMode="tv"
                 nativeDeviceType={nativeDeviceType}
                 settings={state.settings}
+                fullState={state}
+                allApps={tvAllApps}
                 availableRelease={availableRelease}
                 onReleaseDetected={setAvailableRelease}
                 onUpdateSettings={(patch) => setState((prev) => updateSettings(prev, patch))}
                 onToggleSeniorMode={(enabled) =>
                   setState((prev) => setSeniorMode(prev, enabled))
                 }
+                onToggleHiddenApp={handleToggleHiddenApp}
+                onSavePrivacyPin={handleSavePrivacyPin}
+                onImportState={handleImportState}
+                onOpenAmbientClock={() => setAmbientClockOpen(true)}
                 onResetAll={handleResetAll}
               />
             )}
@@ -1409,6 +1479,7 @@ export default function App() {
               handleTabChange('appearance');
             }
           }}
+          onOpenAmbientClock={() => setAmbientClockOpen(true)}
           volumePercent={quickVolume}
           muted={quickMuted}
           onChangeVolume={(next) => {
@@ -1481,6 +1552,19 @@ export default function App() {
         >
           {toastMessage}
         </div>
+      )}
+
+      {/* OLED Burn-In-Safe StandBy / Ambient Night Clock (TV & Phone) */}
+      {ambientClockOpen && (
+        <AmbientClockOverlay
+          deviceMode={deviceMode}
+          timeString={timeString}
+          dateString={dateString}
+          liveWeather={liveWeather}
+          isNight={isNight}
+          battery={deviceMode === 'phone' ? getNativeBatteryStatus() : null}
+          onClose={() => setAmbientClockOpen(false)}
+        />
       )}
 
       {/* Cinematic Startup & Standby-Wake Intro (TV only) */}

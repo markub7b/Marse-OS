@@ -34,12 +34,14 @@ import {
   getNativeBatteryStatus,
   getNativeBridge,
 } from '../../logic/androidBridge';
+import { getIconShapeRadiusClass } from '../../logic/backup';
 import { getDisplaySubtitle, readSystemHealth } from '../../logic/systemTools';
 import { ReleaseInfo } from '../../logic/updater';
 import { getNextWeatherCityId, LiveWeatherSnapshot } from '../../logic/weather';
 import {
   AppItem,
   LauncherSettings,
+  LauncherState,
   NoteEntry,
   PhoneLayoutMode,
 } from '../../types/launcher';
@@ -57,6 +59,8 @@ interface PhoneShellProps {
   recentApps: AppItem[];
   notes: NoteEntry[];
   settings: LauncherSettings;
+  fullState?: LauncherState;
+  focusMinutesToday?: number;
   nativeDeviceType: 'tv' | 'phone' | null;
   availableRelease: ReleaseInfo | null;
   onReleaseDetected: (release: ReleaseInfo | null) => void;
@@ -69,6 +73,11 @@ interface PhoneShellProps {
   onChangeView: (view: PhoneView) => void;
   onLaunchApp: (app: AppItem) => void;
   onToggleFavorite: (appId: string) => void;
+  onToggleHiddenApp?: (appId: string) => void;
+  onSavePrivacyPin?: (pin: string) => void;
+  onImportState?: (nextState: LauncherState) => void;
+  onCompleteFocusMinutes?: (minutes: number) => void;
+  onOpenAmbientClock?: () => void;
   onMoveFavorite: (appId: string, direction: 'up' | 'down') => void;
   onRemoveFavorite: (appId: string) => void;
   onDeleteCustomApp: (appId: string) => void;
@@ -97,6 +106,8 @@ export function PhoneShell({
   recentApps,
   notes,
   settings,
+  fullState,
+  focusMinutesToday = 0,
   nativeDeviceType,
   availableRelease,
   onReleaseDetected,
@@ -108,6 +119,11 @@ export function PhoneShell({
   onChangeView,
   onLaunchApp,
   onToggleFavorite,
+  onToggleHiddenApp,
+  onSavePrivacyPin,
+  onImportState,
+  onCompleteFocusMinutes,
+  onOpenAmbientClock,
   onMoveFavorite,
   onRemoveFavorite,
   onDeleteCustomApp,
@@ -158,13 +174,18 @@ export function PhoneShell({
       setFocusRemainingSec((prev) => {
         if (prev <= 1) {
           setFocusRunning(false);
+          onCompleteFocusMinutes?.(focusMinutes);
           return 0;
         }
         return prev - 1;
       });
     }, 1000);
     return () => window.clearInterval(id);
-  }, [focusRunning]);
+  }, [focusMinutes, focusRunning, onCompleteFocusMinutes]);
+
+  const iconRadiusMd = getIconShapeRadiusClass(settings.iconShape, 'md');
+  const showLabels = settings.showIconLabels !== false;
+  const hiddenSet = useMemo(() => new Set(fullState?.hiddenAppIds ?? []), [fullState?.hiddenAppIds]);
 
   const cycleWeatherCity = () => {
     onUpdateSettings({
@@ -220,12 +241,13 @@ export function PhoneShell({
     return allApps
       .filter(
         (app) =>
-          app.name.toLowerCase().includes(q) ||
-          app.subtitle.toLowerCase().includes(q) ||
-          app.packageId.toLowerCase().includes(q)
+          !hiddenSet.has(app.id) &&
+          (app.name.toLowerCase().includes(q) ||
+            app.subtitle.toLowerCase().includes(q) ||
+            app.packageId.toLowerCase().includes(q))
       )
       .slice(0, 8);
-  }, [allApps, searchQuery]);
+  }, [allApps, hiddenSet, searchQuery]);
 
   const handleAddNoteSubmit = (e: React.FormEvent) => {
     e.preventDefault();
@@ -334,9 +356,22 @@ export function PhoneShell({
               <section aria-label="Čas a počasie" className="space-y-3 pt-1">
                 <div className="flex items-end justify-between gap-3">
                   <div className="min-w-0">
-                    <h1 className="font-display text-[66px] sm:text-[74px] font-medium tracking-[-0.052em] text-white tabular-nums leading-[0.88] drop-shadow-[0_4px_20px_rgba(0,0,0,0.45)]">
-                      {timeString}
-                    </h1>
+                    {onOpenAmbientClock ? (
+                      <button
+                        type="button"
+                        onClick={onOpenAmbientClock}
+                        aria-label={`Otvoriť nočné hodiny, aktuálny čas ${timeString}`}
+                        className="text-left active:opacity-80 transition-opacity"
+                      >
+                        <h1 className="font-display text-[66px] sm:text-[74px] font-medium tracking-[-0.052em] text-white tabular-nums leading-[0.88] drop-shadow-[0_4px_20px_rgba(0,0,0,0.45)]">
+                          {timeString}
+                        </h1>
+                      </button>
+                    ) : (
+                      <h1 className="font-display text-[66px] sm:text-[74px] font-medium tracking-[-0.052em] text-white tabular-nums leading-[0.88] drop-shadow-[0_4px_20px_rgba(0,0,0,0.45)]">
+                        {timeString}
+                      </h1>
+                    )}
                     <p className="text-[13.5px] text-zinc-200/90 mt-2.5 truncate">
                       <span>{greeting}</span>
                       <span aria-hidden="true" className="mx-1.5 text-zinc-500">·</span>
@@ -488,8 +523,10 @@ export function PhoneShell({
                   <div className="flex items-center justify-between gap-2">
                     <div>
                       <p className="text-sm font-medium text-white">Režim sústredenia</p>
-                      <p className="text-xs text-zinc-400">
-                        Pokojný časovač bez vyrušovania
+                      <p className="text-xs text-zinc-400 tabular-nums">
+                        {focusMinutesToday > 0
+                          ? `Dnes sústredené: ${focusMinutesToday} min`
+                          : 'Pokojný časovač bez vyrušovania'}
                       </p>
                     </div>
                     <span className="font-display text-2xl font-medium text-white tabular-nums">
@@ -911,7 +948,7 @@ export function PhoneShell({
                         >
                           <span className="relative">
                             <span
-                              className={`relative rounded-[18px] flex items-center justify-center border border-white/[0.20] overflow-hidden ${
+                              className={`relative ${iconRadiusMd} flex items-center justify-center border border-white/[0.20] overflow-hidden ${
                                 seniorMode ? 'w-[64px] h-[64px]' : 'w-[58px] h-[58px]'
                               } ${app.isPaused ? 'opacity-55 grayscale' : ''}`}
                               style={{
@@ -944,13 +981,15 @@ export function PhoneShell({
                               </span>
                             )}
                           </span>
-                          <span
-                            className={`w-full text-center font-medium text-zinc-100 leading-tight truncate px-0.5 drop-shadow-[0_1px_6px_rgba(0,0,0,0.85)] ${
-                              seniorMode ? 'text-xs' : 'text-[11.5px]'
-                            }`}
-                          >
-                            {app.name}
-                          </span>
+                          {(showLabels || seniorMode) && (
+                            <span
+                              className={`w-full text-center font-medium text-zinc-100 leading-tight truncate px-0.5 drop-shadow-[0_1px_6px_rgba(0,0,0,0.85)] ${
+                                seniorMode ? 'text-xs' : 'text-[11.5px]'
+                              }`}
+                            >
+                              {app.name}
+                            </span>
+                          )}
                         </button>
 
                         {editMode && (
@@ -1040,11 +1079,16 @@ export function PhoneShell({
         <PhoneAppDrawer
           allApps={allApps}
           favoriteAppIds={favoriteAppIds}
+          hiddenAppIds={fullState?.hiddenAppIds ?? []}
+          privacyPin={settings.privacyPin ?? ''}
+          iconShape={settings.iconShape}
+          showIconLabels={settings.showIconLabels}
           seniorMode={seniorMode}
           onLaunchApp={(app) => {
             onLaunchApp(app);
           }}
           onToggleFavorite={onToggleFavorite}
+          onToggleHiddenApp={onToggleHiddenApp}
           onDeleteCustomApp={onDeleteCustomApp}
           onOpenCustomApp={onOpenCustomApp}
           onClose={() => onChangeView('home')}
@@ -1068,10 +1112,16 @@ export function PhoneShell({
             deviceMode="phone"
             nativeDeviceType={nativeDeviceType}
             settings={settings}
+            fullState={fullState}
+            allApps={allApps}
             availableRelease={availableRelease}
             onReleaseDetected={onReleaseDetected}
             onUpdateSettings={onUpdateSettings}
             onToggleSeniorMode={onToggleSeniorMode}
+            onToggleHiddenApp={onToggleHiddenApp}
+            onSavePrivacyPin={onSavePrivacyPin}
+            onImportState={onImportState}
+            onOpenAmbientClock={onOpenAmbientClock}
             onResetAll={onResetAll}
           />
         </main>

@@ -4,6 +4,7 @@ import {
   Bluetooth,
   HardDrive,
   Monitor,
+  Moon,
   Palette,
   Settings,
   Volume2,
@@ -18,6 +19,7 @@ interface TvQuickSettingsPanelProps {
   onClose: () => void;
   onQuickOptimize: () => void;
   onOpenAppearance: () => void;
+  onOpenAmbientClock?: () => void;
   volumePercent: number;
   muted: boolean;
   onChangeVolume: (nextPercent: number) => void;
@@ -83,6 +85,7 @@ export function TvQuickSettingsPanel({
   onClose,
   onQuickOptimize,
   onOpenAppearance,
+  onOpenAmbientClock,
   volumePercent,
   muted,
   onChangeVolume,
@@ -212,32 +215,49 @@ export function TvQuickSettingsPanel({
           </div>
 
           {/* Fast Actions */}
-          <div className="grid grid-cols-2 gap-2.5">
-            <button
-              type="button"
-              data-tv-id="qs-quick-optimize"
-              onClick={() => {
-                onClose();
-                onQuickOptimize();
-              }}
-              className="tv-focusable flex items-center justify-center gap-2 px-3.5 py-3 rounded-[18px] bg-white text-zinc-950 hover:bg-zinc-200 text-xs font-semibold"
-            >
-              <Zap className="w-4 h-4 shrink-0" aria-hidden="true" />
-              <span className="truncate">Zrýchliť TV</span>
-            </button>
+          <div className="space-y-2.5">
+            <div className="grid grid-cols-2 gap-2.5">
+              <button
+                type="button"
+                data-tv-id="qs-quick-optimize"
+                onClick={() => {
+                  onClose();
+                  onQuickOptimize();
+                }}
+                className="tv-focusable flex items-center justify-center gap-2 px-3.5 py-3 rounded-[18px] bg-white text-zinc-950 hover:bg-zinc-200 text-xs font-semibold"
+              >
+                <Zap className="w-4 h-4 shrink-0" aria-hidden="true" />
+                <span className="truncate">Zrýchliť TV</span>
+              </button>
 
-            <button
-              type="button"
-              data-tv-id="qs-appearance"
-              onClick={() => {
-                onClose();
-                onOpenAppearance();
-              }}
-              className="tv-focusable flex items-center justify-center gap-2 px-3.5 py-3 rounded-[18px] bg-white/[0.07] hover:bg-white/[0.14] border border-white/[0.12] text-zinc-100 text-xs font-medium"
-            >
-              <Palette className="w-4 h-4 shrink-0" aria-hidden="true" />
-              <span className="truncate">Nastavenia</span>
-            </button>
+              <button
+                type="button"
+                data-tv-id="qs-appearance"
+                onClick={() => {
+                  onClose();
+                  onOpenAppearance();
+                }}
+                className="tv-focusable flex items-center justify-center gap-2 px-3.5 py-3 rounded-[18px] bg-white/[0.07] hover:bg-white/[0.14] border border-white/[0.12] text-zinc-100 text-xs font-medium"
+              >
+                <Palette className="w-4 h-4 shrink-0" aria-hidden="true" />
+                <span className="truncate">Nastavenia</span>
+              </button>
+            </div>
+
+            {onOpenAmbientClock && (
+              <button
+                type="button"
+                data-tv-id="qs-ambient-clock"
+                onClick={() => {
+                  onClose();
+                  onOpenAmbientClock();
+                }}
+                className="tv-focusable w-full flex items-center justify-center gap-2 px-3.5 py-2.5 rounded-[16px] bg-white/[0.05] hover:bg-white/[0.12] border border-white/[0.10] text-zinc-200 text-xs font-medium"
+              >
+                <Moon className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
+                <span>Ambientné nočné hodiny (OLED)</span>
+              </button>
+            )}
           </div>
 
           {/* Android TV Settings Sections */}

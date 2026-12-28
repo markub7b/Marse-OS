@@ -1,11 +1,14 @@
 import { memo } from 'react';
 import { ChevronLeft, ChevronRight, Plus, Trash2 } from 'lucide-react';
-import { AppItem, TileSize } from '../types/launcher';
+import { getIconShapeRadiusClass } from '../logic/backup';
+import { AppItem, IconShape, TileSize } from '../types/launcher';
 import { AppBrandIcon } from './AppBrandIcon';
 
 interface FavoriteAppsGridProps {
   apps: AppItem[];
   tileSize: TileSize;
+  iconShape?: IconShape;
+  showIconLabels?: boolean;
   editMode: boolean;
   seniorMode: boolean;
   highContrast: boolean;
@@ -18,6 +21,8 @@ interface FavoriteAppsGridProps {
 export const FavoriteAppsGrid = memo(function FavoriteAppsGrid({
   apps,
   tileSize,
+  iconShape = 'squircle',
+  showIconLabels = true,
   editMode,
   seniorMode,
   highContrast,
@@ -27,6 +32,7 @@ export const FavoriteAppsGrid = memo(function FavoriteAppsGrid({
   onRemoveApp,
 }: FavoriteAppsGridProps) {
   const effectiveTileSize = seniorMode ? 'large' : tileSize;
+  const iconRadiusClass = getIconShapeRadiusClass(iconShape, 'md');
 
   const gridColsClass =
     effectiveTileSize === 'compact'
@@ -106,7 +112,7 @@ export const FavoriteAppsGrid = memo(function FavoriteAppsGrid({
                   }}
                 >
                   <div className="flex items-start justify-between gap-2">
-                    <div className="w-12 h-12 rounded-[16px] bg-white/[0.09] border border-white/[0.16] flex items-center justify-center overflow-hidden shrink-0">
+                    <div className={`w-12 h-12 ${iconRadiusClass} bg-white/[0.09] border border-white/[0.16] flex items-center justify-center overflow-hidden shrink-0`}>
                       <AppBrandIcon
                         icon={app.icon}
                         accentHex={app.accentHex}
@@ -191,14 +197,20 @@ export const FavoriteAppsGrid = memo(function FavoriteAppsGrid({
                     />
                   )}
 
-                  <div className="relative z-10 flex items-center justify-between gap-2">
+                  <div
+                    className={`relative z-10 flex items-center gap-2 ${
+                      !showIconLabels && !seniorMode ? 'flex-1 justify-center' : 'justify-between'
+                    }`}
+                  >
                     <div
-                      className={`tv-tile-icon rounded-[18px] bg-white/[0.10] border border-white/[0.18] flex items-center justify-center overflow-hidden shrink-0 ${
+                      className={`tv-tile-icon ${iconRadiusClass} bg-white/[0.10] border border-white/[0.18] flex items-center justify-center overflow-hidden shrink-0 ${
                         seniorMode
                           ? 'w-14 h-14'
-                          : effectiveTileSize === 'compact'
-                            ? 'w-11 h-11'
-                            : 'w-13 h-13'
+                          : !showIconLabels
+                            ? 'w-16 h-16'
+                            : effectiveTileSize === 'compact'
+                              ? 'w-11 h-11'
+                              : 'w-13 h-13'
                       }`}
                       style={{
                         boxShadow: highContrast
@@ -210,7 +222,7 @@ export const FavoriteAppsGrid = memo(function FavoriteAppsGrid({
                         icon={app.icon}
                         accentHex={app.accentHex}
                         iconDataUrl={app.iconDataUrl}
-                        size={effectiveTileSize === 'large' ? 'lg' : 'md'}
+                        size={effectiveTileSize === 'large' || !showIconLabels ? 'lg' : 'md'}
                       />
                     </div>
 
@@ -221,23 +233,25 @@ export const FavoriteAppsGrid = memo(function FavoriteAppsGrid({
                     )}
                   </div>
 
-                  <div className="relative z-10 mt-6 min-w-0 flex items-baseline justify-between gap-2">
-                    <p
-                      className={`font-display font-medium tracking-[-0.02em] text-white truncate ${
-                        seniorMode ? 'text-xl' : effectiveTileSize === 'compact' ? 'text-[16px]' : 'text-[20px]'
-                      }`}
-                    >
-                      {app.name}
-                    </p>
-                    {!seniorMode && (
-                      <span
-                        aria-hidden="true"
-                        className="tv-tile-whisper text-[11.5px] font-medium text-zinc-100 whitespace-nowrap shrink-0"
+                  {(showIconLabels || seniorMode) && (
+                    <div className="relative z-10 mt-6 min-w-0 flex items-baseline justify-between gap-2">
+                      <p
+                        className={`font-display font-medium tracking-[-0.02em] text-white truncate ${
+                          seniorMode ? 'text-xl' : effectiveTileSize === 'compact' ? 'text-[16px]' : 'text-[20px]'
+                        }`}
                       >
-                        Otvoriť
-                      </span>
-                    )}
-                  </div>
+                        {app.name}
+                      </p>
+                      {!seniorMode && (
+                        <span
+                          aria-hidden="true"
+                          className="tv-tile-whisper text-[11.5px] font-medium text-zinc-100 whitespace-nowrap shrink-0"
+                        >
+                          Otvoriť
+                        </span>
+                      )}
+                    </div>
+                  )}
 
                   {/* Razor-thin brand illumination rail along bottom edge on focus */}
                   {!highContrast && (

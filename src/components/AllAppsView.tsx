@@ -1,17 +1,23 @@
 import { useMemo, useState } from 'react';
-import { Pin, PinOff, Play, Search, Trash2 } from 'lucide-react';
+import { Eye, EyeOff, Pin, PinOff, Play, Search, Trash2 } from 'lucide-react';
 import { CATEGORY_LABELS } from '../data/catalog';
+import { getIconShapeRadiusClass } from '../logic/backup';
 import { filterCatalogApps } from '../logic/launcherState';
 import { getDisplaySubtitle } from '../logic/systemTools';
-import { AppCategory, AppItem } from '../types/launcher';
+import { AppCategory, AppItem, IconShape } from '../types/launcher';
 import { AppBrandIcon } from './AppBrandIcon';
+import { PinLockModal } from './PinLockModal';
 import { TvTextInput } from './TvTextInput';
 
 interface AllAppsViewProps {
   allApps: AppItem[];
   favoriteAppIds: string[];
+  hiddenAppIds?: string[];
+  privacyPin?: string;
+  iconShape?: IconShape;
   onLaunchApp: (app: AppItem) => void;
   onToggleFavorite: (appId: string) => void;
+  onToggleHiddenApp?: (appId: string) => void;
   onDeleteCustomApp: (appId: string) => void;
   onOpenCustomApp: () => void;
 }
@@ -21,18 +27,35 @@ const FILTER_TABS: (AppCategory | 'all')[] = ['all', 'video', 'hudba', 'hry', 'n
 export function AllAppsView({
   allApps,
   favoriteAppIds,
+  hiddenAppIds = [],
+  privacyPin = '',
+  iconShape = 'squircle',
   onLaunchApp,
   onToggleFavorite,
+  onToggleHiddenApp,
   onDeleteCustomApp,
   onOpenCustomApp,
 }: AllAppsViewProps) {
   const [query, setQuery] = useState('');
-  const [category, setCategory] = useState<AppCategory | 'all'>('all');
+  const [category, setCategory] = useState<AppCategory | 'all' | 'hidden'>('all');
+  const [pinPromptOpen, setPinPromptOpen] = useState(false);
 
-  const filtered = useMemo(
-    () => filterCatalogApps(allApps, query, category),
-    [allApps, query, category]
+  const hiddenSet = useMemo(() => new Set(hiddenAppIds), [hiddenAppIds]);
+  const hiddenAppsCount = useMemo(
+    () => allApps.filter((app) => hiddenSet.has(app.id)).length,
+    [allApps, hiddenSet]
   );
+
+  const filtered = useMemo(() => {
+    if (category === 'hidden') {
+      const hiddenOnly = allApps.filter((app) => hiddenSet.has(app.id));
+      return filterCatalogApps(hiddenOnly, query, 'all');
+    }
+    const visibleOnly = allApps.filter((app) => !hiddenSet.has(app.id));
+    return filterCatalogApps(visibleOnly, query, category);
+  }, [allApps, hiddenSet, query, category]);
+
+  const iconRadiusClass = getIconShapeRadiusClass(iconShape, 'sm');
 
   return (
     <section aria-labelledby="all-apps-heading" className="space-y-7">
@@ -92,6 +115,30 @@ export function AllAppsView({
             </button>
           );
         })}
+
+        {hiddenAppsCount > 0 && (
+          <button
+            type="button"
+            role="tab"
+            aria-selected={category === 'hidden'}
+            data-tv-id="filter-hidden"
+            onClick={() => {
+              if (category !== 'hidden' && privacyPin.length === 4) {
+                setPinPromptOpen(true);
+                return;
+              }
+              setCategory('hidden');
+            }}
+            className={`tv-focusable inline-flex items-center gap-1.5 px-4 py-2 text-xs font-medium rounded-full whitespace-nowrap shrink-0 transition-colors ${
+              category === 'hidden'
+                ? 'bg-white text-zinc-950 font-semibold'
+                : 'bg-white/[0.05] text-zinc-300 hover:text-white hover:bg-white/[0.11] border border-white/[0.08]'
+            }`}
+          >
+            <EyeOff className="w-3.5 h-3.5" aria-hidden="true" />
+            <span>Skryté ({hiddenAppsCount})</span>
+          </button>
+        )}
       </div>
 
       {filtered.length === 0 ? (
@@ -142,7 +189,7 @@ export function AllAppsView({
                 <div className="flex items-start justify-between gap-3">
                   <div className="flex items-center gap-3.5 min-w-0">
                     <div
-                      className="w-12 h-12 rounded-xl border border-white/[0.14] flex items-center justify-center shrink-0 overflow-hidden"
+                      className={`w-12 h-12 ${iconRadiusClass} border border-white/[0.14] flex items-center justify-center shrink-0 overflow-hidden`}
                       style={{ backgroundColor: app.surfaceHex }}
                     >
                       <AppBrandIcon
@@ -203,6 +250,26 @@ export function AllAppsView({
                       </>
                     )}
                   </button>
+                  {onToggleHiddenApp && (
+                    <button
+                      type="button"
+                      data-tv-id={`hide-app-${app.id}`}
+                      onClick={() => onToggleHiddenApp(app.id)}
+                      aria-label={
+                        hiddenSet.has(app.id)
+                          ? `Zobraziť aplikáciu ${app.name}`
+                          : `Skryť aplikáciu ${app.name}`
+                      }
+                      title={hiddenSet.has(app.id) ? 'Zobraziť' : 'Skryť'}
+                      className="tv-focusable p-2 rounded-full bg-white/[0.05] text-zinc-400 hover:text-white hover:bg-white/[0.12] shrink-0"
+                    >
+                      {hiddenSet.has(app.id) ? (
+                        <Eye className="w-3.5 h-3.5" aria-hidden="true" />
+                      ) : (
+                        <EyeOff className="w-3.5 h-3.5" aria-hidden="true" />
+                      )}
+                    </button>
+                  )}
                   {app.isCustom && (
                     <button
                       type="button"
@@ -219,6 +286,19 @@ export function AllAppsView({
             );
           })}
         </div>
+      )}
+
+      {pinPromptOpen && (
+        <PinLockModal
+          title="Odomknúť skryté aplikácie"
+          subtitle="Zadajte váš 4-miestny PIN kód."
+          expectedPin={privacyPin}
+          onSuccess={() => {
+            setPinPromptOpen(false);
+            setCategory('hidden');
+          }}
+          onCancel={() => setPinPromptOpen(false)}
+        />
       )}
     </section>
   );
