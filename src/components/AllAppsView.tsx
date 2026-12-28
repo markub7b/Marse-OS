@@ -1,7 +1,8 @@
 import { useMemo, useState } from 'react';
-import { Eye, EyeOff, Pin, PinOff, Play, Search, Trash2 } from 'lucide-react';
+import { ArrowDownAZ, Clock, Eye, EyeOff, Pin, PinOff, Play, Search, Trash2 } from 'lucide-react';
 import { CATEGORY_LABELS } from '../data/catalog';
 import { getIconShapeRadiusClass } from '../logic/backup';
+import { rankAppsByFrecency } from '../logic/frecency';
 import { filterCatalogApps } from '../logic/launcherState';
 import { getDisplaySubtitle } from '../logic/systemTools';
 import { AppCategory, AppItem, IconShape } from '../types/launcher';
@@ -13,6 +14,7 @@ interface AllAppsViewProps {
   allApps: AppItem[];
   favoriteAppIds: string[];
   hiddenAppIds?: string[];
+  launchHistory?: Record<string, number[]>;
   privacyPin?: string;
   iconShape?: IconShape;
   onLaunchApp: (app: AppItem) => void;
@@ -28,6 +30,7 @@ export function AllAppsView({
   allApps,
   favoriteAppIds,
   hiddenAppIds = [],
+  launchHistory,
   privacyPin = '',
   iconShape = 'squircle',
   onLaunchApp,
@@ -38,6 +41,7 @@ export function AllAppsView({
 }: AllAppsViewProps) {
   const [query, setQuery] = useState('');
   const [category, setCategory] = useState<AppCategory | 'all' | 'hidden'>('all');
+  const [sortMode, setSortMode] = useState<'alpha' | 'smart'>('alpha');
   const [pinPromptOpen, setPinPromptOpen] = useState(false);
 
   const hiddenSet = useMemo(() => new Set(hiddenAppIds), [hiddenAppIds]);
@@ -47,13 +51,15 @@ export function AllAppsView({
   );
 
   const filtered = useMemo(() => {
-    if (category === 'hidden') {
-      const hiddenOnly = allApps.filter((app) => hiddenSet.has(app.id));
-      return filterCatalogApps(hiddenOnly, query, 'all');
+    const base =
+      category === 'hidden'
+        ? filterCatalogApps(allApps.filter((app) => hiddenSet.has(app.id)), query, 'all')
+        : filterCatalogApps(allApps.filter((app) => !hiddenSet.has(app.id)), query, category);
+    if (sortMode === 'smart') {
+      return rankAppsByFrecency(base, launchHistory);
     }
-    const visibleOnly = allApps.filter((app) => !hiddenSet.has(app.id));
-    return filterCatalogApps(visibleOnly, query, category);
-  }, [allApps, hiddenSet, query, category]);
+    return [...base].sort((a, b) => a.name.localeCompare(b.name, 'sk'));
+  }, [allApps, hiddenSet, launchHistory, query, category, sortMode]);
 
   const iconRadiusClass = getIconShapeRadiusClass(iconShape, 'sm');
 
@@ -139,6 +145,30 @@ export function AllAppsView({
             <span>Skryté ({hiddenAppsCount})</span>
           </button>
         )}
+
+        <button
+          type="button"
+          data-tv-id="apps-sort-toggle"
+          onClick={() => setSortMode((prev) => (prev === 'alpha' ? 'smart' : 'alpha'))}
+          aria-pressed={sortMode === 'smart'}
+          className={`tv-focusable ml-auto inline-flex items-center gap-1.5 px-4 py-2 text-xs font-medium rounded-full whitespace-nowrap shrink-0 transition-colors border ${
+            sortMode === 'smart'
+              ? 'bg-white/[0.16] text-white border-white/30'
+              : 'bg-white/[0.04] text-zinc-300 border-white/[0.08] hover:text-white hover:bg-white/[0.10]'
+          }`}
+        >
+          {sortMode === 'smart' ? (
+            <>
+              <Clock className="w-3.5 h-3.5" aria-hidden="true" />
+              <span>Podľa zvyku</span>
+            </>
+          ) : (
+            <>
+              <ArrowDownAZ className="w-3.5 h-3.5" aria-hidden="true" />
+              <span>A–Z</span>
+            </>
+          )}
+        </button>
       </div>
 
       {filtered.length === 0 ? (

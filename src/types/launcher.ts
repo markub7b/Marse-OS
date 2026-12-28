@@ -155,6 +155,7 @@ export interface LauncherState {
   customApps: AppItem[];
   widgets: WidgetInstance[];
   recentAppIds: string[];
+  launchHistory?: Record<string, number[]>;
   focusMinutesToday?: number;
   focusDateKey?: string;
   settings: LauncherSettings;

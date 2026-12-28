@@ -16,6 +16,7 @@ import {
   WidgetInstance,
   WidgetType,
 } from '../types/launcher';
+import { recordFrecencyLaunch, sanitizeLaunchHistory } from './frecency';
 
 export const STORAGE_KEY = 'marse_os_launcher_state_v1';
 
@@ -77,6 +78,7 @@ export function createInitialState(): LauncherState {
     customApps: [],
     widgets: createDefaultWidgets(),
     recentAppIds: ['youtube', 'netflix', 'spotify'],
+    launchHistory: {},
     focusMinutesToday: 0,
     focusDateKey: '',
     settings: createDefaultSettings(),
@@ -577,11 +579,16 @@ export function setSeniorMode(state: LauncherState, enabled: boolean): LauncherS
   };
 }
 
-export function recordAppLaunch(state: LauncherState, appId: string): LauncherState {
+export function recordAppLaunch(
+  state: LauncherState,
+  appId: string,
+  nowMs = Date.now()
+): LauncherState {
   const deduped = state.recentAppIds.filter((id) => id !== appId);
   return {
     ...state,
     recentAppIds: [appId, ...deduped].slice(0, 6),
+    launchHistory: recordFrecencyLaunch(state.launchHistory, appId, nowMs),
   };
 }
 
@@ -694,6 +701,7 @@ export function deserializeState(raw: string | null): LauncherState {
       customApps,
       widgets,
       recentAppIds,
+      launchHistory: sanitizeLaunchHistory(parsed.launchHistory),
       focusMinutesToday,
       focusDateKey,
       settings,

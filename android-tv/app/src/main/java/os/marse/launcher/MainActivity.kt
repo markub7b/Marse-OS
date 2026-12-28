@@ -26,6 +26,9 @@ import android.hardware.camera2.CameraManager
 import android.media.AudioAttributes
 import android.media.AudioManager
 import android.media.MediaPlayer
+import android.media.tv.TvContract
+import android.media.tv.TvInputInfo
+import android.media.tv.TvInputManager
 import android.net.Uri
 import android.os.BatteryManager
 import android.os.Build
@@ -836,12 +839,26 @@ class MainActivity : AppCompatActivity() {
     }
 
     override fun onPause() {
+        if (::webView.isInitialized) {
+            try {
+                webView.onPause()
+            } catch (_: Exception) {
+                // Ignore WebView pause errors
+            }
+        }
         recordTvSeenUptime()
         super.onPause()
     }
 
     override fun onResume() {
         super.onResume()
+        if (::webView.isInitialized) {
+            try {
+                webView.onResume()
+            } catch (_: Exception) {
+                // Ignore WebView resume errors
+            }
+        }
         if (isTvHardware) {
             configureSystemBars()
             recordTvSeenUptime()
@@ -1110,8 +1127,10 @@ class MarseAndroidBridge(
     private fun evictIconCache(packageName: String?, user: UserHandle?) {
         if (packageName.isNullOrBlank()) return
         val keys = ArrayList<String>(2)
-        keys.add(packageName)
-        if (user != null) {
+        val myHandle = Process.myUserHandle()
+        if (user == null || user == myHandle) {
+            keys.add(packageName)
+        } else {
             try {
                 val userManager = context.getSystemService(Context.USER_SERVICE) as? UserManager
                 val serial = userManager?.getSerialNumberForUser(user) ?: -1L
@@ -1290,6 +1309,104 @@ class MarseAndroidBridge(
             } catch (_: Exception) {
                 // Ignore if haptics unavailable
             }
+        }
+    }
+
+    @JavascriptInterface
+    fun getTvInputsJson(): String {
+        if (!isTvHardware) return "[]"
+        return try {
+            val tvInputManager = context.getSystemService(Context.TV_INPUT_SERVICE) as? TvInputManager
+                ?: return "[]"
+            val inputs = tvInputManager.tvInputList ?: return "[]"
+            val arr = JSONArray()
+            val sorted = inputs
+                .filter { it.isPassthroughInput && !it.isHidden(context) }
+                .sortedWith(
+                    compareBy<TvInputInfo> {
+                        if (it.type == TvInputInfo.TYPE_HDMI) 0 else 1
+                    }.thenBy {
+                        it.loadCustomLabel(context)?.toString()
+                            ?: it.loadLabel(context)?.toString()
+                            ?: it.id
+                    }
+                )
+            for (info in sorted) {
+                val rawLabel = info.loadCustomLabel(context)?.toString()?.trim()
+                    ?.takeIf { it.isNotEmpty() }
+                    ?: info.loadLabel(context)?.toString()?.trim()
+                    ?.takeIf { it.isNotEmpty() }
+                    ?: continue
+                val typeStr = when (info.type) {
+                    TvInputInfo.TYPE_HDMI -> "hdmi"
+                    TvInputInfo.TYPE_COMPOSITE,
+                    TvInputInfo.TYPE_COMPONENT,
+                    TvInputInfo.TYPE_SCART,
+                    TvInputInfo.TYPE_SVIDEO -> "av"
+                    TvInputInfo.TYPE_TUNER -> "tuner"
+                    else -> "other"
+                }
+                val connected = try {
+                    tvInputManager.getInputState(info.id) == TvInputManager.INPUT_STATE_CONNECTED
+                } catch (_: Exception) {
+                    false
+                }
+                arr.put(
+                    JSONObject().apply {
+                        put("id", info.id)
+                        put("label", rawLabel)
+                        put("type", typeStr)
+                        put("connected", connected)
+                    }
+                )
+            }
+            arr.toString()
+        } catch (_: Exception) {
+            "[]"
+        }
+    }
+
+    @JavascriptInterface
+    fun switchTvInput(inputId: String): Boolean {
+        val safeId = inputId.trim()
+        if (!isTvHardware || safeId.isEmpty()) return false
+        return try {
+            val channelUri = TvContract.buildChannelUriForPassthroughInput(safeId)
+            val intent = Intent(Intent.ACTION_VIEW).apply {
+                setDataAndType(channelUri, "vnd.android.cursor.item/channel")
+                addFlags(
+                    Intent.FLAG_ACTIVITY_NEW_TASK or
+                        Intent.FLAG_ACTIVITY_CLEAR_TOP or
+                        Intent.FLAG_ACTIVITY_RESET_TASK_IF_NEEDED
+                )
+            }
+            context.startActivity(intent)
+            true
+        } catch (_: Exception) {
+            try {
+                val fallbackIntent = Intent(Intent.ACTION_VIEW, TvContract.buildChannelUriForPassthroughInput(safeId)).apply {
+                    addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                }
+                context.startActivity(fallbackIntent)
+                true
+            } catch (_: Exception) {
+                false
+            }
+        }
+    }
+
+    @JavascriptInterface
+    fun openUrl(url: String): Boolean {
+        val trimmed = url.trim()
+        if (!trimmed.startsWith("https://")) return false
+        return try {
+            val intent = Intent(Intent.ACTION_VIEW, Uri.parse(trimmed)).apply {
+                addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+            }
+            context.startActivity(intent)
+            true
+        } catch (_: Exception) {
+            false
         }
     }
 

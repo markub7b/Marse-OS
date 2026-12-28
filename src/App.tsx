@@ -1059,6 +1059,7 @@ export default function App() {
           favoriteApps={phoneFavoriteApps}
           favoriteAppIds={state.phoneFavoriteAppIds}
           recentApps={phoneRecentApps}
+          launchHistory={state.launchHistory}
           notes={state.phoneNotes}
           settings={state.settings}
           fullState={state}
@@ -1428,6 +1429,7 @@ export default function App() {
                 allApps={tvAllApps}
                 favoriteAppIds={state.favoriteAppIds}
                 hiddenAppIds={state.hiddenAppIds ?? []}
+                launchHistory={state.launchHistory}
                 privacyPin={state.settings.privacyPin ?? ''}
                 iconShape={state.settings.iconShape}
                 onLaunchApp={handleLaunchApp}

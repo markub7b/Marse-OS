@@ -63,6 +63,16 @@ export interface NativeAndroidBridge {
   getTvSleepTimerStateJson?(): string;
   sleepTvNow?(action: string, host: string, port: number, requestId: string): void;
   performHapticTick?(): void;
+  getTvInputsJson?(): string;
+  switchTvInput?(inputId: string): boolean;
+  openUrl?(url: string): boolean;
+}
+
+export interface TvInputSource {
+  id: string;
+  label: string;
+  type: 'hdmi' | 'av' | 'tuner' | 'other';
+  connected: boolean;
 }
 
 export interface DefaultLauncherStatus {
@@ -253,6 +263,64 @@ export function triggerHapticTick(): void {
       // Ignore unsupported vibrate
     }
   }
+}
+
+export function parseTvInputsJson(rawJson: string): TvInputSource[] {
+  if (!rawJson) return [];
+  try {
+    const parsed = JSON.parse(rawJson);
+    if (!Array.isArray(parsed)) return [];
+    const result: TvInputSource[] = [];
+    for (const item of parsed) {
+      if (!item || typeof item.id !== 'string' || !item.id.trim()) continue;
+      const label = typeof item.label === 'string' && item.label.trim() ? item.label.trim() : item.id.trim();
+      const rawType = typeof item.type === 'string' ? item.type.toLowerCase() : 'other';
+      const type: TvInputSource['type'] =
+        rawType === 'hdmi' || rawType === 'av' || rawType === 'tuner' ? rawType : 'other';
+      result.push({
+        id: item.id.trim(),
+        label,
+        type,
+        connected: Boolean(item.connected),
+      });
+    }
+    return result;
+  } catch {
+    return [];
+  }
+}
+
+export function getNativeTvInputs(): TvInputSource[] {
+  const bridge = getNativeBridge();
+  if (!bridge || typeof bridge.getTvInputsJson !== 'function') return [];
+  try {
+    return parseTvInputsJson(bridge.getTvInputsJson());
+  } catch {
+    return [];
+  }
+}
+
+export function switchNativeTvInput(inputId: string): boolean {
+  const bridge = getNativeBridge();
+  if (!bridge || typeof bridge.switchTvInput !== 'function') return false;
+  try {
+    return Boolean(bridge.switchTvInput(inputId));
+  } catch {
+    return false;
+  }
+}
+
+export function openExternalUrl(url: string): boolean {
+  if (!url.startsWith('https://')) return false;
+  const bridge = getNativeBridge();
+  if (bridge && typeof bridge.openUrl === 'function') {
+    try {
+      return Boolean(bridge.openUrl(url));
+    } catch {
+      return false;
+    }
+  }
+  return false;
 }
 
 export function parseDefaultLauncherStatusJson(rawJson: string): DefaultLauncherStatus {

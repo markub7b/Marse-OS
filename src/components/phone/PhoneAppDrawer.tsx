@@ -1,7 +1,22 @@
 import { useMemo, useRef, useState } from 'react';
-import { ArrowLeft, Briefcase, Eye, EyeOff, Grid2x2, List, Plus, Search, Star, Trash2, X } from 'lucide-react';
+import {
+  ArrowDownAZ,
+  ArrowLeft,
+  Briefcase,
+  Clock,
+  Eye,
+  EyeOff,
+  Grid2x2,
+  List,
+  Plus,
+  Search,
+  Star,
+  Trash2,
+  X,
+} from 'lucide-react';
 import { triggerHapticTick } from '../../logic/androidBridge';
 import { getIconShapeRadiusClass } from '../../logic/backup';
+import { rankAppsByFrecency } from '../../logic/frecency';
 import { getDisplaySubtitle } from '../../logic/systemTools';
 import { AppCategory, AppItem, IconShape } from '../../types/launcher';
 import { AppBrandIcon } from '../AppBrandIcon';
@@ -11,6 +26,7 @@ interface PhoneAppDrawerProps {
   allApps: AppItem[];
   favoriteAppIds: string[];
   hiddenAppIds?: string[];
+  launchHistory?: Record<string, number[]>;
   privacyPin?: string;
   iconShape?: IconShape;
   showIconLabels?: boolean;
@@ -45,6 +61,7 @@ export function PhoneAppDrawer({
   allApps,
   favoriteAppIds,
   hiddenAppIds = [],
+  launchHistory,
   privacyPin = '',
   iconShape = 'squircle',
   showIconLabels = true,
@@ -59,6 +76,7 @@ export function PhoneAppDrawer({
   const [query, setQuery] = useState('');
   const [category, setCategory] = useState<AppCategory | 'all' | 'work' | 'hidden'>('all');
   const [viewMode, setViewMode] = useState<'list' | 'grid'>('grid');
+  const [sortMode, setSortMode] = useState<'alpha' | 'smart'>('alpha');
   const [activeLetter, setActiveLetter] = useState<string | null>(null);
   const [isScrubbing, setIsScrubbing] = useState(false);
   const [pinPromptOpen, setPinPromptOpen] = useState(false);
@@ -96,8 +114,7 @@ export function PhoneAppDrawer({
 
   const filteredApps = useMemo(() => {
     const q = query.trim().toLowerCase();
-    const sorted = [...allApps].sort((a, b) => a.name.localeCompare(b.name, 'sk'));
-    return sorted.filter((app) => {
+    const base = allApps.filter((app) => {
       const isHidden = hiddenSet.has(app.id);
       if (effectiveCategory === 'hidden') {
         if (!isHidden) return false;
@@ -116,7 +133,11 @@ export function PhoneAppDrawer({
         app.packageId.toLowerCase().includes(q)
       );
     });
-  }, [allApps, effectiveCategory, hiddenSet, query]);
+    if (sortMode === 'smart') {
+      return rankAppsByFrecency(base, launchHistory);
+    }
+    return [...base].sort((a, b) => a.name.localeCompare(b.name, 'sk'));
+  }, [allApps, effectiveCategory, hiddenSet, launchHistory, query, sortMode]);
 
   const iconRadiusMd = getIconShapeRadiusClass(iconShape, 'md');
   const iconRadiusSm = getIconShapeRadiusClass(iconShape, 'sm');
@@ -191,7 +212,35 @@ export function PhoneAppDrawer({
         <div className="flex items-center gap-1.5 shrink-0">
           <button
             type="button"
-            onClick={() => setViewMode((v) => (v === 'grid' ? 'list' : 'grid'))}
+            onClick={() => {
+              triggerHapticTick();
+              setSortMode((prev) => (prev === 'alpha' ? 'smart' : 'alpha'));
+            }}
+            aria-pressed={sortMode === 'smart'}
+            aria-label={
+              sortMode === 'smart'
+                ? 'Zoradiť aplikácie podľa abecedy'
+                : 'Zoradiť aplikácie podľa zvyku'
+            }
+            className={`min-h-[40px] min-w-[40px] inline-flex items-center justify-center rounded-full active:scale-95 transition-transform ${
+              sortMode === 'smart'
+                ? 'bg-white text-zinc-950'
+                : 'marse-surface text-zinc-200'
+            }`}
+          >
+            {sortMode === 'smart' ? (
+              <Clock className="w-4 h-4" aria-hidden="true" />
+            ) : (
+              <ArrowDownAZ className="w-4 h-4" aria-hidden="true" />
+            )}
+          </button>
+
+          <button
+            type="button"
+            onClick={() => {
+              triggerHapticTick();
+              setViewMode((v) => (v === 'grid' ? 'list' : 'grid'));
+            }}
             aria-label={viewMode === 'grid' ? 'Prepnúť na zoznam' : 'Prepnúť na mriežku'}
             className="marse-surface min-h-[40px] min-w-[40px] inline-flex items-center justify-center rounded-full text-zinc-200 active:scale-95 transition-transform"
           >

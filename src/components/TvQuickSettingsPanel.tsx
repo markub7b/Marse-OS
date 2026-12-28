@@ -7,13 +7,19 @@ import {
   Moon,
   Palette,
   Settings,
+  Tv2,
   Volume2,
   VolumeX,
   Wifi,
   X,
   Zap,
 } from 'lucide-react';
-import { getNativeBridge } from '../logic/androidBridge';
+import {
+  getNativeBridge,
+  getNativeTvInputs,
+  switchNativeTvInput,
+  TvInputSource,
+} from '../logic/androidBridge';
 
 interface TvQuickSettingsPanelProps {
   onClose: () => void;
@@ -92,6 +98,8 @@ export function TvQuickSettingsPanel({
   onToggleMute,
   onFeedback,
 }: TvQuickSettingsPanelProps) {
+  const tvInputs: TvInputSource[] = getNativeTvInputs();
+
   useEffect(() => {
     window.requestAnimationFrame(() => {
       const target = document.querySelector<HTMLElement>('[data-tv-id="qs-wifi"]');
@@ -259,6 +267,48 @@ export function TvQuickSettingsPanel({
               </button>
             )}
           </div>
+
+          {/* Real Android TV HDMI & External Inputs */}
+          {tvInputs.length > 0 && (
+            <div className="marse-liquid-inset rounded-[20px] p-3.5 space-y-2.5">
+              <div className="flex items-center justify-between gap-2 px-1">
+                <span className="text-xs font-medium text-zinc-300">Vstupy HDMI a zdroje</span>
+                <Tv2 className="w-3.5 h-3.5 text-zinc-400" aria-hidden="true" />
+              </div>
+              <div className="grid grid-cols-2 gap-2">
+                {tvInputs.slice(0, 6).map((input) => (
+                  <button
+                    key={input.id}
+                    type="button"
+                    data-tv-id={`qs-input-${input.id}`}
+                    onClick={() => {
+                      if (switchNativeTvInput(input.id)) {
+                        onClose();
+                      } else {
+                        onFeedback(`Nepodarilo sa prepnúť na ${input.label}`);
+                      }
+                    }}
+                    className="tv-focusable flex items-center gap-2 px-3 py-2.5 rounded-[14px] bg-white/[0.06] hover:bg-white/[0.15] border border-white/[0.10] text-left min-w-0"
+                  >
+                    <span
+                      aria-hidden="true"
+                      className={`w-2 h-2 rounded-full shrink-0 ${
+                        input.connected ? 'bg-emerald-400' : 'bg-zinc-600'
+                      }`}
+                    />
+                    <span className="min-w-0 flex-1">
+                      <span className="block text-xs font-medium text-white truncate">
+                        {input.label}
+                      </span>
+                      <span className="block text-[10.5px] text-zinc-400">
+                        {input.connected ? 'Pripojené' : 'Bez signálu'}
+                      </span>
+                    </span>
+                  </button>
+                ))}
+              </div>
+            </div>
+          )}
 
           {/* Android TV Settings Sections */}
           <div className="marse-liquid-inset rounded-[20px] divide-y divide-white/[0.07] overflow-hidden">

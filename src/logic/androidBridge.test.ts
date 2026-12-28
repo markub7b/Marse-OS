@@ -1,6 +1,10 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { parseDefaultLauncherStatusJson, parseNativeAppsJson } from './androidBridge';
+import {
+  parseDefaultLauncherStatusJson,
+  parseNativeAppsJson,
+  parseTvInputsJson,
+} from './androidBridge';
 
 test('parseDefaultLauncherStatusJson parses native default home status', () => {
   const status = parseDefaultLauncherStatusJson(
@@ -134,4 +138,21 @@ test('parseNativeAppsJson accepts local app-icon WebP URLs and rejects arbitrary
     'https://appassets.androidplatform.net/app-icon/com.spotify.music.webp'
   );
   assert.equal(apps[1].iconDataUrl, undefined);
+});
+
+test('parseTvInputsJson parses real HDMI/AV sources and drops invalid entries', () => {
+  const inputs = parseTvInputsJson(
+    JSON.stringify([
+      { id: 'com.sony/.Hdmi1', label: 'PlayStation 5', type: 'hdmi', connected: true },
+      { id: 'com.sony/.Av', label: 'AV', type: 'av', connected: false },
+      { id: '', label: 'Broken' },
+    ])
+  );
+
+  assert.equal(inputs.length, 2);
+  assert.equal(inputs[0].label, 'PlayStation 5');
+  assert.equal(inputs[0].type, 'hdmi');
+  assert.equal(inputs[0].connected, true);
+  assert.equal(inputs[1].type, 'av');
+  assert.equal(inputs[1].connected, false);
 });

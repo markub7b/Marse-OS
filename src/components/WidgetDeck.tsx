@@ -21,6 +21,7 @@ import {
   TV_INPUT_SOURCES,
   WIDGET_CATALOG,
 } from '../data/catalog';
+import { getNativeTvInputs, switchNativeTvInput } from '../logic/androidBridge';
 import { getNextWeatherCityId, LiveWeatherSnapshot } from '../logic/weather';
 import { NoteEntry, SleepEndAction, WidgetConfig, WidgetInstance } from '../types/launcher';
 import {
@@ -399,7 +400,19 @@ function InputsCard({
   seniorMode: boolean;
   onUpdate: (patch: Partial<WidgetConfig>) => void;
 }) {
-  const activeId = widget.config.activeInputId ?? 'hdmi1';
+  const nativeInputs = getNativeTvInputs();
+  const useNative = nativeInputs.length > 0;
+  const activeId = widget.config.activeInputId ?? (useNative ? nativeInputs[0].id : 'hdmi1');
+
+  const displaySources = useNative
+    ? nativeInputs.slice(0, 4).map((src) => ({
+        id: src.id,
+        label: src.label,
+        port: src.type.toUpperCase(),
+        signal: src.connected ? 'Pripojené' : 'Pohotovosť',
+        connected: src.connected,
+      }))
+    : TV_INPUT_SOURCES.map((src) => ({ ...src, connected: src.id === activeId }));
 
   return (
     <div className="flex flex-col justify-between h-full">
@@ -411,29 +424,44 @@ function InputsCard({
       </div>
 
       <div className="space-y-1.5">
-        {TV_INPUT_SOURCES.map((source) => {
+        {displaySources.map((source) => {
           const active = source.id === activeId;
           return (
             <button
               key={source.id}
               type="button"
               data-tv-id={`input-${source.id}`}
-              onClick={() => onUpdate({ activeInputId: source.id })}
+              onClick={() => {
+                onUpdate({ activeInputId: source.id });
+                if (useNative) {
+                  switchNativeTvInput(source.id);
+                }
+              }}
               className={`tv-focusable w-full flex items-center justify-between gap-3 px-3 py-2 rounded-lg text-left ${
                 active
                   ? 'bg-white text-zinc-950'
                   : 'bg-white/[0.05] text-zinc-200 hover:bg-white/[0.11]'
               }`}
             >
-              <div className="min-w-0">
-                <p className="text-xs font-semibold truncate">{source.label}</p>
-                <p
-                  className={`text-[11px] truncate ${
-                    active ? 'text-zinc-600' : 'text-zinc-400'
-                  }`}
-                >
-                  {source.port} · {source.signal}
-                </p>
+              <div className="min-w-0 flex items-center gap-2">
+                {useNative && (
+                  <span
+                    aria-hidden="true"
+                    className={`w-2 h-2 rounded-full shrink-0 ${
+                      source.connected ? 'bg-emerald-400' : 'bg-zinc-500'
+                    }`}
+                  />
+                )}
+                <div className="min-w-0">
+                  <p className="text-xs font-semibold truncate">{source.label}</p>
+                  <p
+                    className={`text-[11px] truncate ${
+                      active ? 'text-zinc-600' : 'text-zinc-400'
+                    }`}
+                  >
+                    {source.port} · {source.signal}
+                  </p>
+                </div>
               </div>
               <span
                 className={`text-xs font-medium whitespace-nowrap shrink-0 ${

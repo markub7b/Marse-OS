@@ -5,10 +5,13 @@ import {
   Battery,
   BatteryCharging,
   Briefcase,
+  Calculator,
   Camera,
   Check,
   ChevronRight,
+  Copy,
   Download,
+  ExternalLink,
   Eye,
   Flashlight,
   Grid2x2,
@@ -33,9 +36,12 @@ import {
   BatteryStatus,
   getNativeBatteryStatus,
   getNativeBridge,
+  openExternalUrl,
   triggerHapticTick,
 } from '../../logic/androidBridge';
 import { getIconShapeRadiusClass } from '../../logic/backup';
+import { getSuggestedApps } from '../../logic/frecency';
+import { buildWebSearchUrl, evaluateSpotlightMath } from '../../logic/spotlight';
 import { getDisplaySubtitle, readSystemHealth } from '../../logic/systemTools';
 import { ReleaseInfo } from '../../logic/updater';
 import { getNextWeatherCityId, LiveWeatherSnapshot } from '../../logic/weather';
@@ -58,6 +64,7 @@ interface PhoneShellProps {
   favoriteApps: AppItem[];
   favoriteAppIds: string[];
   recentApps: AppItem[];
+  launchHistory?: Record<string, number[]>;
   notes: NoteEntry[];
   settings: LauncherSettings;
   fullState?: LauncherState;
@@ -105,6 +112,7 @@ export function PhoneShell({
   favoriteApps,
   favoriteAppIds,
   recentApps,
+  launchHistory,
   notes,
   settings,
   fullState,
@@ -144,6 +152,7 @@ export function PhoneShell({
   const [openTool, setOpenTool] = useState<'focus' | 'notes' | null>(null);
   const [noteDraft, setNoteDraft] = useState('');
   const [noteError, setNoteError] = useState<string | null>(null);
+  const [mathCopied, setMathCopied] = useState(false);
 
   const [focusMinutes, setFocusMinutes] = useState(25);
   const [focusRemainingSec, setFocusRemainingSec] = useState(25 * 60);
@@ -260,6 +269,35 @@ export function PhoneShell({
       )
       .slice(0, 8);
   }, [allApps, hiddenSet, searchQuery]);
+
+  const mathResult = useMemo(() => evaluateSpotlightMath(searchQuery), [searchQuery]);
+  const webSearchUrl = useMemo(
+    () => (searchQuery.trim().length > 0 ? buildWebSearchUrl(searchQuery) : ''),
+    [searchQuery]
+  );
+
+  const smartSuggestions = useMemo(() => {
+    const visible = allApps.filter((a) => !hiddenSet.has(a.id));
+    return getSuggestedApps(
+      visible,
+      launchHistory,
+      recentApps.map((r) => r.id),
+      4,
+      now.getTime()
+    );
+  }, [allApps, hiddenSet, launchHistory, now, recentApps]);
+
+  const handleCopyMath = async () => {
+    if (!mathResult) return;
+    triggerHapticTick();
+    try {
+      await navigator.clipboard.writeText(mathResult.formatted);
+      setMathCopied(true);
+      window.setTimeout(() => setMathCopied(false), 1600);
+    } catch {
+      // Clipboard may be unavailable inside restricted webviews
+    }
+  };
 
   const handleAddNoteSubmit = (e: React.FormEvent) => {
     e.preventDefault();
@@ -790,7 +828,7 @@ export function PhoneShell({
           {/* Middle & Lower Thumb Zone: Open Frameless Favorites + Recent Icons + Spotlight Search */}
           <div className="flex-1 flex flex-col gap-5">
             {searchQuery.trim().length > 0 ? (
-              <section aria-label="Výsledky vyhľadávania aplikácií" className="space-y-2">
+              <section aria-label="Výsledky vyhľadávania aplikácií" className="space-y-2.5">
                 <div className="flex items-center justify-between px-1">
                   <h2 className="text-xs font-medium text-zinc-300">
                     Výsledky · {searchResults.length}
@@ -804,10 +842,53 @@ export function PhoneShell({
                   </button>
                 </div>
 
+                {mathResult && (
+                  <button
+                    type="button"
+                    onClick={handleCopyMath}
+                    className="marse-surface w-full p-4 rounded-[22px] flex items-center justify-between gap-3 text-left border border-white/20 active:scale-[0.985] transition-transform"
+                  >
+                    <div className="flex items-center gap-3 min-w-0">
+                      <span
+                        className="w-10 h-10 rounded-[14px] flex items-center justify-center shrink-0 border border-white/20"
+                        style={{
+                          background: 'var(--marse-accent-soft, rgba(245, 223, 184, 0.24))',
+                          color: 'var(--marse-accent, #f5dfb8)',
+                        }}
+                      >
+                        <Calculator className="w-4 h-4" aria-hidden="true" />
+                      </span>
+                      <div className="min-w-0">
+                        <p className="text-[11px] text-zinc-400 truncate">
+                          {mathResult.expression} =
+                        </p>
+                        <p className="font-display text-2xl font-medium text-white tabular-nums leading-tight">
+                          {mathResult.formatted}
+                        </p>
+                      </div>
+                    </div>
+                    <span className="inline-flex items-center gap-1 text-xs font-medium text-zinc-300 shrink-0">
+                      {mathCopied ? (
+                        <>
+                          <Check className="w-3.5 h-3.5 text-emerald-400" aria-hidden="true" />
+                          <span className="text-emerald-300">Skopírované</span>
+                        </>
+                      ) : (
+                        <>
+                          <Copy className="w-3.5 h-3.5" aria-hidden="true" />
+                          <span>Kopírovať</span>
+                        </>
+                      )}
+                    </span>
+                  </button>
+                )}
+
                 {searchResults.length === 0 ? (
-                  <p className="marse-surface p-4 rounded-[22px] text-sm text-zinc-400">
-                    Žiadna aplikácia nezodpovedá výrazu „{searchQuery}“.
-                  </p>
+                  !mathResult && (
+                    <p className="marse-surface p-4 rounded-[22px] text-sm text-zinc-400">
+                      Žiadna aplikácia nezodpovedá výrazu „{searchQuery}“.
+                    </p>
+                  )
                 ) : (
                   <div className="marse-surface rounded-[24px] divide-y divide-white/[0.06] overflow-hidden">
                     {searchResults.map((app, idx) => {
@@ -866,6 +947,27 @@ export function PhoneShell({
                       );
                     })}
                   </div>
+                )}
+
+                {webSearchUrl && !mathResult && (
+                  <a
+                    href={webSearchUrl}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    onClick={(e) => {
+                      triggerHapticTick();
+                      if (openExternalUrl(webSearchUrl)) {
+                        e.preventDefault();
+                        setSearchQuery('');
+                      }
+                    }}
+                    className="marse-surface w-full min-h-[48px] px-4 rounded-[20px] flex items-center justify-between gap-3 text-sm text-zinc-200 hover:text-white active:scale-[0.985] transition-transform"
+                  >
+                    <span className="truncate">
+                      Hľadať „<span className="text-white font-medium">{searchQuery.trim()}</span>“ na webe
+                    </span>
+                    <ExternalLink className="w-4 h-4 text-zinc-400 shrink-0" aria-hidden="true" />
+                  </a>
                 )}
               </section>
             ) : (
@@ -1122,30 +1224,40 @@ export function PhoneShell({
                   </div>
                 )}
 
-                {/* Refined Recently Used Icon Chips */}
-                {!editMode && recentApps.length > 0 && (
-                  <div className="pt-2 flex items-center gap-2 overflow-x-auto no-scrollbar">
-                    {recentApps.slice(0, 4).map((app) => (
-                      <button
-                        key={`recent-${app.id}`}
-                        type="button"
-                        onClick={() => onLaunchApp(app)}
-                        className="min-h-[36px] pl-1.5 pr-3 rounded-full bg-white/[0.07] border border-white/[0.11] inline-flex items-center gap-2 text-xs text-zinc-100 whitespace-nowrap shrink-0 active:scale-95 transition-transform"
-                      >
-                        <span
-                          className="w-6 h-6 rounded-full flex items-center justify-center overflow-hidden border border-white/[0.14] shrink-0"
-                          style={{ backgroundColor: app.surfaceHex }}
+                {/* Smart Time-Aware Frecency Suggestions Strip */}
+                {!editMode && smartSuggestions.apps.length > 0 && (
+                  <div className="pt-2 space-y-1.5">
+                    {smartSuggestions.isSmartRanked && (
+                      <p className="text-[11px] font-medium text-zinc-400 px-1">
+                        {smartSuggestions.bucketLabel}
+                      </p>
+                    )}
+                    <div className="flex items-center gap-2 overflow-x-auto no-scrollbar">
+                      {smartSuggestions.apps.map((app) => (
+                        <button
+                          key={`recent-${app.id}`}
+                          type="button"
+                          onClick={() => {
+                            triggerHapticTick();
+                            onLaunchApp(app);
+                          }}
+                          className="min-h-[36px] pl-1.5 pr-3 rounded-full bg-white/[0.07] border border-white/[0.11] inline-flex items-center gap-2 text-xs text-zinc-100 whitespace-nowrap shrink-0 active:scale-95 transition-transform"
                         >
-                          <AppBrandIcon
-                            icon={app.icon}
-                            accentHex={app.accentHex}
-                            iconDataUrl={app.iconDataUrl}
-                            size="sm"
-                          />
-                        </span>
-                        <span>{app.name}</span>
-                      </button>
-                    ))}
+                          <span
+                            className="w-6 h-6 rounded-full flex items-center justify-center overflow-hidden border border-white/[0.14] shrink-0"
+                            style={{ backgroundColor: app.surfaceHex }}
+                          >
+                            <AppBrandIcon
+                              icon={app.icon}
+                              accentHex={app.accentHex}
+                              iconDataUrl={app.iconDataUrl}
+                              size="sm"
+                            />
+                          </span>
+                          <span>{app.name}</span>
+                        </button>
+                      ))}
+                    </div>
                   </div>
                 )}
               </section>
@@ -1195,6 +1307,7 @@ export function PhoneShell({
           allApps={allApps}
           favoriteAppIds={favoriteAppIds}
           hiddenAppIds={fullState?.hiddenAppIds ?? []}
+          launchHistory={launchHistory}
           privacyPin={settings.privacyPin ?? ''}
           iconShape={settings.iconShape}
           showIconLabels={settings.showIconLabels}
