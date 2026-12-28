@@ -1,10 +1,10 @@
 import { AppCategory, AppIconKey, AppItem, WallpaperId, WidgetType } from '../types/launcher';
 
 export const WALLPAPER_ASSETS = {
-  prism: '/src/assets/images/marse_v3_liquid_prism_1798404931638.jpg',
-  alpine: '/src/assets/images/marse_v3_alpine_dusk_1798404929618.jpg',
-  liquid: '/src/assets/images/vision_liquid_silk_1798401057597.jpg',
-  fjord: '/src/assets/images/tvos_aerial_fjord_1798401058703.jpg',
+  prism: '/src/assets/images/marse_v4_aurora_glass_1798460452461.jpg',
+  alpine: '/src/assets/images/marse_v4_solar_alps_1798460451062.jpg',
+  liquid: '/src/assets/images/marse_v4_obsidian_silk_1798460451588.jpg',
+  fjord: '/src/assets/images/marse_v4_emerald_fjord_1798460451809.jpg',
   horizon: '/src/assets/images/cinema_dusk_peaks_1798397565929.jpg',
   architecture: '/src/assets/images/cinema_concrete_light_1798397566291.jpg',
   ocean: '/src/assets/images/cinema_midnight_water_1798397567715.jpg',
@@ -22,26 +22,26 @@ export interface WallpaperOption {
 export const WALLPAPER_OPTIONS: WallpaperOption[] = [
   {
     id: 'prism',
-    name: 'Kvapalný hranol',
-    subtitle: 'Tmavé dymové sklo s jemným strieborným okrajom',
+    name: 'Polárne sklo',
+    subtitle: 'Dymové sklo s kobaltovým a zlatým lomom svetla',
     imageUrl: WALLPAPER_ASSETS.prism,
   },
   {
     id: 'alpine',
-    name: 'Mesačné Alpy',
-    subtitle: 'Horský horizont a zrkadlové nočné jazero',
+    name: 'Zlaté Dolomity',
+    subtitle: 'Horské štíty v súmraku nad indigovým údolím',
     imageUrl: WALLPAPER_ASSETS.alpine,
   },
   {
     id: 'liquid',
-    name: 'Tekuté sklo',
-    subtitle: 'Obsidiánové vrstvy s ľadovým lomom svetla',
+    name: 'Brúsený titán',
+    subtitle: 'Obsidiánové vlny s teplým šampanským leskom',
     imageUrl: WALLPAPER_ASSETS.liquid,
   },
   {
     id: 'fjord',
-    name: 'Nočný fjord',
-    subtitle: 'Pokojný severský horizont pod mesiacom',
+    name: 'Severský fjord',
+    subtitle: 'Zrkadlová hladina a smaragdové lesy v hmle',
     imageUrl: WALLPAPER_ASSETS.fjord,
   },
   {

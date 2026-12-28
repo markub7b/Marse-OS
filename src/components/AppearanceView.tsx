@@ -290,11 +290,11 @@ export function AppearanceView({
                 data-tv-id={`wallpaper-${wp.id}`}
                 onClick={() => selectWallpaper(wp.id)}
                 aria-pressed={active}
-                className={`tv-focusable text-left rounded-2xl overflow-hidden border bg-[#080A0E] ${
-                  active ? 'border-white' : 'border-white/[0.09] hover:border-white/30'
+                className={`tv-focusable group text-left rounded-[22px] overflow-hidden border bg-[#080A0E] transition-colors ${
+                  active ? 'border-[#f5dfb8] ring-1 ring-[#f5dfb8]/50' : 'border-white/[0.12] hover:border-white/35'
                 }`}
               >
-                <div className="relative h-24 sm:h-28 w-full bg-[#050608] overflow-hidden">
+                <div className="relative h-28 sm:h-32 w-full bg-[#050608] overflow-hidden">
                   {wp.imageUrl ? (
                     <img
                       src={wp.imageUrl}
@@ -307,13 +307,17 @@ export function AppearanceView({
                       <span className="text-xs font-mono text-zinc-500">#050608</span>
                     </div>
                   )}
+                  <span
+                    aria-hidden="true"
+                    className="pointer-events-none absolute inset-x-0 bottom-0 h-10 bg-gradient-to-t from-[#080A0E]/90 to-transparent"
+                  />
                   {active && (
-                    <span className="absolute top-2.5 right-2.5 w-6 h-6 rounded-full bg-white text-zinc-950 flex items-center justify-center">
+                    <span className="absolute top-2.5 right-2.5 w-6 h-6 rounded-full bg-[#f5dfb8] text-zinc-950 flex items-center justify-center">
                       <Check className="w-3.5 h-3.5" aria-hidden="true" />
                     </span>
                   )}
                 </div>
-                <div className="p-3">
+                <div className="p-3.5">
                   <p className="text-sm font-medium text-white truncate">{wp.name}</p>
                   <p className="text-xs text-zinc-400 mt-0.5 line-clamp-1">{wp.subtitle}</p>
                 </div>

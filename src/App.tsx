@@ -997,10 +997,10 @@ export default function App() {
               alt=""
               decoding="async"
               referrerPolicy="no-referrer"
-              className="w-full h-full object-cover opacity-90"
+              className="w-full h-full object-cover opacity-95"
             />
-            <div className="absolute inset-0 bg-gradient-to-b from-[#040508]/68 via-[#040508]/26 to-[#040508]/94" />
-            <div className="absolute inset-0 bg-gradient-to-r from-[#040508]/72 via-[#040508]/14 to-[#040508]/40" />
+            <div className="absolute inset-0 bg-gradient-to-b from-[#05060b]/52 via-[#05060b]/12 to-[#040509]/88" />
+            <div className="absolute inset-0 bg-gradient-to-r from-[#05060b]/64 via-[#05060b]/10 to-transparent" />
           </>
         ) : (
           <div className="w-full h-full bg-[#050609]" />
@@ -1143,7 +1143,7 @@ export default function App() {
                         </p>
 
                         <div className="flex flex-wrap items-center gap-x-6 gap-y-3">
-                          <h1 className="font-display text-[64px] sm:text-[94px] lg:text-[106px] font-medium tracking-[-0.05em] text-white tabular-nums leading-[0.88]">
+                          <h1 className="marse-clock-luminous font-display text-[68px] sm:text-[98px] lg:text-[112px] font-medium tracking-[-0.055em] text-white tabular-nums leading-[0.86]">
                             {timeString}
                           </h1>
 
@@ -1251,7 +1251,7 @@ export default function App() {
                       </div>
                     </div>
 
-                    {/* Sculpted Dark Liquid Glass Return & Speed Cards (separate unclipped focusable cards) */}
+                    {/* Sculpted Cinema Liquid Glass Return & RAM Arc Gauge Cards */}
                     {!editMode && resumeApp && (
                       <div className="lg:col-span-5 flex flex-col gap-3">
                         <button
@@ -1261,14 +1261,21 @@ export default function App() {
                           data-testid="tv-hero-resume-app"
                           onClick={() => handleLaunchApp(resumeApp)}
                           aria-label={`Vrátiť sa do aplikácie ${resumeApp.name}`}
-                          className="tv-focusable marse-resume-card marse-surface relative w-full p-5 rounded-[24px] flex items-center gap-4 text-left"
+                          className="tv-focusable marse-resume-card marse-surface relative w-full p-5 rounded-[26px] flex items-center gap-4 text-left overflow-hidden"
                           style={{
                             backgroundImage: state.settings.highContrast
                               ? undefined
-                              : `radial-gradient(ellipse 80% 95% at 10% 30%, ${resumeApp.accentHex}2C 0%, transparent 65%)`,
+                              : `radial-gradient(ellipse 88% 110% at 8% 20%, ${resumeApp.accentHex}3E 0%, transparent 64%)`,
                           }}
                         >
-                          <div className="marse-card-icon w-14 h-14 rounded-[16px] border border-white/[0.18] bg-white/[0.08] flex items-center justify-center shrink-0 overflow-hidden">
+                          <div
+                            className="marse-card-icon w-14 h-14 rounded-[18px] border border-white/[0.24] bg-white/[0.10] flex items-center justify-center shrink-0 overflow-hidden"
+                            style={{
+                              boxShadow: state.settings.highContrast
+                                ? undefined
+                                : `inset 0 1px 0 rgba(255,255,255,0.36), 0 0 0 1px ${resumeApp.accentHex}38`,
+                            }}
+                          >
                             <AppBrandIcon
                               icon={resumeApp.icon}
                               accentHex={resumeApp.accentHex}
@@ -1277,16 +1284,16 @@ export default function App() {
                             />
                           </div>
                           <div className="min-w-0 flex-1 pr-1">
-                            <p className="marse-card-sub text-xs text-zinc-400">
+                            <p className="marse-card-sub text-xs text-zinc-300/85">
                               {lastNativeAppPkg === resumeApp.packageId
                                 ? 'Aktuálne spustené'
                                 : 'Naposledy spustené'}
                             </p>
-                            <p className="marse-card-title font-display text-xl sm:text-[22px] font-medium tracking-[-0.02em] text-white leading-tight truncate mt-0.5">
+                            <p className="marse-card-title font-display text-xl sm:text-[23px] font-medium tracking-[-0.025em] text-white leading-tight truncate mt-0.5">
                               {resumeApp.name}
                             </p>
                           </div>
-                          <span className="marse-card-action shrink-0 w-10 h-10 rounded-full bg-white/[0.09] border border-white/[0.15] flex items-center justify-center text-white">
+                          <span className="marse-card-action shrink-0 w-11 h-11 rounded-full bg-white/[0.10] border border-white/[0.20] flex items-center justify-center text-white">
                             <RotateCcw className="w-4 h-4" aria-hidden="true" />
                           </span>
                         </button>
@@ -1296,36 +1303,68 @@ export default function App() {
                           data-tv-id="home-optimize-btn"
                           data-tv-accent="#34D399"
                           onClick={() => setQuickOptimizeOpen(true)}
-                          className="tv-focusable marse-speed-card marse-surface relative w-full px-5 py-4 rounded-[22px] flex items-center justify-between gap-3 text-left"
+                          className="tv-focusable marse-speed-card marse-surface relative w-full px-5 py-4 rounded-[24px] flex items-center justify-between gap-3 text-left overflow-hidden"
+                          style={{
+                            backgroundImage: state.settings.highContrast
+                              ? undefined
+                              : `radial-gradient(ellipse 70% 120% at 96% 50%, ${
+                                  homeRamPercent >= 82
+                                    ? '#fb7185'
+                                    : homeRamPercent >= 65
+                                      ? '#fcd34d'
+                                      : '#34d399'
+                                }22 0%, transparent 65%)`,
+                          }}
                         >
-                          <span className="inline-flex items-center gap-3 min-w-0">
-                            <span className="marse-speed-badge w-8 h-8 rounded-full bg-emerald-400/14 border border-emerald-300/25 flex items-center justify-center text-emerald-300 shrink-0">
+                          <span className="inline-flex items-center gap-3.5 min-w-0">
+                            <span className="marse-speed-badge w-10 h-10 rounded-[14px] bg-emerald-400/15 border border-emerald-300/30 flex items-center justify-center text-emerald-300 shrink-0">
                               <Zap className="w-4 h-4" aria-hidden="true" />
                             </span>
                             <span className="min-w-0">
-                              <span className="marse-card-title block text-sm font-medium text-white truncate">
+                              <span className="marse-card-title block font-display text-[16px] font-medium text-white truncate">
                                 Zrýchliť TV
                               </span>
-                              <span className="marse-card-sub block text-[11.5px] text-zinc-400 tabular-nums truncate">
+                              <span className="marse-card-sub block text-xs text-zinc-300/80 tabular-nums truncate">
                                 {homeRamFreeMb >= 1024
                                   ? `Voľných ${(homeRamFreeMb / 1024).toFixed(1).replace('.', ',')} GB RAM`
                                   : `Voľných ${homeRamFreeMb} MB RAM`}
                               </span>
                             </span>
                           </span>
-                          <span className="inline-flex items-center gap-2 shrink-0 whitespace-nowrap">
-                            <span
-                              aria-hidden="true"
-                              className={`w-2 h-2 rounded-full ${
-                                homeRamPercent >= 82
-                                  ? 'bg-rose-400'
-                                  : homeRamPercent >= 65
-                                    ? 'bg-amber-300'
-                                    : 'bg-emerald-400'
-                              }`}
-                            />
-                            <span className="marse-card-sub text-xs font-mono text-zinc-200 tabular-nums">
-                              {homeRamPercent} % · Spustiť
+
+                          {/* Architectural circular RAM arc gauge */}
+                          <span className="inline-flex items-center gap-2.5 shrink-0 whitespace-nowrap">
+                            <span className="relative w-11 h-11 inline-flex items-center justify-center">
+                              <svg viewBox="0 0 40 40" className="w-11 h-11 -rotate-90" aria-hidden="true">
+                                <circle
+                                  cx="20"
+                                  cy="20"
+                                  r="16"
+                                  fill="none"
+                                  stroke="rgba(255,255,255,0.14)"
+                                  strokeWidth="3"
+                                />
+                                <circle
+                                  cx="20"
+                                  cy="20"
+                                  r="16"
+                                  fill="none"
+                                  stroke={
+                                    homeRamPercent >= 82
+                                      ? '#fb7185'
+                                      : homeRamPercent >= 65
+                                        ? '#fcd34d'
+                                        : '#34d399'
+                                  }
+                                  strokeWidth="3"
+                                  strokeLinecap="round"
+                                  strokeDasharray={100.53}
+                                  strokeDashoffset={100.53 * (1 - Math.max(0.04, Math.min(1, homeRamPercent / 100)))}
+                                />
+                              </svg>
+                              <span className="marse-card-title absolute text-[11px] font-mono font-semibold text-white tabular-nums">
+                                {homeRamPercent}%
+                              </span>
                             </span>
                           </span>
                         </button>

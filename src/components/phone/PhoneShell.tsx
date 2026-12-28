@@ -351,9 +351,9 @@ export function PhoneShell({
               </div>
             </header>
 
-            {/* Open Frameless Clock + Animated Weather & Zero-Pill 3-Day Forecast */}
+            {/* Open Frameless Luminous Clock + Sculpted Weather & Focus Ring Glass Card */}
             {settings.showClockHero && (
-              <section aria-label="Čas a počasie" className="space-y-3 pt-1">
+              <section aria-label="Čas a počasie" className="space-y-4 pt-1">
                 <div className="flex items-end justify-between gap-3">
                   <div className="min-w-0">
                     {onOpenAmbientClock ? (
@@ -363,72 +363,115 @@ export function PhoneShell({
                         aria-label={`Otvoriť nočné hodiny, aktuálny čas ${timeString}`}
                         className="text-left active:opacity-80 transition-opacity"
                       >
-                        <h1 className="font-display text-[66px] sm:text-[74px] font-medium tracking-[-0.052em] text-white tabular-nums leading-[0.88] drop-shadow-[0_4px_20px_rgba(0,0,0,0.45)]">
+                        <h1 className="marse-clock-luminous font-display text-[72px] sm:text-[80px] font-medium tracking-[-0.055em] text-white tabular-nums leading-[0.86]">
                           {timeString}
                         </h1>
                       </button>
                     ) : (
-                      <h1 className="font-display text-[66px] sm:text-[74px] font-medium tracking-[-0.052em] text-white tabular-nums leading-[0.88] drop-shadow-[0_4px_20px_rgba(0,0,0,0.45)]">
+                      <h1 className="marse-clock-luminous font-display text-[72px] sm:text-[80px] font-medium tracking-[-0.055em] text-white tabular-nums leading-[0.86]">
                         {timeString}
                       </h1>
                     )}
-                    <p className="text-[13.5px] text-zinc-200/90 mt-2.5 truncate">
+                    <p className="text-[13.5px] text-zinc-100/90 mt-2.5 truncate">
                       <span>{greeting}</span>
-                      <span aria-hidden="true" className="mx-1.5 text-zinc-500">·</span>
+                      <span aria-hidden="true" className="mx-1.5 text-zinc-400">·</span>
                       <span>{dateString}</span>
                     </p>
                   </div>
 
+                  {/* Interactive Focus Goal / Live Countdown SVG Ring */}
                   <button
                     type="button"
-                    onClick={cycleWeatherCity}
-                    aria-label={`Počasie ${liveWeather.name} ${liveWeather.tempC} stupňov, klepnutím zmeníte mesto`}
-                    className="shrink-0 flex flex-col items-end gap-0.5 text-right active:scale-95 transition-transform pb-0.5"
+                    onClick={() => setOpenTool((prev) => (prev === 'focus' ? null : 'focus'))}
+                    aria-label={
+                      focusRunning
+                        ? `Aktívne sústredenie ${formatCountdown(focusRemainingSec)}`
+                        : `Dnes sústredené ${focusMinutesToday} minút, otvoriť časovač sústredenia`
+                    }
+                    className="marse-surface shrink-0 w-[68px] h-[68px] rounded-[22px] flex flex-col items-center justify-center relative active:scale-95 transition-transform"
                   >
-                    <div className="flex items-center gap-2">
-                      <WeatherGlyph
-                        code={liveWeather.weatherCode}
-                        size="md"
-                        isNight={isNight}
+                    <svg viewBox="0 0 48 48" className="w-[52px] h-[52px] -rotate-90" aria-hidden="true">
+                      <circle
+                        cx="24"
+                        cy="24"
+                        r="19"
+                        fill="none"
+                        stroke="rgba(255,255,255,0.14)"
+                        strokeWidth="3"
                       />
-                      <span className="font-display text-[34px] font-medium leading-none text-white tabular-nums tracking-[-0.03em]">
-                        {liveWeather.tempC}°
+                      <circle
+                        cx="24"
+                        cy="24"
+                        r="19"
+                        fill="none"
+                        stroke={focusRunning ? '#f5dfb8' : '#7dd3fc'}
+                        strokeWidth="3"
+                        strokeLinecap="round"
+                        strokeDasharray={119.38}
+                        strokeDashoffset={
+                          119.38 *
+                          (1 -
+                            (focusRunning
+                              ? Math.max(0.03, focusRemainingSec / Math.max(1, focusMinutes * 60))
+                              : Math.max(0.06, Math.min(1, focusMinutesToday / 60))))
+                        }
+                      />
+                    </svg>
+                    <span className="absolute inset-0 flex flex-col items-center justify-center leading-none">
+                      <span className="text-[11px] font-mono font-semibold text-white tabular-nums">
+                        {focusRunning ? `${Math.ceil(focusRemainingSec / 60)}m` : `${focusMinutesToday}m`}
                       </span>
-                    </div>
-                    <span className="text-xs text-zinc-300/90 max-w-[110px] truncate">
-                      {liveWeather.name}
                     </span>
                   </button>
                 </div>
 
-                {/* Unboxed Zero-Pill 3-Day Forecast Horizon Strip (matching TV v3.0) */}
-                {liveWeather.dailyForecast.length > 0 && (
-                  <button
-                    type="button"
-                    onClick={cycleWeatherCity}
-                    aria-label="Predpoveď počasia na 3 dni, klepnutím prepnete mesto"
-                    className="w-full pt-2.5 border-t border-white/[0.12] flex items-center justify-between gap-2 text-left active:opacity-80 transition-opacity"
-                  >
-                    {liveWeather.dailyForecast.slice(0, 3).map((day) => (
-                      <span
-                        key={day.date}
-                        className="inline-flex items-center gap-1.5 text-xs"
-                      >
-                        <span className="text-zinc-300/80 font-medium">{day.dayLabel}</span>
-                        <WeatherGlyph code={day.weatherCode} size="sm" />
-                        <span className="tabular-nums text-white font-semibold">
-                          {day.maxTempC}°
+                {/* Sculpted Frosted Weather + 3-Day Horizon Card */}
+                <button
+                  type="button"
+                  onClick={cycleWeatherCity}
+                  aria-label={`Počasie ${liveWeather.name} ${liveWeather.tempC} stupňov, klepnutím zmeníte mesto`}
+                  className="marse-surface relative overflow-hidden w-full p-4 rounded-[24px] flex flex-col gap-3 text-left active:scale-[0.985] transition-transform"
+                >
+                  <span
+                    aria-hidden="true"
+                    className="pointer-events-none absolute inset-x-5 top-0 h-px bg-gradient-to-r from-transparent via-white/38 to-transparent"
+                  />
+                  <div className="flex items-center justify-between gap-3">
+                    <div className="flex items-center gap-3 min-w-0">
+                      <WeatherGlyph code={liveWeather.weatherCode} size="md" isNight={isNight} />
+                      <div className="min-w-0">
+                        <p className="text-sm font-medium text-white truncate">{liveWeather.name}</p>
+                        <p className="text-xs text-zinc-300/85 truncate">{liveWeather.condition}</p>
+                      </div>
+                    </div>
+                    <span className="font-display text-[36px] font-medium leading-none text-white tabular-nums tracking-[-0.035em] shrink-0">
+                      {liveWeather.tempC}°
+                    </span>
+                  </div>
+
+                  {liveWeather.dailyForecast.length > 0 && (
+                    <div className="pt-2.5 border-t border-white/[0.11] flex items-center justify-between gap-2">
+                      {liveWeather.dailyForecast.slice(0, 3).map((day) => (
+                        <span
+                          key={day.date}
+                          className="inline-flex items-center gap-1.5 text-xs"
+                        >
+                          <span className="text-zinc-300/85 font-medium">{day.dayLabel}</span>
+                          <WeatherGlyph code={day.weatherCode} size="sm" />
+                          <span className="tabular-nums text-white font-semibold">
+                            {day.maxTempC}°
+                          </span>
+                          <span className="tabular-nums text-zinc-400">
+                            {day.minTempC}°
+                          </span>
                         </span>
-                        <span className="tabular-nums text-zinc-400">
-                          {day.minTempC}°
-                        </span>
-                      </span>
-                    ))}
-                  </button>
-                )}
+                      ))}
+                    </div>
+                  )}
+                </button>
 
                 {availableRelease && (
-                  <div className="pt-1">
+                  <div className="pt-0.5">
                     <button
                       type="button"
                       onClick={() => onChangeView('settings')}
@@ -848,10 +891,12 @@ export function PhoneShell({
                           >
                             <span className="relative shrink-0">
                               <span
-                                className={`rounded-[14px] flex items-center justify-center border border-white/[0.16] overflow-hidden ${
-                                  seniorMode ? 'w-12 h-12' : 'w-10 h-10'
+                                className={`marse-icon-lens ${iconRadiusMd} flex items-center justify-center border border-white/[0.24] overflow-hidden ${
+                                  seniorMode ? 'w-12 h-12' : 'w-11 h-11'
                                 } ${app.isPaused ? 'opacity-55 grayscale' : ''}`}
-                                style={{ backgroundColor: app.surfaceHex }}
+                                style={{
+                                  background: `radial-gradient(circle at 22% 18%, ${app.accentHex}3C 0%, transparent 65%), ${app.surfaceHex}`,
+                                }}
                               >
                                 <AppBrandIcon
                                   icon={app.icon}
@@ -948,18 +993,18 @@ export function PhoneShell({
                         >
                           <span className="relative">
                             <span
-                              className={`relative ${iconRadiusMd} flex items-center justify-center border border-white/[0.20] overflow-hidden ${
-                                seniorMode ? 'w-[64px] h-[64px]' : 'w-[58px] h-[58px]'
+                              className={`marse-icon-lens relative ${iconRadiusMd} flex items-center justify-center border border-white/[0.26] overflow-hidden ${
+                                seniorMode ? 'w-[66px] h-[66px]' : 'w-[60px] h-[60px]'
                               } ${app.isPaused ? 'opacity-55 grayscale' : ''}`}
                               style={{
                                 background: settings.highContrast
                                   ? '#08090D'
-                                  : `linear-gradient(155deg, ${app.surfaceHex}F2 0%, #0b0e15 100%)`,
+                                  : `radial-gradient(circle at 22% 18%, ${app.accentHex}44 0%, transparent 62%), linear-gradient(155deg, ${app.surfaceHex}EE 0%, #0b0e16 100%)`,
                               }}
                             >
                               <span
                                 aria-hidden="true"
-                                className="pointer-events-none absolute inset-x-2.5 top-0 h-px bg-gradient-to-r from-transparent via-white/38 to-transparent"
+                                className="pointer-events-none absolute inset-x-2.5 top-0 h-px bg-gradient-to-r from-transparent via-white/50 to-transparent"
                               />
                               <AppBrandIcon
                                 icon={app.icon}
@@ -1132,15 +1177,19 @@ export function PhoneShell({
         aria-label="Spodný panel telefónu"
         className="fixed bottom-3 left-3 right-3 z-30 pb-safe-dock pointer-events-none"
       >
-        <div className="marse-floating-nav pointer-events-auto max-w-sm mx-auto grid grid-cols-4 items-center h-[68px] px-2 rounded-[30px] gap-1.5">
+        <div className="marse-dock-lens pointer-events-auto max-w-sm mx-auto grid grid-cols-4 items-center h-[72px] px-2.5 rounded-[32px] gap-1.5 relative overflow-hidden">
+          <span
+            aria-hidden="true"
+            className="pointer-events-none absolute inset-x-8 top-0 h-px bg-gradient-to-r from-transparent via-white/45 to-transparent"
+          />
           <button
             type="button"
             onClick={() => handleDockLaunch('dialer')}
             aria-label="Telefón"
-            className="min-h-[50px] flex flex-col items-center justify-center gap-0.5 rounded-[20px] text-zinc-100 hover:bg-white/[0.08] active:scale-92 transition-all"
+            className="min-h-[52px] flex flex-col items-center justify-center gap-0.5 rounded-[22px] text-zinc-100 hover:bg-white/[0.08] active:scale-92 transition-all"
           >
-            <span className="w-9 h-9 rounded-[13px] bg-emerald-500/20 border border-emerald-400/28 inline-flex items-center justify-center text-emerald-300">
-              <Phone className="w-[17px] h-[17px]" aria-hidden="true" />
+            <span className="marse-icon-lens w-10 h-10 rounded-[14px] bg-gradient-to-br from-emerald-400/32 to-emerald-600/18 border border-emerald-300/35 inline-flex items-center justify-center text-emerald-200">
+              <Phone className="w-[18px] h-[18px]" aria-hidden="true" />
             </span>
           </button>
 
@@ -1148,10 +1197,10 @@ export function PhoneShell({
             type="button"
             onClick={() => handleDockLaunch('messages')}
             aria-label="Správy"
-            className="min-h-[50px] flex flex-col items-center justify-center gap-0.5 rounded-[20px] text-zinc-100 hover:bg-white/[0.08] active:scale-92 transition-all"
+            className="min-h-[52px] flex flex-col items-center justify-center gap-0.5 rounded-[22px] text-zinc-100 hover:bg-white/[0.08] active:scale-92 transition-all"
           >
-            <span className="w-9 h-9 rounded-[13px] bg-sky-500/20 border border-sky-400/28 inline-flex items-center justify-center text-sky-300">
-              <MessageSquare className="w-[17px] h-[17px]" aria-hidden="true" />
+            <span className="marse-icon-lens w-10 h-10 rounded-[14px] bg-gradient-to-br from-sky-400/32 to-sky-600/18 border border-sky-300/35 inline-flex items-center justify-center text-sky-200">
+              <MessageSquare className="w-[18px] h-[18px]" aria-hidden="true" />
             </span>
           </button>
 
@@ -1159,10 +1208,10 @@ export function PhoneShell({
             type="button"
             onClick={() => handleDockLaunch('camera')}
             aria-label="Fotoaparát"
-            className="min-h-[50px] flex flex-col items-center justify-center gap-0.5 rounded-[20px] text-zinc-100 hover:bg-white/[0.08] active:scale-92 transition-all"
+            className="min-h-[52px] flex flex-col items-center justify-center gap-0.5 rounded-[22px] text-zinc-100 hover:bg-white/[0.08] active:scale-92 transition-all"
           >
-            <span className="w-9 h-9 rounded-[13px] bg-white/[0.10] border border-white/[0.20] inline-flex items-center justify-center text-zinc-100">
-              <Camera className="w-[17px] h-[17px]" aria-hidden="true" />
+            <span className="marse-icon-lens w-10 h-10 rounded-[14px] bg-gradient-to-br from-white/22 to-white/08 border border-white/28 inline-flex items-center justify-center text-white">
+              <Camera className="w-[18px] h-[18px]" aria-hidden="true" />
             </span>
           </button>
 
@@ -1171,16 +1220,16 @@ export function PhoneShell({
             onClick={() => onChangeView(activeView === 'drawer' ? 'home' : 'drawer')}
             aria-label={activeView === 'drawer' ? 'Domov' : 'Aplikácie'}
             aria-current={activeView === 'drawer' ? 'page' : undefined}
-            className="min-h-[50px] flex flex-col items-center justify-center gap-0.5 rounded-[20px] active:scale-92 transition-all"
+            className="min-h-[52px] flex flex-col items-center justify-center gap-0.5 rounded-[22px] active:scale-92 transition-all"
           >
             <span
-              className={`w-9 h-9 rounded-[13px] inline-flex items-center justify-center border transition-colors ${
+              className={`marse-icon-lens w-10 h-10 rounded-[14px] inline-flex items-center justify-center border transition-colors ${
                 activeView === 'drawer'
                   ? 'bg-white border-white text-zinc-950'
-                  : 'bg-white/[0.10] border-white/[0.20] text-zinc-100'
+                  : 'bg-gradient-to-br from-[#f5dfb8]/28 to-white/08 border-[#f5dfb8]/38 text-[#f5dfb8]'
               }`}
             >
-              <LayoutGrid className="w-[17px] h-[17px]" aria-hidden="true" />
+              <LayoutGrid className="w-[18px] h-[18px]" aria-hidden="true" />
             </span>
           </button>
         </div>

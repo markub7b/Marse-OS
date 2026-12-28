@@ -1,5 +1,6 @@
 import { memo } from 'react';
 import { ChevronLeft, ChevronRight, Plus, Trash2 } from 'lucide-react';
+import { CATEGORY_LABELS } from '../data/catalog';
 import { getIconShapeRadiusClass } from '../logic/backup';
 import { AppItem, IconShape, TileSize } from '../types/launcher';
 import { AppBrandIcon } from './AppBrandIcon';
@@ -43,10 +44,10 @@ export const FavoriteAppsGrid = memo(function FavoriteAppsGrid({
 
   const cardHeightClass =
     effectiveTileSize === 'compact'
-      ? 'min-h-[128px] p-4'
+      ? 'min-h-[136px] p-4'
       : effectiveTileSize === 'large'
-        ? 'min-h-[186px] p-6'
-        : 'min-h-[160px] p-5';
+        ? 'min-h-[200px] p-6'
+        : 'min-h-[174px] p-5';
 
   return (
     <section aria-labelledby="favorites-heading" className="space-y-4">
@@ -167,55 +168,69 @@ export const FavoriteAppsGrid = memo(function FavoriteAppsGrid({
                   data-tv-accent={app.accentHex}
                   onClick={() => onLaunchApp(app)}
                   aria-label={`Spustiť aplikáciu ${app.name}`}
-                  className={`tv-focusable tv-tile marse-app-tile relative w-full text-left ${cardHeightClass} rounded-[24px] border flex flex-col justify-between overflow-hidden ${
+                  className={`tv-focusable tv-tile marse-app-tile relative w-full text-left ${cardHeightClass} rounded-[26px] border flex flex-col justify-between overflow-hidden ${
                     highContrast
-                      ? 'border-white/32 bg-[#08090D]'
-                      : 'border-white/[0.13]'
+                      ? 'border-white/34 bg-[#08090D]'
+                      : 'border-white/[0.16]'
                   }`}
                   style={{
                     backgroundImage: highContrast
                       ? undefined
-                      : `linear-gradient(158deg, ${app.surfaceHex}D8 0%, rgba(10,13,20,0.88) 100%)`,
+                      : `radial-gradient(ellipse 110% 90% at 88% 108%, ${app.accentHex}2E 0%, transparent 58%), linear-gradient(152deg, ${app.surfaceHex}EC 0%, rgba(11,14,22,0.82) 55%, rgba(6,8,14,0.92) 100%)`,
                   }}
                 >
-                  {/* Specular top rim line */}
+                  {/* Specular top glass bevel */}
                   {!highContrast && (
                     <span
                       aria-hidden="true"
-                      className="pointer-events-none absolute inset-x-6 top-0 h-px bg-gradient-to-r from-transparent via-white/35 to-transparent"
+                      className="pointer-events-none absolute inset-x-5 top-0 h-px bg-gradient-to-r from-transparent via-white/48 to-transparent"
                     />
                   )}
 
-                  {/* Layered Brand Aura Bloom */}
+                  {/* Rich Cinema Ambient Brand Studio Wash */}
                   {!highContrast && (
-                    <span
-                      aria-hidden="true"
-                      className="tv-tile-bloom pointer-events-none absolute inset-0"
-                      style={{
-                        background: `radial-gradient(ellipse 96% 88% at 14% 8%, ${app.accentHex}4D 0%, ${app.accentHex}14 44%, transparent 74%)`,
-                      }}
-                    />
+                    <>
+                      <span
+                        aria-hidden="true"
+                        className="tv-tile-bloom pointer-events-none absolute inset-0"
+                        style={{
+                          background: `radial-gradient(ellipse 92% 84% at 14% 6%, ${app.accentHex}68 0%, ${app.accentHex}1F 40%, transparent 72%)`,
+                        }}
+                      />
+                      <span
+                        aria-hidden="true"
+                        className="pointer-events-none absolute -right-10 -bottom-10 w-36 h-36 rounded-full opacity-30"
+                        style={{
+                          background: `radial-gradient(circle, ${app.accentHex}66 0%, transparent 70%)`,
+                        }}
+                      />
+                    </>
                   )}
 
                   <div
-                    className={`relative z-10 flex items-center gap-2 ${
-                      !showIconLabels && !seniorMode ? 'flex-1 justify-center' : 'justify-between'
+                    className={`relative z-10 flex gap-2 ${
+                      !showIconLabels && !seniorMode
+                        ? 'flex-1 items-center justify-center'
+                        : 'items-start justify-between'
                     }`}
                   >
                     <div
-                      className={`tv-tile-icon ${iconRadiusClass} bg-white/[0.10] border border-white/[0.18] flex items-center justify-center overflow-hidden shrink-0 ${
+                      className={`tv-tile-icon ${iconRadiusClass} bg-white/[0.12] border border-white/[0.24] flex items-center justify-center overflow-hidden shrink-0 ${
                         seniorMode
-                          ? 'w-14 h-14'
+                          ? 'w-16 h-16'
                           : !showIconLabels
-                            ? 'w-16 h-16'
+                            ? 'w-[72px] h-[72px]'
                             : effectiveTileSize === 'compact'
-                              ? 'w-11 h-11'
-                              : 'w-13 h-13'
+                              ? 'w-12 h-12'
+                              : 'w-14 h-14'
                       }`}
                       style={{
+                        backgroundImage: highContrast
+                          ? undefined
+                          : `linear-gradient(160deg, rgba(255,255,255,0.18) 0%, ${app.accentHex}24 100%)`,
                         boxShadow: highContrast
-                          ? 'inset 0 1px 0 rgba(255,255,255,0.28)'
-                          : `inset 0 1px 0 rgba(255,255,255,0.30), 0 0 0 1px ${app.accentHex}38`,
+                          ? 'inset 0 1px 0 rgba(255,255,255,0.30)'
+                          : `inset 0 1px 0 rgba(255,255,255,0.42), 0 0 0 1px ${app.accentHex}44, 0 12px 24px -14px rgba(0,0,0,0.85)`,
                       }}
                     >
                       <AppBrandIcon
@@ -226,18 +241,28 @@ export const FavoriteAppsGrid = memo(function FavoriteAppsGrid({
                       />
                     </div>
 
-                    {seniorMode && (
-                      <span className="text-xs font-medium text-zinc-200 whitespace-nowrap">
+                    {seniorMode ? (
+                      <span className="text-xs font-medium text-zinc-100 whitespace-nowrap pt-1">
                         Otvoriť
                       </span>
+                    ) : (
+                      showIconLabels && (
+                        <span className="text-[11px] font-medium text-zinc-300/75 whitespace-nowrap pt-1">
+                          {CATEGORY_LABELS[app.category]}
+                        </span>
+                      )
                     )}
                   </div>
 
                   {(showIconLabels || seniorMode) && (
                     <div className="relative z-10 mt-6 min-w-0 flex items-baseline justify-between gap-2">
                       <p
-                        className={`font-display font-medium tracking-[-0.02em] text-white truncate ${
-                          seniorMode ? 'text-xl' : effectiveTileSize === 'compact' ? 'text-[16px]' : 'text-[20px]'
+                        className={`font-display font-medium tracking-[-0.025em] text-white truncate ${
+                          seniorMode
+                            ? 'text-[22px]'
+                            : effectiveTileSize === 'compact'
+                              ? 'text-[17px]'
+                              : 'text-[22px]'
                         }`}
                       >
                         {app.name}
@@ -245,19 +270,19 @@ export const FavoriteAppsGrid = memo(function FavoriteAppsGrid({
                       {!seniorMode && (
                         <span
                           aria-hidden="true"
-                          className="tv-tile-whisper text-[11.5px] font-medium text-zinc-100 whitespace-nowrap shrink-0"
+                          className="tv-tile-whisper text-[12px] font-medium text-[#f5dfb8] whitespace-nowrap shrink-0"
                         >
-                          Otvoriť
+                          Otvoriť →
                         </span>
                       )}
                     </div>
                   )}
 
-                  {/* Razor-thin brand illumination rail along bottom edge on focus */}
+                  {/* Luminous bottom edge brand accent light bar on focus */}
                   {!highContrast && (
                     <span
                       aria-hidden="true"
-                      className="tv-tile-accent-bar pointer-events-none absolute inset-x-6 bottom-0 h-[2px] rounded-full"
+                      className="tv-tile-accent-bar pointer-events-none absolute inset-x-5 bottom-0 h-[2.5px] rounded-full"
                       style={{
                         background: `linear-gradient(90deg, transparent 0%, ${app.accentHex} 50%, transparent 100%)`,
                       }}
