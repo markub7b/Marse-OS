@@ -237,6 +237,27 @@ export function AppearanceView({
       {/* Default Launcher setup for Android Phone & TCL / Google TV */}
       <DefaultLauncherPanel deviceMode={deviceMode} />
 
+      {deviceMode === 'tv' && (
+        <section className="marse-surface rounded-[24px] p-6 space-y-4" aria-label="Výkon Marse OS">
+          <h2 className="font-display text-xl font-medium text-white">Grafický výkon TV</h2>
+          <p className="text-sm text-zinc-300">Zvoľte si pomer medzi plynulosťou a vizuálnymi efektmi. Launcher Switch a všetky funkcie zostávajú v každom režime rovnaké.</p>
+          <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+            {([
+              {id: 'auto', title: 'Automaticky', detail: 'Lite na slabšom hardvéri'},
+              {id: 'speed', title: 'Lite / Rýchlosť', detail: 'Bez animácií a náročných efektov'},
+              {id: 'quality', title: 'Studio / Kvalita', detail: 'Tapety a jemné vizuálne efekty'},
+            ] as const).map((option) => (
+              <button type="button" key={option.id} data-tv-id={'appearance-performance-' + option.id}
+                aria-pressed={settings.tvPerformanceMode === option.id} onClick={() => onUpdateSettings({tvPerformanceMode: option.id})}
+                className={'tv-focusable rounded-xl border p-4 text-left ' + (settings.tvPerformanceMode === option.id ? 'bg-white text-zinc-950 border-white' : 'bg-white/[0.05] text-white border-white/[0.14]')}>
+                <span className="block font-semibold text-sm">{option.title}</span>
+                <span className={'block text-xs mt-1 ' + (settings.tvPerformanceMode === option.id ? 'text-zinc-600' : 'text-zinc-400')}>{option.detail}</span>
+              </button>
+            ))}
+          </div>
+        </section>
+      )}
+
       {/* TV Remote keycode 4077 & overlay side panel settings */}
       {deviceMode === 'tv' && <RemoteKeySettingsCard />}
 

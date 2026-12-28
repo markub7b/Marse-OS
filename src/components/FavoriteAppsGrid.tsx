@@ -13,6 +13,7 @@ interface FavoriteAppsGridProps {
   editMode: boolean;
   seniorMode: boolean;
   highContrast: boolean;
+  speedMode?: boolean;
   onLaunchApp: (app: AppItem) => void;
   onOpenAddApp: () => void;
   onMoveApp: (appId: string, dir: 'left' | 'right') => void;
@@ -27,27 +28,29 @@ export const FavoriteAppsGrid = memo(function FavoriteAppsGrid({
   editMode,
   seniorMode,
   highContrast,
+  speedMode = false,
   onLaunchApp,
   onOpenAddApp,
   onMoveApp,
   onRemoveApp,
 }: FavoriteAppsGridProps) {
   const effectiveTileSize = seniorMode ? 'large' : tileSize;
+  const simpleRendering = highContrast || speedMode;
   const iconRadiusClass = getIconShapeRadiusClass(iconShape, 'md');
 
   const gridColsClass =
     effectiveTileSize === 'compact'
-      ? 'grid-cols-2 sm:grid-cols-3 lg:grid-cols-5 gap-3.5'
+      ? 'grid-cols-2 sm:grid-cols-4 lg:grid-cols-6 gap-3.5'
       : effectiveTileSize === 'large'
         ? 'grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-5'
-        : 'grid-cols-2 sm:grid-cols-3 lg:grid-cols-4 gap-4 sm:gap-5';
+        : 'grid-cols-2 sm:grid-cols-4 lg:grid-cols-5 gap-3.5 sm:gap-4';
 
   const cardHeightClass =
     effectiveTileSize === 'compact'
-      ? 'min-h-[136px] p-4'
+      ? 'min-h-[108px] p-3.5'
       : effectiveTileSize === 'large'
         ? 'min-h-[200px] p-6'
-        : 'min-h-[174px] p-5';
+        : 'min-h-[136px] p-4';
 
   return (
     <section aria-labelledby="favorites-heading" className="space-y-4">
@@ -174,13 +177,13 @@ export const FavoriteAppsGrid = memo(function FavoriteAppsGrid({
                       : 'border-white/[0.16]'
                   }`}
                   style={{
-                    backgroundImage: highContrast
+                    backgroundImage: simpleRendering
                       ? undefined
                       : `radial-gradient(ellipse 110% 90% at 88% 108%, ${app.accentHex}2E 0%, transparent 58%), linear-gradient(152deg, ${app.surfaceHex}EC 0%, rgba(11,14,22,0.82) 55%, rgba(6,8,14,0.92) 100%)`,
                   }}
                 >
                   {/* Specular top glass bevel */}
-                  {!highContrast && (
+                  {!simpleRendering && (
                     <span
                       aria-hidden="true"
                       className="pointer-events-none absolute inset-x-5 top-0 h-px bg-gradient-to-r from-transparent via-white/48 to-transparent"
@@ -188,7 +191,7 @@ export const FavoriteAppsGrid = memo(function FavoriteAppsGrid({
                   )}
 
                   {/* Rich Cinema Ambient Brand Studio Wash */}
-                  {!highContrast && (
+                  {!simpleRendering && (
                     <>
                       <span
                         aria-hidden="true"

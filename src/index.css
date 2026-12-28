@@ -843,3 +843,99 @@
     animation: none !important;
   }
 }
+
+/* MARSE STUDIO • TV home. A single restrained layer, clear reading distance, predictable focus. */
+[data-device-mode="tv"] .marse-tv-header {
+  background: #080c13e8;
+  border-bottom: 1px solid rgba(148, 173, 205, .18);
+}
+.marse-wordmark { display: inline-flex; align-items: center; gap: .65rem; letter-spacing: -.045em; }
+.marse-wordmark b { font-weight: 500; color: var(--marse-accent); }
+.marse-wordmark-emblem {
+  width: 2rem; height: 2rem; display: inline-grid; place-items: center;
+  font-family: var(--font-display); font-weight: 800; font-size: 1.15rem;
+  color: #080d16; background: var(--marse-accent); border-radius: .65rem;
+}
+[data-device-mode="tv"] .marse-nav-link[aria-current="page"] {
+  color: #111827; background: var(--marse-accent); font-weight: 650;
+}
+[data-device-mode="tv"] .marse-nav-link[aria-current="page"]:focus { color: #101725; }
+[data-device-mode="tv"] .marse-tv-main { padding-top: 1.2rem; }
+.marse-tv-hero {
+  background: linear-gradient(120deg, #121c2bdd 0%, #0c1522ad 60%, #14182bbd 100%);
+  border: 1px solid rgba(170, 197, 231, .20);
+  box-shadow: inset 0 1px 0 rgba(255,255,255,.09);
+}
+.marse-mode-chip {
+  font-size: 10px; font-weight: 700; letter-spacing: .13em; color: var(--marse-accent);
+  background: #111c2a; border: 1px solid rgba(170,197,231,.20); border-radius: 999px;
+  padding: .3rem .6rem; white-space: nowrap;
+}
+.marse-control-card {
+  background: #111b29ed; border: 1px solid rgba(170,197,231,.19);
+  min-height: 4.1rem;
+}
+.marse-control-card:hover { background: #1b2b40; }
+.marse-control-icon {
+  display: inline-grid; place-items: center; width: 2.45rem; height: 2.45rem;
+  border-radius: .8rem; color: var(--marse-accent); background: #26374c;
+}
+.marse-control-card[data-tv-id="dashboard-switcher"] {
+  border-color: var(--marse-accent); background: #172436;
+}
+.marse-recent-chip { background: #101c2a; border: 1px solid rgba(170,197,231,.17); }
+[data-device-mode="tv"] .marse-control-card:is(:focus, :focus-visible, [data-tv-focused="true"]),
+[data-device-mode="tv"] .marse-recent-chip:is(:focus, :focus-visible, [data-tv-focused="true"]) {
+  outline: 3px solid #fff !important; outline-offset: 3px;
+  background: #233a55; z-index: 20;
+}
+[data-device-mode="tv"] .marse-app-tile { border-radius: 1rem; }
+[data-device-mode="tv"] .marse-app-tile:focus { outline-offset: 3px; }
+
+/* Lite: no bitmap wallpaper decode, composited focus zoom, live ambilight or SVG animation.
+   Keep the same DOM actions and persistent settings as Studio mode. */
+.marse-speed-wallpaper {
+  background: linear-gradient(135deg, #101b2c 0%, #08101b 54%, #060910 100%);
+}
+[data-device-mode="tv"][data-tv-performance="speed"] :is(.marse-tv-hero,.marse-vision-modal,.marse-surface,.marse-glass,.marse-floating-nav,.marse-liquid-inset,.marse-app-tile) {
+  background: #101a28 !important; box-shadow: none !important;
+  backdrop-filter: none !important; -webkit-backdrop-filter: none !important;
+}
+[data-device-mode="tv"][data-tv-performance="speed"] :is(.marse-view-enter,.marse-stagger-item,.marse-modal-enter,.marse-qs-enter),
+[data-device-mode="tv"][data-tv-performance="speed"] [class*="mw-"] {
+  animation: none !important; will-change: auto !important;
+}
+[data-device-mode="tv"][data-tv-performance="speed"] :is(.tv-focusable,.tv-tile,.tv-tile-icon,.tv-tile-whisper,.tv-tile-accent-bar) {
+  transition: none !important; transform: none !important; will-change: auto !important;
+  backface-visibility: visible;
+}
+[data-device-mode="tv"][data-tv-performance="speed"] :is(.tv-tile-bloom,.tv-tile)::after {
+  opacity: 0 !important;
+}
+[data-device-mode="tv"][data-tv-performance="speed"] .tv-tile-bloom { display: none; }
+[data-device-mode="tv"][data-tv-performance="speed"] .marse-clock-luminous { text-shadow:none !important; }
+[data-device-mode="tv"][data-tv-performance="speed"] .tv-focusable:is(:focus, :focus-visible, [data-tv-focused="true"]) {
+  outline: 3px solid #fff !important; outline-offset: 2px;
+  box-shadow: none !important; border-color: #fff !important;
+}
+.marse-high-contrast [data-device-mode="tv"] :is(.marse-tv-hero,.marse-control-card,.marse-recent-chip) {
+  background: #080a0f !important; border-color: #d7dce5 !important;
+}
+
+@media (min-width: 640px) {
+  [data-device-mode="tv"] .marse-hero-wide {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 1.25rem;
+  }
+  [data-device-mode="tv"] .marse-hero-wide > :last-child { margin-block-start: 0; justify-content: flex-end; }
+  [data-device-mode="tv"] .marse-hero-wide > :first-child { flex: 1; min-width: 0; }
+  [data-device-mode="tv"] .marse-control-card { min-height: 3.6rem; }
+}
+@media (min-width: 640px) and (max-width: 1100px) {
+  [data-device-mode="tv"] .marse-control-card > svg { display: none; }
+  [data-device-mode="tv"] .marse-control-icon { width: 1.9rem; height: 1.9rem; border-radius: .6rem; }
+  [data-device-mode="tv"] .marse-control-icon > svg { width: 1rem; height: 1rem; }
+  [data-device-mode="tv"] .marse-control-card { gap: .45rem; }
+}

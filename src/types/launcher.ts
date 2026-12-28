@@ -123,6 +123,7 @@ export type WallpaperId =
 
 export type TileSize = 'compact' | 'standard' | 'large';
 
+export type TvPerformanceMode = 'auto' | 'speed' | 'quality';
 export type FontScale = 'normal' | 'large' | 'xlarge';
 
 export type NavTab = 'home' | 'apps' | 'optimize' | 'appearance';
@@ -138,6 +139,7 @@ export interface LauncherSettings {
   showClockHero: boolean;
   showWidgets: boolean;
   showRemoteHints: boolean;
+  tvPerformanceMode: TvPerformanceMode;
   updateRepo: string;
   deviceModePreference: DeviceModePreference;
   phoneLayout: PhoneLayoutMode;

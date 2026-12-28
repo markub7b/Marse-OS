@@ -7,6 +7,10 @@ val marseVersionCode = (project.findProperty("marseVersionCode") as String?)?.to
 val marseVersionName = (project.findProperty("marseVersionName") as String?) ?: "1.0.0"
 val marseGithubRepo = (project.findProperty("marseGithubRepo") as String?) ?: ""
 
+val releaseStoreFile = providers.environmentVariable("MARSE_SIGNING_STORE_FILE").orNull
+val releasePassword = providers.environmentVariable("MARSE_SIGNING_PASSWORD").orNull
+val hasReleaseSigning = !releaseStoreFile.isNullOrBlank() && !releasePassword.isNullOrBlank()
+
 android {
     namespace = "os.marse.launcher"
     compileSdk = 34
@@ -30,23 +34,25 @@ android {
     }
 
     signingConfigs {
-        create("marse") {
-            storeFile = file("marse-signing.p12")
-            storeType = "PKCS12"
-            storePassword = (project.findProperty("marseStorePassword") as String?) ?: "marseos2026"
-            keyAlias = (project.findProperty("marseKeyAlias") as String?) ?: "marseos"
-            keyPassword = (project.findProperty("marseKeyPassword") as String?) ?: "marseos2026"
-            enableV1Signing = true
-            enableV2Signing = true
+        if (hasReleaseSigning) {
+            create("marseRelease") {
+                storeFile = file(releaseStoreFile!!)
+                storeType = "PKCS12"
+                storePassword = releasePassword!!
+                keyAlias = "marse-release"
+                keyPassword = releasePassword
+                enableV1Signing = true
+                enableV2Signing = true
+            }
         }
     }
 
     buildTypes {
         getByName("debug") {
-            signingConfig = signingConfigs.getByName("marse")
+            signingConfig = signingConfigs.getByName("debug")
         }
         getByName("release") {
-            signingConfig = signingConfigs.getByName("marse")
+            if (hasReleaseSigning) signingConfig = signingConfigs.getByName("marseRelease")
             isMinifyEnabled = false
             proguardFiles(
                 getDefaultProguardFile("proguard-android-optimize.txt"),
@@ -65,6 +71,11 @@ android {
     }
 }
 
+tasks.matching { it.name == "packageRelease" }.configureEach {
+    doFirst {
+        check(hasReleaseSigning) { "Release signing credentials are required. Configure MARSE_SIGNING_STORE_FILE and MARSE_SIGNING_PASSWORD." }
+    }
+}
 dependencies {
     implementation("androidx.core:core-ktx:1.13.1")
     implementation("androidx.appcompat:appcompat:1.7.0")

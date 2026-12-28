@@ -44,6 +44,7 @@ export interface NativeAndroidBridge {
   cancelSettingsKeyCapture?(): boolean;
   clearCustomSettingsKey?(): boolean;
   getSystemHealthJson?(): string;
+  getLauncherMemoryJson?(): string;
   getManageablePackagesJson?(): string;
   getRunningProcessesJson?(host: string, port: number, requestId: string): void;
   stopProcessViaAdb?(packageId: string, host: string, port: number, requestId: string): void;

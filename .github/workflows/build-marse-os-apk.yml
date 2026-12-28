@@ -15,6 +15,8 @@ jobs:
     steps:
       - name: Checkout repository
         uses: actions/checkout@v4
+        with:
+          persist-credentials: false
 
       - name: Setup Node.js
         uses: actions/setup-node@v4
@@ -23,7 +25,9 @@ jobs:
 
       - name: Build Marse OS web UI
         run: |
-          npm install --legacy-peer-deps
+          npm ci --legacy-peer-deps
+          npm run lint
+          npx --no-install tsx --test src/logic/*.test.ts
           npm run build
 
       - name: Bundle web UI into Android TV assets
@@ -38,9 +42,15 @@ jobs:
           distribution: "temurin"
           java-version: "17"
 
-      - name: Verify permanent signing keystore
+      - name: Restore protected release signing key
+        env:
+          MARSE_SIGNING_KEY_B64: ${{ secrets.MARSE_SIGNING_KEY_B64 }}
+          MARSE_SIGNING_PASSWORD: ${{ secrets.MARSE_SIGNING_PASSWORD }}
         run: |
-          keytool -list -keystore android-tv/app/marse-signing.p12 -storetype PKCS12 -storepass marseos2026
+          test -n "$MARSE_SIGNING_KEY_B64" && test -n "$MARSE_SIGNING_PASSWORD"
+          umask 077
+          printf '%s' "$MARSE_SIGNING_KEY_B64" | base64 --decode > "$RUNNER_TEMP/marse-release.p12"
+          keytool -list -keystore "$RUNNER_TEMP/marse-release.p12" -storetype PKCS12 -storepass:env MARSE_SIGNING_PASSWORD -alias marse-release >/dev/null
 
       - name: Setup Gradle
         uses: gradle/actions/setup-gradle@v4
@@ -49,12 +59,23 @@ jobs:
 
       - name: Build versioned Marse OS Android APK
         working-directory: android-tv
+        env:
+          MARSE_SIGNING_STORE_FILE: ${{ runner.temp }}/marse-release.p12
+          MARSE_SIGNING_PASSWORD: ${{ secrets.MARSE_SIGNING_PASSWORD }}
         run: |
           VERSION_CODE=$((100 + ${{ github.run_number }}))
           gradle assembleRelease --no-daemon \
             -PmarseVersionCode=${VERSION_CODE} \
             -PmarseVersionName=1.0.${{ github.run_number }} \
             -PmarseGithubRepo=${{ github.repository }}
+
+      - name: Verify release signature
+        run: |
+          APK=android-tv/app/build/outputs/apk/release/app-release.apk
+          test -f "$APK"
+          EXPECTED=$(tr -d '[:space:]' < android-tv/signing-certificate.sha256)
+          ACTUAL=$("$ANDROID_HOME/build-tools/34.0.0/apksigner" verify --print-certs "$APK" | sed -n 's/^Signer #1 certificate SHA-256 digest: //p' | head -n 1)
+          test "$ACTUAL" = "$EXPECTED" || { echo 'Unexpected release signing certificate'; exit 1; }
 
       - name: Prepare APK artifact and update manifest
         run: |
@@ -89,6 +110,7 @@ jobs:
           body: |
             Automatické vydanie **Marse OS v1.0.${{ github.run_number }}** pre Android TV a Android telefón.
             Aplikácia Marse OS si túto aktualizáciu stiahne a nainštaluje priamo cez **Vzhľad -> Aktualizácie**.
+            Ak prechádzate z verzie so starým podpisom, zálohujte nastavenia, obnovte systémový launcher TV, odinštalujte starú aplikáciu a nainštalujte tento APK. Ďalšie aktualizácie už fungujú bežne.
           files: |
             apk-output/MarseOS-AndroidTV.apk
             apk-output/marse-latest.json

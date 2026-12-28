@@ -1,4 +1,4 @@
-import { useEffect } from 'react';
+import { useEffect, useMemo } from 'react';
 import {
   Accessibility,
   Bluetooth,
@@ -98,7 +98,7 @@ export function TvQuickSettingsPanel({
   onToggleMute,
   onFeedback,
 }: TvQuickSettingsPanelProps) {
-  const tvInputs: TvInputSource[] = getNativeTvInputs();
+  const tvInputs: TvInputSource[] = useMemo(() => getNativeTvInputs(), []);
 
   useEffect(() => {
     window.requestAnimationFrame(() => {

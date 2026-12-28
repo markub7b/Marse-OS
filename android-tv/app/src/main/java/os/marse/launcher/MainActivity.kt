@@ -2541,6 +2541,24 @@ class MarseAndroidBridge(
         return MainActivity.openTvSettingsSection(context, "storage")
     }
 
+    // Lightweight home-screen telemetry; never scan folders or installed packages here.
+    @JavascriptInterface
+    fun getLauncherMemoryJson(): String {
+        return try {
+            val manager = context.getSystemService(Context.ACTIVITY_SERVICE) as? ActivityManager
+                ?: return "{}"
+            val memory = ActivityManager.MemoryInfo()
+            manager.getMemoryInfo(memory)
+            JSONObject().apply {
+                put("totalRamMb", (memory.totalMem / (1024L * 1024L)).toInt())
+                put("availRamMb", (memory.availMem / (1024L * 1024L)).toInt())
+                put("lowRamDevice", manager.isLowRamDevice)
+            }.toString()
+        } catch (_: Exception) {
+            "{}"
+        }
+    }
+
     @JavascriptInterface
     @Suppress("DEPRECATION")
     fun getSystemHealthJson(): String {

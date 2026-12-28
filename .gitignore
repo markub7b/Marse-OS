@@ -6,3 +6,15 @@ coverage/
 *.log
 .env*
 !.env.example
+
+# Android build outputs and private signing files
+/.idea/
+/android-tv/.idea/
+/android-tv/.gradle/
+/android-tv/local.properties
+/android-tv/app/src/main/assets/
+/android-tv/app/build/
+/android-tv/build/
+*.p12
+*.jks
+*.keystore

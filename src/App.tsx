@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Download, Eye, Power, RotateCcw, Zap } from 'lucide-react';
 import { WALLPAPER_ASSETS } from './data/catalog';
 import {
@@ -10,7 +10,9 @@ import {
   parseNativeAppsJson,
 } from './logic/androidBridge';
 import { resolveDeviceMode } from './logic/deviceMode';
-import { readSystemHealth, triggerNativeTvStandbyNow } from './logic/systemTools';
+import { triggerNativeTvStandbyNow } from './logic/systemTools';
+import { readLauncherMemory, resolveTvSpeedMode, cycleTvPerformanceMode } from './logic/tvPerformance';
+import { TvHomeControlDeck, TvRecentRail } from './components/TvHomeControlDeck';
 import {
   fetchLatestGithubRelease,
   isNewerVersion,
@@ -68,7 +70,7 @@ import { MarseBootSplash } from './components/MarseBootSplash';
 import { QuickOptimizeModal } from './components/QuickOptimizeModal';
 import { TvQuickSettingsPanel } from './components/TvQuickSettingsPanel';
 import { syncNativeVolumeIfAvailable } from './logic/androidBridge';
-import { SystemOptimizerView } from './components/SystemOptimizerView';
+const SystemOptimizerView = lazy(() => import('./components/SystemOptimizerView').then((module) => ({ default: module.SystemOptimizerView })));
 import { TopBar } from './components/TopBar';
 import { TvFocusCursor } from './components/TvFocusCursor';
 import { WeatherGlyph } from './components/WeatherGlyph';
@@ -194,14 +196,11 @@ export default function App() {
   const [lastNativeAppPkg, setLastNativeAppPkg] = useState<string | null>(() =>
     getLastActiveAppPackage()
   );
-  const [homeRamPercent, setHomeRamPercent] = useState<number>(() => {
-    const h = readSystemHealth();
-    return Math.min(100, Math.round((h.usedRamMb / Math.max(1, h.totalRamMb)) * 100));
-  });
-  const [homeRamFreeMb, setHomeRamFreeMb] = useState<number>(() => {
-    const h = readSystemHealth();
-    return Math.max(0, Math.round(h.totalRamMb - h.usedRamMb));
-  });
+  const [launcherMemory, setLauncherMemory] = useState(readLauncherMemory);
+  const homeRamPercent = launcherMemory
+    ? Math.max(0, Math.min(100, Math.round((1 - launcherMemory.availRamMb / launcherMemory.totalRamMb) * 100)))
+    : 0;
+  const homeRamFreeMb = launcherMemory?.availRamMb ?? 0;
   const [now, setNow] = useState(() => new Date());
   const [splashRunId, setSplashRunId] = useState(1);
   const [splashVisible, setSplashVisible] = useState<boolean>(() => {
@@ -243,10 +242,13 @@ export default function App() {
 
   const handleQuickOptimizeComplete = useCallback(
     (res: { ramTotalMb: number; ramAfterAvailMb: number; freedRamMb: number }) => {
-      setHomeRamPercent(
-        Math.min(100, Math.round(((res.ramTotalMb - res.ramAfterAvailMb) / res.ramTotalMb) * 100))
-      );
-      setHomeRamFreeMb(Math.max(0, Math.round(res.ramAfterAvailMb)));
+      if (res.ramTotalMb > 0) {
+        setLauncherMemory((prev) => ({
+          totalRamMb: Math.round(res.ramTotalMb),
+          availRamMb: Math.max(0, Math.min(res.ramTotalMb, Math.round(res.ramAfterAvailMb))),
+          lowRamDevice: prev?.lowRamDevice ?? false,
+        }));
+      }
       showToast(
         res.freedRamMb > 0 ? `Optimalizované (+${res.freedRamMb} MB RAM)` : 'Televízor je optimalizovaný'
       );
@@ -289,9 +291,16 @@ export default function App() {
     ]
   );
 
+  const tvSpeedMode = deviceMode === 'tv' && resolveTvSpeedMode(
+    state.settings.tvPerformanceMode,
+    launcherMemory,
+    typeof window.matchMedia === 'function' && window.matchMedia('(prefers-reduced-motion: reduce)').matches,
+  );
+  const effectiveShowSeconds = state.settings.showSeconds && !tvSpeedMode;
+
   // Replay Marse OS intro animation ONLY on TV after true power-off/standby (never on phone or Home from YouTube)
   useEffect(() => {
-    if (deviceMode !== 'tv') {
+    if (deviceMode !== 'tv' || tvSpeedMode) {
       setSplashVisible(false);
       return;
     }
@@ -315,7 +324,7 @@ export default function App() {
       window.removeEventListener('marse-wake-splash', onNativeWake);
       document.removeEventListener('visibilitychange', onVisibilityForWake);
     };
-  }, [deviceMode, triggerWakeSplash]);
+  }, [deviceMode, triggerWakeSplash, tvSpeedMode]);
 
   // Open Apple tvOS-style Quick Settings side panel when the TV remote Gear/Settings button is pressed
   useEffect(() => {
@@ -389,12 +398,19 @@ export default function App() {
   // Live clock tick
   useEffect(() => {
     const needsFineTick =
-      state.settings.showSeconds ||
-      (deviceMode === 'tv' && state.widgets.some((w) => w.type === 'worldClock'));
+      effectiveShowSeconds ||
+      (!tvSpeedMode && deviceMode === 'tv' && state.widgets.some((w) => w.type === 'worldClock'));
     const intervalMs = needsFineTick ? 1000 : 15000;
-    const id = window.setInterval(() => setNow(new Date()), intervalMs);
-    return () => window.clearInterval(id);
-  }, [deviceMode, state.settings.showSeconds, state.widgets]);
+    const refresh = () => {
+      if (document.visibilityState === 'visible') setNow(new Date());
+    };
+    const id = window.setInterval(refresh, intervalMs);
+    document.addEventListener('visibilitychange', refresh);
+    return () => {
+      window.clearInterval(id);
+      document.removeEventListener('visibilitychange', refresh);
+    };
+  }, [deviceMode, effectiveShowSeconds, state.widgets, tvSpeedMode]);
 
   // Live automatic geolocation + Open-Meteo weather (refreshes on city switch and every 25 min)
   const tvWeatherCityId = useMemo(() => {
@@ -452,9 +468,11 @@ export default function App() {
       }
       healthTimer = window.setTimeout(() => {
         healthTimer = null;
-        const h = readSystemHealth();
-        const nextPct = Math.min(100, Math.round((h.usedRamMb / Math.max(1, h.totalRamMb)) * 100));
-        setHomeRamPercent((prev) => (prev === nextPct ? prev : nextPct));
+        const next = readLauncherMemory();
+        if (next) setLauncherMemory((prev) =>
+          prev?.totalRamMb === next.totalRamMb && prev.availRamMb === next.availRamMb && prev.lowRamDevice === next.lowRamDevice
+            ? prev : next);
+
       }, 220);
     };
     const onVisibility = () => {
@@ -674,7 +692,7 @@ export default function App() {
           if (nextEl) {
             e.preventDefault();
             nextEl.focus({ preventScroll: true });
-            const scrollBehavior: ScrollBehavior = e.repeat ? 'auto' : 'smooth';
+            const scrollBehavior: ScrollBehavior = tvSpeedMode || e.repeat ? 'auto' : 'smooth';
 
             if (activeModal) {
               const scrollContainer = nextEl.closest<HTMLElement>(
@@ -712,7 +730,7 @@ export default function App() {
 
     window.addEventListener('keydown', handleKeyDown);
     return () => window.removeEventListener('keydown', handleKeyDown);
-  }, [activeTab, customModalOpen, deviceMode, editMode, launchedApp, phoneView, pickerMode, quickOptimizeOpen, quickSettingsOpen, screenOffReason]);
+  }, [activeTab, customModalOpen, deviceMode, editMode, launchedApp, phoneView, pickerMode, quickOptimizeOpen, quickSettingsOpen, screenOffReason, tvSpeedMode]);
 
   // Ensure TV always has an active focused item on initial mount for instant D-pad control
   useEffect(() => {
@@ -973,23 +991,43 @@ export default function App() {
     []
   );
 
-  const timeString = formatClock(now, state.settings.clock24h, state.settings.showSeconds);
+  const timeString = useMemo(() => formatClock(now, state.settings.clock24h, effectiveShowSeconds), [now, state.settings.clock24h, effectiveShowSeconds]);
   const dateString = formatSlovakDate(now);
   const greeting = getGreeting(now.getHours());
   const isNight = now.getHours() >= 19 || now.getHours() < 6;
 
   const resumeApp = useMemo(() => {
     if (lastNativeAppPkg) {
-      const nativeMatch = tvAllApps.find((a) => a.packageId === lastNativeAppPkg);
+      const nativeMatch = tvAllApps.find((a) => a.packageId === lastNativeAppPkg && !hiddenAppIdSet.has(a.id));
       if (nativeMatch) return nativeMatch;
     }
-    const recentId = state.recentAppIds[0];
-    if (recentId) {
-      const recentMatch = tvAllApps.find((a) => a.id === recentId);
+    for (const recentId of state.recentAppIds) {
+      const recentMatch = tvAllApps.find((a) => a.id === recentId && !hiddenAppIdSet.has(a.id));
       if (recentMatch) return recentMatch;
     }
     return null;
-  }, [lastNativeAppPkg, state.recentAppIds, tvAllApps]);
+  }, [lastNativeAppPkg, state.recentAppIds, tvAllApps, hiddenAppIdSet]);
+
+  const dashboardRecentApps = useMemo(() => {
+    const lookup = new Map(tvAllApps.map((app) => [app.id, app]));
+    return [...new Set(state.recentAppIds)]
+      .filter((id) => !hiddenAppIdSet.has(id))
+      .map((id) => lookup.get(id))
+      .filter((app): app is AppItem => Boolean(app))
+      .slice(0, 5);
+  }, [state.recentAppIds, tvAllApps, hiddenAppIdSet]);
+
+  const handleOpenLauncherSwitcher = useCallback(() => {
+    setQuickSettingsOpen(false);
+    handleTabChange('appearance');
+    restoreTvFocus(['[data-tv-id="launcher-switch-adb-btn"]', '[data-tv-id="force-default-adb-safe-btn"]']);
+  }, [handleTabChange, restoreTvFocus]);
+
+  const handleCyclePerformance = useCallback(() => {
+    setState((prev) => updateSettings(prev, {
+      tvPerformanceMode: cycleTvPerformanceMode(prev.settings.tvPerformanceMode),
+    }));
+  }, []);
 
   const initialAmbientHex = tvFavoriteApps[0]?.accentHex ?? null;
 
@@ -997,6 +1035,7 @@ export default function App() {
     <div
       data-device-mode={deviceMode}
       data-wallpaper={state.settings.wallpaper}
+      data-tv-performance={tvSpeedMode ? 'speed' : 'quality'}
       data-senior-mode={state.settings.seniorMode ? 'true' : 'false'}
       className="relative min-h-screen flex flex-col bg-[#050609] text-zinc-100 overflow-x-hidden"
     >
@@ -1006,7 +1045,7 @@ export default function App() {
         className="fixed inset-0 z-0 pointer-events-none"
         style={{ contain: 'strict', transform: 'translate3d(0, 0, 0)' }}
       >
-        {activeWallpaperUrl && !state.settings.highContrast ? (
+        {activeWallpaperUrl && !state.settings.highContrast && !tvSpeedMode ? (
           <>
             <img
               src={activeWallpaperUrl}
@@ -1019,11 +1058,11 @@ export default function App() {
             <div className="absolute inset-0 bg-gradient-to-r from-[#05060b]/64 via-[#05060b]/10 to-transparent" />
           </>
         ) : (
-          <div className="w-full h-full bg-[#050609]" />
+          <div className={tvSpeedMode && !state.settings.highContrast ? 'marse-speed-wallpaper w-full h-full' : 'w-full h-full bg-[#050609]'} />
         )}
 
         {/* Living Ambilight Cinema Aura (updated directly by TvFocusCursor without App re-renders) */}
-        {deviceMode === 'tv' && !state.settings.highContrast && (
+        {deviceMode === 'tv' && !state.settings.highContrast && !tvSpeedMode && (
           <div
             data-testid="tv-ambilight-layer"
             className="marse-ambilight absolute inset-0"
@@ -1105,7 +1144,7 @@ export default function App() {
         />
       ) : (
         <>
-          <TvFocusCursor highContrast={state.settings.highContrast} />
+          <TvFocusCursor highContrast={state.settings.highContrast || tvSpeedMode} />
           <TopBar
             activeTab={activeTab}
             onTabChange={handleTabChange}
@@ -1136,7 +1175,7 @@ export default function App() {
 
           <main
             key={activeTab}
-            className="marse-view-enter relative z-10 flex-1 w-full max-w-[1440px] mx-auto px-4 sm:px-10 lg:px-16 py-5 sm:py-8 space-y-10"
+            className="marse-tv-main marse-view-enter relative z-10 flex-1 w-full max-w-[1440px] mx-auto px-4 sm:px-10 lg:px-16 py-4 space-y-4"
           >
             {activeTab === 'home' && (
               <>
@@ -1144,9 +1183,9 @@ export default function App() {
                 {state.settings.showClockHero && (
                   <section
                     aria-label="Aktuálny čas, počasie a rýchly panel"
-                    className="grid grid-cols-1 lg:grid-cols-12 gap-7 items-end pt-3 pb-3"
+                    className="marse-tv-hero grid grid-cols-1 sm:grid-cols-12 gap-4 items-center p-4 sm:p-5 rounded-[26px]"
                   >
-                    <div className="lg:col-span-7 space-y-5">
+                    <div className={resumeApp && !editMode ? 'sm:col-span-7 space-y-3' : 'sm:col-span-12 marse-hero-wide space-y-3'}>
                       <div className="space-y-3">
                         <p
                           data-testid="tv-hero-weather"
@@ -1159,8 +1198,8 @@ export default function App() {
                           <span className="text-white font-medium">{liveWeather.name}</span>
                         </p>
 
-                        <div className="flex flex-wrap items-center gap-x-6 gap-y-3">
-                          <h1 className="marse-clock-luminous font-display text-[68px] sm:text-[98px] lg:text-[112px] font-medium tracking-[-0.055em] text-white tabular-nums leading-[0.86]">
+                        <div className="flex flex-wrap items-center gap-x-5 gap-y-2">
+                          <h1 className="marse-clock-luminous font-display text-[48px] sm:text-[58px] lg:text-[74px] font-medium tracking-[-0.055em] text-white tabular-nums leading-[0.86]">
                             {timeString}
                           </h1>
 
@@ -1184,7 +1223,7 @@ export default function App() {
                         </div>
 
                         {/* Minimalist zero-pill 3-day forecast horizon strip */}
-                        {liveWeather.dailyForecast.length > 0 && (
+                        {!tvSpeedMode && liveWeather.dailyForecast.length > 0 && (
                           <div
                             aria-label="Predpoveď počasia na 3 dni"
                             className="flex flex-wrap items-center gap-x-5 gap-y-1.5 pt-2.5 border-t border-white/[0.11] max-w-fit"
@@ -1238,7 +1277,7 @@ export default function App() {
                                 <Zap className="w-3.5 h-3.5 shrink-0 text-emerald-300" aria-hidden="true" />
                                 <span>Zrýchliť TV</span>
                                 <span className="text-zinc-400 font-mono tabular-nums">
-                                  · {homeRamPercent} % RAM
+                                  · {launcherMemory ? `${homeRamPercent} % RAM` : 'RAM –'}
                                 </span>
                               </button>
                             )}
@@ -1270,7 +1309,7 @@ export default function App() {
 
                     {/* Sculpted Cinema Liquid Glass Return & RAM Arc Gauge Cards */}
                     {!editMode && resumeApp && (
-                      <div className="lg:col-span-5 flex flex-col gap-3">
+                      <div className="sm:col-span-5 flex flex-col gap-2">
                         <button
                           type="button"
                           data-tv-id="hero-resume-app-btn"
@@ -1278,7 +1317,7 @@ export default function App() {
                           data-testid="tv-hero-resume-app"
                           onClick={() => handleLaunchApp(resumeApp)}
                           aria-label={`Vrátiť sa do aplikácie ${resumeApp.name}`}
-                          className="tv-focusable marse-resume-card marse-surface relative w-full p-5 rounded-[26px] flex items-center gap-4 text-left overflow-hidden"
+                          className="tv-focusable marse-resume-card marse-surface relative w-full p-3.5 rounded-[19px] flex items-center gap-3 text-left overflow-hidden"
                           style={{
                             backgroundImage: state.settings.highContrast
                               ? undefined
@@ -1320,7 +1359,7 @@ export default function App() {
                           data-tv-id="home-optimize-btn"
                           data-tv-accent="#34D399"
                           onClick={() => setQuickOptimizeOpen(true)}
-                          className="tv-focusable marse-speed-card marse-surface relative w-full px-5 py-4 rounded-[24px] flex items-center justify-between gap-3 text-left overflow-hidden"
+                          className="tv-focusable marse-speed-card marse-surface relative w-full px-3.5 py-2.5 rounded-[20px] flex items-center justify-between gap-3 text-left overflow-hidden"
                           style={{
                             backgroundImage: state.settings.highContrast
                               ? undefined
@@ -1342,7 +1381,7 @@ export default function App() {
                                 Zrýchliť TV
                               </span>
                               <span className="marse-card-sub block text-xs text-zinc-300/80 tabular-nums truncate">
-                                {homeRamFreeMb >= 1024
+                                {!launcherMemory ? 'RAM –' : homeRamFreeMb >= 1024
                                   ? `Voľných ${(homeRamFreeMb / 1024).toFixed(1).replace('.', ',')} GB RAM`
                                   : `Voľných ${homeRamFreeMb} MB RAM`}
                               </span>
@@ -1380,7 +1419,7 @@ export default function App() {
                                 />
                               </svg>
                               <span className="marse-card-title absolute text-[11px] font-mono font-semibold text-white tabular-nums">
-                                {homeRamPercent}%
+                                {launcherMemory ? `${homeRamPercent}%` : '–'}
                               </span>
                             </span>
                           </span>
@@ -1388,6 +1427,17 @@ export default function App() {
                       </div>
                     )}
                   </section>
+                )}
+
+                {!editMode && (
+                  <TvHomeControlDeck
+                    performanceMode={state.settings.tvPerformanceMode}
+                    speedMode={tvSpeedMode}
+                    onCyclePerformance={handleCyclePerformance}
+                    onOpenLauncherSwitcher={handleOpenLauncherSwitcher}
+                    onOpenApps={() => handleTabChange('apps')}
+                    onQuickSettings={() => window.dispatchEvent(new CustomEvent('marse-open-quick-settings'))}
+                  />
                 )}
 
                 {/* Favorite Apps Front-and-Center (Widescreen Cinema Posters) */}
@@ -1399,11 +1449,14 @@ export default function App() {
                   editMode={editMode}
                   seniorMode={state.settings.seniorMode}
                   highContrast={state.settings.highContrast}
+                  speedMode={tvSpeedMode}
                   onLaunchApp={handleLaunchApp}
                   onOpenAddApp={handleOpenAddApp}
                   onMoveApp={handleMoveTvApp}
                   onRemoveApp={handleRemoveTvApp}
                 />
+
+                {!editMode && <TvRecentRail apps={dashboardRecentApps} onLaunchApp={handleLaunchApp} />}
 
                 {/* Interactive Home Widgets & TV Controls */}
                 {state.settings.showWidgets && (
@@ -1445,7 +1498,9 @@ export default function App() {
             )}
 
             {activeTab === 'optimize' && (
-              <SystemOptimizerView onShowToast={showToast} />
+              <Suspense fallback={<div className="marse-surface rounded-2xl p-6 text-zinc-300">Načítavam údržbu…</div>}>
+                <SystemOptimizerView onShowToast={showToast} />
+              </Suspense>
             )}
 
             {activeTab === 'appearance' && (
@@ -1625,7 +1680,7 @@ export default function App() {
       )}
 
       {/* Cinematic Startup & Standby-Wake Intro (TV only) */}
-      {deviceMode === 'tv' && splashVisible && (
+      {deviceMode === 'tv' && splashVisible && !tvSpeedMode && (
         <MarseBootSplash key={splashRunId} onDone={handleSplashDone} />
       )}
     </div>

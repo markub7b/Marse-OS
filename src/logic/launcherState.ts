@@ -59,6 +59,7 @@ export function createDefaultSettings(): LauncherSettings {
     showClockHero: true,
     showWidgets: true,
     showRemoteHints: true,
+    tvPerformanceMode: 'auto',
     updateRepo: '',
     deviceModePreference: 'auto',
     phoneLayout: 'list',
@@ -682,6 +683,7 @@ export function deserializeState(raw: string | null): LauncherState {
       ...defaults.settings,
       ...rawSettings,
       iconShape: validIconShape,
+      tvPerformanceMode: rawSettings.tvPerformanceMode === 'speed' || rawSettings.tvPerformanceMode === 'quality' ? rawSettings.tvPerformanceMode : 'auto',
       showIconLabels:
         typeof rawSettings.showIconLabels === 'boolean' ? rawSettings.showIconLabels : true,
       privacyPin: validPin,
