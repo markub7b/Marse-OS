@@ -306,7 +306,7 @@ class MarseHomeAccessibilityService : AccessibilityService() {
         // Intercept TV remote Settings / Gear / TCL 4077 button globally (even over Magio TV & YouTube!)
         if (isSettingsTriggerKey(this, event.keyCode, event.scanCode)) {
             if (event.action == KeyEvent.ACTION_DOWN && event.repeatCount == 0) {
-                toggleQuickSettingsOverlay(this)
+                if (!MainActivity.showHomeControls()) toggleQuickSettingsOverlay(this)
             }
             return true
         }
@@ -459,7 +459,7 @@ class MarseHomeAccessibilityService : AccessibilityService() {
         val focused = GradientDrawable().apply {
             shape = GradientDrawable.RECTANGLE
             cornerRadius = dpToPx(14).toFloat()
-            setColor(Color.argb(46, 255, 255, 255))
+            setColor(Color.parseColor("#264958"))
             setStroke(dpToPx(2), Color.argb(245, 255, 255, 255))
         }
         val normal = GradientDrawable().apply {
@@ -486,7 +486,7 @@ class MarseHomeAccessibilityService : AccessibilityService() {
         val normal = GradientDrawable().apply {
             shape = GradientDrawable.RECTANGLE
             cornerRadius = dpToPx(99).toFloat()
-            setColor(Color.argb(235, 248, 250, 252))
+            setColor(Color.parseColor("#9BE9FF"))
         }
         return StateListDrawable().apply {
             addState(intArrayOf(android.R.attr.state_focused), focused)
@@ -565,7 +565,7 @@ class MarseHomeAccessibilityService : AccessibilityService() {
 
         val panelBg = GradientDrawable(
             GradientDrawable.Orientation.TOP_BOTTOM,
-            intArrayOf(Color.argb(242, 22, 27, 38), Color.argb(248, 8, 10, 16))
+            intArrayOf(Color.parseColor("#173744"), Color.parseColor("#081118"))
         ).apply {
             cornerRadius = dpToPx(24).toFloat()
             setStroke(dpToPx(1), Color.argb(56, 255, 255, 255))
@@ -593,7 +593,7 @@ class MarseHomeAccessibilityService : AccessibilityService() {
             typeface = Typeface.create("sans-serif-medium", Typeface.NORMAL)
         }
         val subHeader = TextView(this).apply {
-            text = "Marse OS · Rýchly panel nad aplikáciou"
+            text = "MARSE OS   ·   NOVA"
             setTextColor(Color.argb(165, 186, 198, 214))
             textSize = 12f
             setPadding(0, dpToPx(2), 0, dpToPx(14))
@@ -709,6 +709,10 @@ class MarseHomeAccessibilityService : AccessibilityService() {
             orientation = LinearLayout.VERTICAL
         }
 
+        addOverlayActionRow(list, "Tichý večer", "Znížiť hlasitosť najviac na 20 %") {
+            val current = readVolumePercent()
+            if (current > 20) adjustVolumeStep(20 - current)
+        }
         val sections = listOf(
             Triple("wifi", "Wi-Fi a sieť", "Pripojenie a Ethernet"),
             Triple("bluetooth", "Bluetooth a ovládače", "Párovanie príslušenstva"),

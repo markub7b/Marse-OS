@@ -9,6 +9,9 @@ export interface NativeAndroidBridge {
   isNativeLauncher(): boolean;
   getDeviceType?(): string;
   shouldPlayTvSplash?(): boolean;
+  isWakeVideoEnabled?(): boolean;
+  setWakeVideoEnabled?(enabled: boolean): void;
+  previewWakeVideo?(): void;
   getInstalledAppsJson(): string;
   launchApp(packageId: string): boolean;
   openSystemSettings(): boolean;

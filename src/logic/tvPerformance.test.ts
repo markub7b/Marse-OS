@@ -28,3 +28,10 @@ test('legacy settings migrate and invalid performance preference is discarded', 
   assert.equal(deserializeState(serializeState(updateSettings(state, {tvPerformanceMode:'speed'}))).settings.tvPerformanceMode, 'speed');
   assert.equal(deserializeState(JSON.stringify({...state, settings: {...state.settings, tvPerformanceMode: 'invalid'}})).settings.tvPerformanceMode, 'auto');
 });
+
+test('evening tint persists and rejects malformed preferences', () => {
+  const state = createInitialState();
+  assert.equal(state.settings.eveningMode, false);
+  assert.equal(deserializeState(serializeState(updateSettings(state, { eveningMode: true }))).settings.eveningMode, true);
+  assert.equal(deserializeState(JSON.stringify({...state, settings: { eveningMode: 'false' }})).settings.eveningMode, false);
+});

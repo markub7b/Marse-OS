@@ -414,11 +414,14 @@ class MainActivity : AppCompatActivity() {
         splashHandler.postDelayed(r, 1700L)
     }
 
-    private fun playNativeTvIntroVideo() {
+    fun previewWakeVideo() = runOnUiThread { playNativeTvIntroVideo(preview = true) }
+
+    private fun playNativeTvIntroVideo(preview: Boolean = false) {
+        if (!preview && !getSharedPreferences("nova", MODE_PRIVATE).getBoolean("wakeVideo", true)) return
         if (!isTvHardware || !::rootContainer.isInitialized) return
         val nowMs = SystemClock.elapsedRealtime()
         // Prevent double-triggering from back-to-back wake + onResume events
-        if (introPlaying || (lastIntroStartedAtMs > 0L && nowMs - lastIntroStartedAtMs < 6000L)) {
+        if (introPlaying || (!preview && lastIntroStartedAtMs > 0L && nowMs - lastIntroStartedAtMs < 6000L)) {
             return
         }
         lastIntroStartedAtMs = nowMs
@@ -542,10 +545,6 @@ class MainActivity : AppCompatActivity() {
 
     fun consumePendingTvSplash(): Boolean {
         // Native Android TV overlay handles intro video playback directly (zero WebView <video> lag)
-        if (isTvHardware) {
-            pendingTvSplash = false
-            return false
-        }
         return false
     }
 
@@ -839,6 +838,7 @@ class MainActivity : AppCompatActivity() {
     }
 
     override fun onPause() {
+        if (resumedHome?.get() === this) resumedHome = null
         if (::webView.isInitialized) {
             try {
                 webView.onPause()
@@ -852,6 +852,7 @@ class MainActivity : AppCompatActivity() {
 
     override fun onResume() {
         super.onResume()
+        resumedHome = java.lang.ref.WeakReference(this)
         if (::webView.isInitialized) {
             try {
                 webView.onResume()
@@ -932,7 +933,8 @@ class MainActivity : AppCompatActivity() {
         ) {
             MarseHomeAccessibilityService.recordLastRemoteKey(this, event.keyCode, event.scanCode)
         }
-        if (isTvHardware && MarseHomeAccessibilityService.isSettingsTriggerKey(this, event.keyCode, event.scanCode)) {
+        if (isTvHardware && (event.keyCode == KeyEvent.KEYCODE_MENU ||
+                MarseHomeAccessibilityService.isSettingsTriggerKey(this, event.keyCode, event.scanCode))) {
             if (event.action == KeyEvent.ACTION_DOWN && event.repeatCount == 0) {
                 dispatchOpenQuickSettings()
             }
@@ -1000,6 +1002,15 @@ class MainActivity : AppCompatActivity() {
     }
 
     companion object {
+        private var resumedHome: java.lang.ref.WeakReference<MainActivity>? = null
+
+        fun showHomeControls(): Boolean {
+            val home = resumedHome?.get() ?: return false
+            if (!home.hasWindowFocus() || home.introPlaying) return false
+            home.dispatchOpenQuickSettings()
+            return true
+        }
+
         const val REQ_CODE_ROLE_HOME = 4102
         const val KEY_LAST_TV_SEEN_UPTIME_MS = "marse_last_tv_seen_uptime_ms"
 
@@ -2443,6 +2454,20 @@ class MarseAndroidBridge(
             put("host", savedHost)
             put("port", savedPort)
         }.toString()
+    }
+
+    @JavascriptInterface
+    fun isWakeVideoEnabled(): Boolean =
+        activity.getSharedPreferences("nova", Context.MODE_PRIVATE).getBoolean("wakeVideo", true)
+
+    @JavascriptInterface
+    fun setWakeVideoEnabled(enabled: Boolean) {
+        activity.getSharedPreferences("nova", Context.MODE_PRIVATE).edit().putBoolean("wakeVideo", enabled).apply()
+    }
+
+    @JavascriptInterface
+    fun previewWakeVideo() {
+        (activity as? MainActivity)?.previewWakeVideo()
     }
 
     @JavascriptInterface

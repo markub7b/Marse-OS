@@ -1,4 +1,5 @@
-import { useEffect, useMemo } from 'react';
+import { useEffect, useMemo, useState } from 'react';
+import type { TvPerformanceMode } from '../types/launcher';
 import {
   Accessibility,
   Bluetooth,
@@ -6,6 +7,8 @@ import {
   Monitor,
   Moon,
   Palette,
+  Play,
+  Sunrise,
   Settings,
   Tv2,
   Volume2,
@@ -22,6 +25,11 @@ import {
 } from '../logic/androidBridge';
 
 interface TvQuickSettingsPanelProps {
+  performanceMode: TvPerformanceMode;
+  onCyclePerformance: () => void;
+  evening: boolean;
+  highContrast: boolean;
+  onToggleEvening: () => void;
   onClose: () => void;
   onQuickOptimize: () => void;
   onOpenAppearance: () => void;
@@ -88,6 +96,7 @@ const SETTINGS_ROWS: SettingsRow[] = [
 ];
 
 export function TvQuickSettingsPanel({
+  performanceMode, onCyclePerformance, evening, highContrast, onToggleEvening,
   onClose,
   onQuickOptimize,
   onOpenAppearance,
@@ -100,14 +109,25 @@ export function TvQuickSettingsPanel({
 }: TvQuickSettingsPanelProps) {
   const tvInputs: TvInputSource[] = useMemo(() => getNativeTvInputs(), []);
 
+  const native = getNativeBridge();
+  const [wake, setWake] = useState(() => native?.isWakeVideoEnabled?.() ?? true);
+  const mode = { auto: 'Auto', speed: 'Lite', quality: 'Kvalita' }[performanceMode];
+
   useEffect(() => {
-    window.requestAnimationFrame(() => {
-      const target = document.querySelector<HTMLElement>('[data-tv-id="qs-wifi"]');
+    const previous = document.activeElement;
+    const frame = window.requestAnimationFrame(() => {
+      const target = document.querySelector<HTMLElement>('[data-tv-id="qs-performance"]');
       if (target) {
         target.focus({ preventScroll: true });
         window.dispatchEvent(new CustomEvent('marse-tv-focus-refresh'));
       }
     });
+    return () => {
+      window.cancelAnimationFrame(frame);
+      if (previous instanceof HTMLElement && previous.isConnected && !document.querySelector('[aria-modal="true"]')) {
+        previous.focus({ preventScroll: true });
+      }
+    };
   }, []);
 
   const handleOpenSection = (row: SettingsRow) => {
@@ -155,7 +175,7 @@ export function TvQuickSettingsPanel({
               <h2 className="font-display text-xl font-medium tracking-[-0.02em] text-white truncate">
                 Rýchle nastavenia
               </h2>
-              <p className="text-xs text-zinc-400 truncate">Android TV a Marse OS</p>
+              <p className="text-xs text-cyan-200 tracking-widest">MARSE OS · NOVA</p>
             </div>
           </div>
 
@@ -175,6 +195,28 @@ export function TvQuickSettingsPanel({
           data-tv-scroll-container="true"
           className="flex-1 min-h-0 overflow-y-auto px-5 py-5 space-y-4"
         >
+          <div className="nova-controls">
+            <button data-tv-id="qs-performance" onClick={onCyclePerformance}>
+              <Zap /><span>Výkon</span><strong>{mode}</strong>
+            </button>
+            <button data-tv-id="qs-evening" aria-pressed={evening && !highContrast}
+              onClick={() => highContrast ? onFeedback('Najprv vypni vysoký kontrast') : onToggleEvening()}>
+              <Moon /><span>Večerný režim</span><strong>{evening && !highContrast ? 'Zap.' : 'Vyp.'}</strong>
+            </button>
+            {native?.setWakeVideoEnabled && (
+              <button data-tv-id="qs-intro" aria-pressed={wake} onClick={() => {
+                native.setWakeVideoEnabled?.(!wake);
+                setWake(!wake);
+              }}>
+                <Sunrise /><span>Pri prebudení</span><strong>{wake ? 'Video' : 'Bez videa'}</strong>
+              </button>
+            )}
+            {native?.previewWakeVideo && (
+              <button data-tv-id="qs-preview" onClick={() => native.previewWakeVideo?.()}>
+                <Play /><span>Prehrať úvod</span><strong>2,8 s</strong>
+              </button>
+            )}
+          </div>
           {/* Quick Volume Control */}
           <div className="marse-liquid-inset rounded-[20px] p-4 space-y-3">
             <div className="flex items-center justify-between gap-2">

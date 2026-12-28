@@ -134,6 +134,7 @@ export interface LauncherSettings {
   fontScale: FontScale;
   seniorMode: boolean;
   highContrast: boolean;
+  eveningMode: boolean;
   clock24h: boolean;
   showSeconds: boolean;
   showClockHero: boolean;

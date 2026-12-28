@@ -941,7 +941,7 @@
 }
 
 /* MARSE NOVA — compact, arcade-pure TV desktop. A visible selection is a first-class control. */
-[data-marse-theme="nova"] { --nova-ink:#0b141a; --nova-surface:#132029; --nova-surface-lift:#1c3038; --nova-accent:#92f2dd; --nova-focus:#f3ff8c; --nova-text:#edf8f7; }
+[data-marse-theme="nova"] { --nova-ink:#0b141a; --nova-surface:#132029; --nova-surface-lift:#1c3038; --nova-accent:#92f2dd; --nova-focus:#9be9ff; --nova-text:#edf8f7; }
 [data-device-mode="tv"][data-marse-theme="nova"] .marse-nova-header {
   background: #0c151eeb; border-bottom: 1px solid #31444b;
 }
@@ -989,7 +989,7 @@
 .nova-app-edge { position:absolute; left:12%; right:12%; top:0; height:3px; border-radius:0 0 3px 3px; opacity:.72; }
 .nova-app-ok { display:grid;place-items:center; position:absolute; right:.42rem; top:.4rem; width:1.15rem;height:1.15rem;border-radius:50%; background:var(--nova-focus);color:#18231c; opacity:0; }
 [data-device-mode="tv"] .marse-nova-app:is(:focus,:focus-visible,[data-tv-focused="true"]) .nova-app-ok { opacity:1; }
-[data-device-mode="tv"] .marse-nova-app:is(:focus,:focus-visible,[data-tv-focused="true"]) .nova-app-icon { background:#46675b; border-color:var(--nova-focus); }
+[data-device-mode="tv"] .marse-nova-app:is(:focus,:focus-visible,[data-tv-focused="true"]) .nova-app-icon { background:#396477; border-color:var(--nova-focus); }
 [data-device-mode="tv"] .marse-nova-app:is(:focus,:focus-visible,[data-tv-focused="true"]) .nova-app-name { color:#fff; }
 [data-device-mode="tv"] .nova-command-deck .marse-control-card { background:#162830; border-color:#416059; border-radius:.75rem; }
 [data-device-mode="tv"] .marse-control-card[data-tv-id="dashboard-switcher"] { border-color:var(--nova-accent);background:#1b3938; }
@@ -999,17 +999,17 @@
 [data-device-mode="tv"] .nova-library-card:focus-within { border-color:var(--nova-accent); }
 [data-device-mode="tv"] .nova-library-card { background:#17252eeb; }
 [data-device-mode="tv"] .marse-nova-confirm { border:2px solid #e8edb0; background:#26362b; }
-/* Avoid ambiguous selection on TV: use the same lime-white HERE ring regardless
+/* Avoid ambiguous selection on TV: use the same white and cyan ring regardless
    of app color, accessibility mode or old Android WebView focus-visible support. */
 [data-device-mode="tv"][data-marse-theme="nova"] :is(button,input,textarea,select,a,[tabindex])[data-tv-id]:is(:focus,:focus-visible,[data-tv-focused="true"]) {
-  outline:3px solid var(--nova-focus) !important;
+  outline:3px solid #fff !important;
   outline-offset:3px !important;
   border-color:var(--nova-focus) !important;
   box-shadow:inset 0 0 0 2px var(--nova-focus),0 0 0 2px #07100e !important;
   z-index:35;
 }
 [data-device-mode="tv"][data-marse-theme="nova"] :is(button,a)[data-tv-id]:is(:focus,:focus-visible,[data-tv-focused="true"]) {
-  background-color:#304d45 !important;
+  background-color:#264958 !important;
 }
 [data-device-mode="tv"][data-marse-theme="nova"] :is(.nova-brand,.nova-nav-item,.nova-nav-icon,.nova-small-action,.nova-resume,.marse-nova-app):is(:focus,:focus-visible,[data-tv-focused="true"]) {
   color:#fff !important; transform:none !important;
@@ -1019,11 +1019,11 @@
   background:#14232a !important;
 }
 [data-device-mode="tv"][data-tv-performance="speed"][data-marse-theme="nova"] .marse-nova-app:is(:focus,:focus-visible,[data-tv-focused="true"]) {
-  background:#304d45 !important;
+  background:#264958 !important;
 }
-.marse-focus-hud { position:fixed; right:1.75rem; bottom:.9rem; z-index:88; max-width:min(65vw,40rem); display:none; align-items:center; gap:.5rem; background:#0b191d; color:#f9fff4; border:2px solid #e8f79c; border-radius:.7rem; padding:.35rem .65rem; pointer-events:none; font-size:.75rem; }
+.marse-focus-hud { position:fixed; right:1.75rem; bottom:.9rem; z-index:88; max-width:min(65vw,40rem); display:none; align-items:center; gap:.5rem; background:#0b191d; color:#f9fff4; border:2px solid #9be9ff; border-radius:.7rem; padding:.35rem .65rem; pointer-events:none; font-size:.75rem; }
 .marse-focus-hud[data-active="true"] { display:flex; }
-.marse-focus-hud-key { min-width:1.6rem; min-height:1.45rem; display:grid;place-items:center; background:#f3ff8c;color:#162521;font-size:.65rem;font-weight:900;border-radius:.32rem; }
+.marse-focus-hud-key { min-width:1.6rem; min-height:1.45rem; display:grid;place-items:center; background:#9be9ff;color:#162521;font-size:.65rem;font-weight:900;border-radius:.32rem; }
 .marse-focus-hud-caption { font-size:.63rem; text-transform:uppercase; font-weight:700; letter-spacing:.08em; color:#cad5b4; }
 .marse-focus-hud-label { max-width:25rem;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-weight:650; }
 .marse-high-contrast [data-device-mode="tv"][data-marse-theme="nova"] { --nova-focus:#ffffff; }
@@ -1045,7 +1045,7 @@
 
 /* Selected controls are readable even if their unfocused state uses dark ink. */
 [data-device-mode="tv"][data-marse-theme="nova"] :is(button,a)[data-tv-id]:is(:focus,:focus-visible,[data-tv-focused="true"]) {
-  background:#304d45 !important; color:#fff !important;
+  background:#264958 !important; color:#fff !important;
 }
 [data-device-mode="tv"][data-marse-theme="nova"] :is(button,a)[data-tv-id]:is(:focus,:focus-visible,[data-tv-focused="true"]) :is(span,svg,strong,small,p) {
   color:inherit !important;
@@ -1075,3 +1075,24 @@
 .nova-dock-caption { font-size:.57rem;line-height:1.05;font-weight:650;color:#d4e4e0; }
 [data-device-mode="phone"][data-marse-theme="nova"] .nova-phone-dock .marse-icon-lens { width:2rem;height:2rem;box-shadow:none;background:#304b4b;border-color:#58736e; }
 [data-device-mode="phone"][data-marse-theme="nova"] .nova-phone-dock [aria-current="page"] .marse-icon-lens { color:#112925;background:var(--nova-accent);border-color:var(--nova-accent); }
+
+/* Quiet evening tint only on the launcher. */
+[data-device-mode="tv"][data-evening="true"][data-nova-overlay="none"]::after {
+  content:""; position:fixed; inset:0; pointer-events:none; z-index:90; background:rgba(30,12,2,.32);
+}
+[data-quick-panel="true"] .marse-focus-hud { display:none; }
+[data-marse-theme="nova"] aside.marse-qs-enter {
+  max-width:min(32rem,94vw); border-left:1px solid #45616e;
+  background:linear-gradient(155deg,#173744,#0a1821 42%,#081118);
+  backdrop-filter:none;
+}
+.marse-qs-enter button { scroll-margin:12px; }
+.nova-controls { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:.85rem; }
+.nova-controls button {
+  display:grid; grid-template-columns:auto 1fr; align-items:center; text-align:left;
+  gap:.35rem .6rem; padding:.9rem; border:1px solid #385464;
+  background:#132a37; border-radius:1rem; font-size:.86rem;
+}
+.nova-controls button[aria-pressed="true"] { background:#134149; }
+.nova-controls svg { color:#9be9ff; width:1.15rem; height:1.15rem; }
+.nova-controls strong { grid-column:2; color:#99e8ef; font-size:1rem; }

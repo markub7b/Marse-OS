@@ -328,6 +328,8 @@ export default function App() {
   // Open Apple tvOS-style Quick Settings side panel when the TV remote Gear/Settings button is pressed
   useEffect(() => {
     const onOpenQuickSettings = () => {
+      // Keep safety confirmations and other modal workflows in control of the remote.
+      if (document.querySelector('[aria-modal="true"]:not([data-testid="tv-quick-settings-panel"])')) return;
       const bridge = getNativeBridge();
       if (bridge && typeof bridge.getVolumePercent === 'function') {
         try {
@@ -338,7 +340,7 @@ export default function App() {
           // Ignore bridge read failures
         }
       }
-      setQuickSettingsOpen(true);
+      setQuickSettingsOpen(open => !open);
     };
     window.addEventListener('marse-open-quick-settings', onOpenQuickSettings);
     const onOpenQuickOptimize = () => {
@@ -1042,6 +1044,8 @@ export default function App() {
     <div
       data-device-mode={deviceMode}
       data-marse-theme="nova"
+      data-evening={state.settings.eveningMode && !state.settings.highContrast}
+      data-quick-panel={quickSettingsOpen}
       data-nova-overlay={screenOffReason || ambientClockOpen || launchedApp ? 'immersive' : 'none'}
       data-wallpaper={state.settings.wallpaper}
       data-tv-performance={tvSpeedMode ? 'speed' : 'quality'}
@@ -1364,6 +1368,11 @@ export default function App() {
       {/* Apple tvOS-style Quick Settings Side Drawer (replaces Google TV side settings) */}
       {quickSettingsOpen && (
         <TvQuickSettingsPanel
+          performanceMode={state.settings.tvPerformanceMode}
+          onCyclePerformance={handleCyclePerformance}
+          evening={state.settings.eveningMode}
+          highContrast={state.settings.highContrast}
+          onToggleEvening={() => setState(prev => updateSettings(prev, { eveningMode: !prev.settings.eveningMode }))}
           onClose={() => setQuickSettingsOpen(false)}
           onQuickOptimize={() => setQuickOptimizeOpen(true)}
           onOpenAppearance={() => {

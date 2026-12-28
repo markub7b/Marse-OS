@@ -54,6 +54,7 @@ export function createDefaultSettings(): LauncherSettings {
     fontScale: 'normal',
     seniorMode: false,
     highContrast: false,
+    eveningMode: false,
     clock24h: true,
     showSeconds: false,
     showClockHero: true,
@@ -683,6 +684,7 @@ export function deserializeState(raw: string | null): LauncherState {
       ...defaults.settings,
       ...rawSettings,
       iconShape: validIconShape,
+      eveningMode: rawSettings.eveningMode === true,
       tvPerformanceMode: rawSettings.tvPerformanceMode === 'speed' || rawSettings.tvPerformanceMode === 'quality' ? rawSettings.tvPerformanceMode : 'auto',
       showIconLabels:
         typeof rawSettings.showIconLabels === 'boolean' ? rawSettings.showIconLabels : true,
