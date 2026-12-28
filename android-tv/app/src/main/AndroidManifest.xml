@@ -50,7 +50,6 @@
 
         <activity
             android:name=".MainActivity"
-            android:clearTaskOnLaunch="true"
             android:configChanges="orientation|keyboardHidden|screenSize|uiMode|navigation|keyboard"
             android:directBootAware="true"
             android:exported="true"

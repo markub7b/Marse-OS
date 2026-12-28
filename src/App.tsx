@@ -436,13 +436,26 @@ export default function App() {
 
   // Keep track of the currently running / last-used native Android app & RAM health when returning Home
   useEffect(() => {
+    let lastSyncAt = 0;
+    let healthTimer: number | null = null;
     const syncLastApp = () => {
+      const nowMs = Date.now();
+      if (nowMs - lastSyncAt < 500) return;
+      lastSyncAt = nowMs;
+
       const pkg = getLastActiveAppPackage();
       if (pkg) {
-        setLastNativeAppPkg(pkg);
+        setLastNativeAppPkg((prev) => (prev === pkg ? prev : pkg));
       }
-      const h = readSystemHealth();
-      setHomeRamPercent(Math.min(100, Math.round((h.usedRamMb / Math.max(1, h.totalRamMb)) * 100)));
+      if (healthTimer !== null) {
+        window.clearTimeout(healthTimer);
+      }
+      healthTimer = window.setTimeout(() => {
+        healthTimer = null;
+        const h = readSystemHealth();
+        const nextPct = Math.min(100, Math.round((h.usedRamMb / Math.max(1, h.totalRamMb)) * 100));
+        setHomeRamPercent((prev) => (prev === nextPct ? prev : nextPct));
+      }, 220);
     };
     const onVisibility = () => {
       if (document.visibilityState === 'visible') {
@@ -453,6 +466,9 @@ export default function App() {
     window.addEventListener('marse-launcher-status-changed', syncLastApp);
     document.addEventListener('visibilitychange', onVisibility);
     return () => {
+      if (healthTimer !== null) {
+        window.clearTimeout(healthTimer);
+      }
       window.removeEventListener('focus', syncLastApp);
       window.removeEventListener('marse-launcher-status-changed', syncLastApp);
       document.removeEventListener('visibilitychange', onVisibility);

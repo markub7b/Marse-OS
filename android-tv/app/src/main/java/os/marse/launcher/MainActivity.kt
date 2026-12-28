@@ -95,6 +95,15 @@ class MainActivity : AppCompatActivity() {
     private var introDismissRunnable: Runnable? = null
     private var introPlaying: Boolean = false
     private var lastIntroStartedAtMs: Long = 0L
+    private var lastInjectedInsetsKey: String = ""
+    private val resumeEventRunnable = Runnable {
+        if (!isFinishing && !isDestroyed && ::webView.isInitialized) {
+            webView.evaluateJavascript(
+                "window.dispatchEvent(new CustomEvent('marse-launcher-status-changed'));",
+                null
+            )
+        }
+    }
 
     @SuppressLint("SetJavaScriptEnabled")
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -537,6 +546,10 @@ class MainActivity : AppCompatActivity() {
     }
 
     override fun onDestroy() {
+        splashHandler.removeCallbacks(resumeEventRunnable)
+        if (::bridge.isInitialized) {
+            bridge.unregisterAppsChangedCallback()
+        }
         dismissNativeTvIntroVideo(immediate = true)
         MarseHomeAccessibilityService.onSettingsKeyCapturedListener = null
         unregisterUnlockReceiver()
@@ -555,7 +568,7 @@ class MainActivity : AppCompatActivity() {
 
         webView = WebView(this).apply {
             setBackgroundColor(Color.parseColor("#060709"))
-            setLayerType(View.LAYER_TYPE_HARDWARE, null)
+            // Let Chromium render directly on its own GPU surface (extra LAYER_TYPE_HARDWARE doubles VRAM & delays Home resume)
             overScrollMode = View.OVER_SCROLL_NEVER
             isVerticalScrollBarEnabled = false
             isHorizontalScrollBarEnabled = false
@@ -616,12 +629,15 @@ class MainActivity : AppCompatActivity() {
             }
         }
 
-        MarseHomeAccessibilityService.syncPrefsToDeviceProtectedStorage(this)
+        if (isTvHardware) {
+            MarseHomeAccessibilityService.syncPrefsToDeviceProtectedStorage(this)
+        }
         evaluateColdBootOrStandbySplash()
         bridge = MarseAndroidBridge(this, webView, isTvHardware)
+        bridge.registerAppsChangedCallback()
         bridge.warmInstalledAppsCache()
-        bridge.ensureSelfAccessibilityEnabledIfPermitted()
         if (isTvHardware) {
+            bridge.ensureSelfAccessibilityEnabledIfPermitted()
             bridge.autoConnectAdbInBackground(force = true)
         }
         MarseHomeAccessibilityService.onSettingsKeyCapturedListener = { keyCode, scanCode ->
@@ -816,27 +832,29 @@ class MainActivity : AppCompatActivity() {
 
     override fun onResume() {
         super.onResume()
-        configureSystemBars()
-        recordTvSeenUptime()
+        if (isTvHardware) {
+            configureSystemBars()
+            recordTvSeenUptime()
+        }
         if (!webViewInitialized && MarseHomeAccessibilityService.isUserUnlockedSafe(this)) {
             unregisterUnlockReceiver()
             initializeLauncherUi()
             return
         }
         if (::bridge.isInitialized) {
-            MarseHomeAccessibilityService.syncPrefsToDeviceProtectedStorage(this)
-            bridge.warmInstalledAppsCache()
-            bridge.ensureSelfAccessibilityEnabledIfPermitted()
             if (isTvHardware) {
+                MarseHomeAccessibilityService.syncPrefsToDeviceProtectedStorage(this)
+                bridge.ensureSelfAccessibilityEnabledIfPermitted()
                 bridge.autoConnectAdbInBackground(force = false)
             }
+            // Only warm cache if empty; LauncherApps.Callback refreshes on real installs/Work Profile changes
+            bridge.warmInstalledAppsCacheIfEmpty()
         }
         if (::webView.isInitialized) {
-            injectSafeAreaInsets()
-            webView.evaluateJavascript(
-                "window.dispatchEvent(new CustomEvent('marse-launcher-status-changed'));",
-                null
-            )
+            injectSafeAreaInsets(force = false)
+            // Defer non-critical JS event until after the Home window transition finishes
+            splashHandler.removeCallbacks(resumeEventRunnable)
+            splashHandler.postDelayed(resumeEventRunnable, if (isTvHardware) 60L else 180L)
             if (intent?.getBooleanExtra(MarseHomeAccessibilityService.EXTRA_OPEN_QUICK_SETTINGS, false) == true) {
                 intent.removeExtra(MarseHomeAccessibilityService.EXTRA_OPEN_QUICK_SETTINGS)
                 dispatchOpenQuickSettings()
@@ -905,8 +923,11 @@ class MainActivity : AppCompatActivity() {
         return super.dispatchKeyEvent(event)
     }
 
-    private fun injectSafeAreaInsets() {
+    private fun injectSafeAreaInsets(force: Boolean = true) {
         if (!::webView.isInitialized || isTvHardware) return
+        val key = "$safeTopDp:$safeBottomDp:$safeLeftDp:$safeRightDp"
+        if (!force && key == lastInjectedInsetsKey) return
+        lastInjectedInsetsKey = key
         val js = "(function(){var s=document.documentElement.style;" +
             "s.setProperty('--marse-safe-top','${safeTopDp}px');" +
             "s.setProperty('--marse-safe-bottom','${safeBottomDp}px');" +
@@ -1068,6 +1089,68 @@ class MarseAndroidBridge(
     @Volatile
     private var lastLaunchedPackage: String = ""
     private var torchEnabled: Boolean = false
+    private var launcherAppsCallbackRegistered: Boolean = false
+    private val launcherAppsCallback = object : LauncherApps.Callback() {
+        override fun onPackageRemoved(packageName: String?, user: UserHandle?) {
+            warmInstalledAppsCache()
+        }
+
+        override fun onPackageAdded(packageName: String?, user: UserHandle?) {
+            warmInstalledAppsCache()
+        }
+
+        override fun onPackageChanged(packageName: String?, user: UserHandle?) {
+            warmInstalledAppsCache()
+        }
+
+        override fun onPackagesAvailable(
+            packageNames: Array<out String>?,
+            user: UserHandle?,
+            replacing: Boolean
+        ) {
+            warmInstalledAppsCache()
+        }
+
+        override fun onPackagesUnavailable(
+            packageNames: Array<out String>?,
+            user: UserHandle?,
+            replacing: Boolean
+        ) {
+            warmInstalledAppsCache()
+        }
+
+        override fun onPackagesSuspended(packageNames: Array<out String>?, user: UserHandle?) {
+            warmInstalledAppsCache()
+        }
+
+        override fun onPackagesUnsuspended(packageNames: Array<out String>?, user: UserHandle?) {
+            warmInstalledAppsCache()
+        }
+    }
+
+    fun registerAppsChangedCallback() {
+        if (launcherAppsCallbackRegistered) return
+        try {
+            val launcherApps = context.getSystemService(Context.LAUNCHER_APPS_SERVICE) as? LauncherApps
+                ?: return
+            launcherApps.registerCallback(launcherAppsCallback, Handler(Looper.getMainLooper()))
+            launcherAppsCallbackRegistered = true
+        } catch (_: Exception) {
+            // Keep working if system denies callback registration
+        }
+    }
+
+    fun unregisterAppsChangedCallback() {
+        if (!launcherAppsCallbackRegistered) return
+        launcherAppsCallbackRegistered = false
+        try {
+            val launcherApps = context.getSystemService(Context.LAUNCHER_APPS_SERVICE) as? LauncherApps
+                ?: return
+            launcherApps.unregisterCallback(launcherAppsCallback)
+        } catch (_: Exception) {
+            // Ignore cleanup errors
+        }
+    }
 
     fun autoConnectAdbInBackground(force: Boolean = false) {
         val now = SystemClock.elapsedRealtime()
@@ -1121,6 +1204,11 @@ class MarseAndroidBridge(
             put("port", port)
         }
         emitNativeEvent("marse-adb-status", payload)
+    }
+
+    fun warmInstalledAppsCacheIfEmpty() {
+        if (cachedAppsJson != null) return
+        warmInstalledAppsCache()
     }
 
     fun warmInstalledAppsCache() {
@@ -3845,25 +3933,46 @@ class MarseAndroidBridge(
         return "nastroje"
     }
 
+    @Suppress("DEPRECATION")
     private fun encodeDrawableToDataUrl(drawable: Drawable?): String? {
         if (drawable == null) return null
+        var createdBitmap: Bitmap? = null
         return try {
-            val size = 96
-            val bitmap = if (drawable is BitmapDrawable && drawable.bitmap != null) {
-                Bitmap.createScaledBitmap(drawable.bitmap, size, size, true)
+            val size = 72
+            val sourceBitmap = if (drawable is BitmapDrawable && drawable.bitmap != null) {
+                val bmp = drawable.bitmap
+                if (bmp.width == size && bmp.height == size) {
+                    bmp
+                } else {
+                    val scaled = Bitmap.createScaledBitmap(bmp, size, size, true)
+                    if (scaled !== bmp) createdBitmap = scaled
+                    scaled
+                }
             } else {
                 val bmp = Bitmap.createBitmap(size, size, Bitmap.Config.ARGB_8888)
+                createdBitmap = bmp
                 val canvas = Canvas(bmp)
                 drawable.setBounds(0, 0, size, size)
                 drawable.draw(canvas)
                 bmp
             }
             val stream = ByteArrayOutputStream()
-            bitmap.compress(Bitmap.CompressFormat.PNG, 85, stream)
+            val (format, mime) = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+                Bitmap.CompressFormat.WEBP_LOSSY to "image/webp"
+            } else {
+                Bitmap.CompressFormat.WEBP to "image/webp"
+            }
+            sourceBitmap.compress(format, 80, stream)
             val b64 = Base64.encodeToString(stream.toByteArray(), Base64.NO_WRAP)
-            "data:image/png;base64,$b64"
+            "data:$mime;base64,$b64"
         } catch (e: Exception) {
             null
+        } finally {
+            try {
+                createdBitmap?.recycle()
+            } catch (_: Exception) {
+                // Ignore recycle failures
+            }
         }
     }
 
