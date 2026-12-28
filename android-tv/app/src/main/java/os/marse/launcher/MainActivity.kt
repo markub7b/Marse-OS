@@ -42,6 +42,7 @@ import android.os.UserManager
 import android.provider.MediaStore
 import android.provider.Settings
 import android.util.Base64
+import android.view.HapticFeedbackConstants
 import android.view.KeyEvent
 import android.view.Surface
 import android.view.TextureView
@@ -598,7 +599,12 @@ class MainActivity : AppCompatActivity() {
                     view: WebView,
                     request: WebResourceRequest
                 ): WebResourceResponse? {
-                    val path = request.url.path?.lowercase().orEmpty()
+                    val rawPath = request.url.path.orEmpty()
+                    val path = rawPath.lowercase()
+                    if (path.startsWith("/app-icon/") && ::bridge.isInitialized) {
+                        val iconResponse = bridge.buildAppIconResponse(rawPath)
+                        if (iconResponse != null) return iconResponse
+                    }
                     if (path.endsWith(".mp4")) {
                         val rangeResponse = buildMp4RangeResponse(path, request.requestHeaders)
                         if (rangeResponse != null) return rangeResponse
@@ -609,6 +615,8 @@ class MainActivity : AppCompatActivity() {
                             response.mimeType = "video/mp4"
                         } else if (path.endsWith(".jpg") || path.endsWith(".jpeg")) {
                             response.mimeType = "image/jpeg"
+                        } else if (path.endsWith(".webp")) {
+                            response.mimeType = "image/webp"
                         }
                     }
                     return response
@@ -616,6 +624,8 @@ class MainActivity : AppCompatActivity() {
 
                 override fun onPageFinished(view: WebView?, url: String?) {
                     super.onPageFinished(view, url)
+                    // Drop redundant window background once WebView covers the screen (cuts GPU overdraw)
+                    window.setBackgroundDrawable(null)
                     injectSafeAreaInsets()
                     if (intent?.getBooleanExtra(MarseHomeAccessibilityService.EXTRA_OPEN_QUICK_SETTINGS, false) == true) {
                         intent.removeExtra(MarseHomeAccessibilityService.EXTRA_OPEN_QUICK_SETTINGS)
@@ -1074,6 +1084,13 @@ class MarseAndroidBridge(
     private val adbExecutor = Executors.newSingleThreadExecutor()
     private val sleepScheduler = Executors.newSingleThreadScheduledExecutor()
     private val adbClient = LocalAdbClient(context)
+    private val iconMemCache = java.util.concurrent.ConcurrentHashMap<String, ByteArray>()
+    private val iconDiskDir: File by lazy {
+        File(context.filesDir, "marse-icons").apply { mkdirs() }
+    }
+    private val appsIndexFile: File by lazy {
+        File(context.filesDir, "marse-apps-index-v2.json")
+    }
     @Volatile
     private var cachedAppsJson: String? = null
     @Volatile
@@ -1090,16 +1107,44 @@ class MarseAndroidBridge(
     private var lastLaunchedPackage: String = ""
     private var torchEnabled: Boolean = false
     private var launcherAppsCallbackRegistered: Boolean = false
+    private fun evictIconCache(packageName: String?, user: UserHandle?) {
+        if (packageName.isNullOrBlank()) return
+        val keys = ArrayList<String>(2)
+        keys.add(packageName)
+        if (user != null) {
+            try {
+                val userManager = context.getSystemService(Context.USER_SERVICE) as? UserManager
+                val serial = userManager?.getSerialNumberForUser(user) ?: -1L
+                if (serial >= 0L) {
+                    keys.add("work:$serial:$packageName")
+                }
+            } catch (_: Exception) {
+                // Ignore serial lookup failures
+            }
+        }
+        for (key in keys) {
+            iconMemCache.remove(key)
+            try {
+                iconCacheFileFor(key).delete()
+            } catch (_: Exception) {
+                // Ignore delete failures
+            }
+        }
+    }
+
     private val launcherAppsCallback = object : LauncherApps.Callback() {
         override fun onPackageRemoved(packageName: String?, user: UserHandle?) {
+            evictIconCache(packageName, user)
             warmInstalledAppsCache()
         }
 
         override fun onPackageAdded(packageName: String?, user: UserHandle?) {
+            evictIconCache(packageName, user)
             warmInstalledAppsCache()
         }
 
         override fun onPackageChanged(packageName: String?, user: UserHandle?) {
+            evictIconCache(packageName, user)
             warmInstalledAppsCache()
         }
 
@@ -1108,6 +1153,9 @@ class MarseAndroidBridge(
             user: UserHandle?,
             replacing: Boolean
         ) {
+            if (replacing && packageNames != null) {
+                for (pkg in packageNames) evictIconCache(pkg, user)
+            }
             warmInstalledAppsCache()
         }
 
@@ -1217,11 +1265,30 @@ class MarseAndroidBridge(
                 val previous = cachedAppsJson
                 val fresh = buildInstalledAppsJson()
                 cachedAppsJson = fresh
+                try {
+                    appsIndexFile.writeText(fresh)
+                } catch (_: Exception) {
+                    // Non-fatal if disk write fails
+                }
                 if (!isTvHardware && previous != null && fresh != previous) {
                     emitNativeEvent("marse-apps-updated", JSONObject())
                 }
             } catch (e: Exception) {
                 // Keep existing cache if query fails
+            }
+        }
+    }
+
+    @JavascriptInterface
+    fun performHapticTick() {
+        activity.runOnUiThread {
+            try {
+                webView.performHapticFeedback(
+                    HapticFeedbackConstants.CLOCK_TICK,
+                    HapticFeedbackConstants.FLAG_IGNORE_GLOBAL_SETTING
+                )
+            } catch (_: Exception) {
+                // Ignore if haptics unavailable
             }
         }
     }
@@ -1956,9 +2023,107 @@ class MarseAndroidBridge(
     fun getInstalledAppsJson(): String {
         val cached = cachedAppsJson
         if (cached != null) return cached
+        try {
+            if (appsIndexFile.exists() && appsIndexFile.length() > 2L) {
+                val persisted = appsIndexFile.readText()
+                if (persisted.startsWith("[")) {
+                    cachedAppsJson = persisted
+                    warmInstalledAppsCache()
+                    return persisted
+                }
+            }
+        } catch (_: Exception) {
+            // Fall through to fresh query
+        }
         val fresh = buildInstalledAppsJson()
         cachedAppsJson = fresh
+        try {
+            appsIndexFile.writeText(fresh)
+        } catch (_: Exception) {
+            // Ignore write errors
+        }
         return fresh
+    }
+
+    private fun appIconUrlFor(packageKey: String): String {
+        val encoded = Uri.encode(packageKey)
+        return "https://appassets.androidplatform.net/app-icon/$encoded.webp"
+    }
+
+    private fun iconCacheFileFor(packageKey: String): File {
+        val safeName = packageKey.replace(Regex("[^a-zA-Z0-9._-]"), "_")
+        return File(iconDiskDir, "$safeName.webp")
+    }
+
+    fun buildAppIconResponse(rawPath: String): WebResourceResponse? {
+        val filePart = rawPath.removePrefix("/app-icon/").removeSuffix(".webp")
+        val packageKey = Uri.decode(filePart).trim()
+        if (packageKey.isEmpty()) return null
+
+        val bytes = iconMemCache[packageKey] ?: run {
+            val diskFile = iconCacheFileFor(packageKey)
+            val fromDisk = try {
+                if (diskFile.exists() && diskFile.length() > 16L) diskFile.readBytes() else null
+            } catch (_: Exception) {
+                null
+            }
+            val resolved = fromDisk ?: renderAndCacheAppIconBytes(packageKey)
+            if (resolved != null) {
+                iconMemCache[packageKey] = resolved
+            }
+            resolved
+        } ?: return null
+
+        val headers = HashMap<String, String>().apply {
+            put("Cache-Control", "public, max-age=86400")
+            put("Content-Length", bytes.size.toString())
+        }
+        return WebResourceResponse(
+            "image/webp",
+            null,
+            200,
+            "OK",
+            headers,
+            java.io.ByteArrayInputStream(bytes)
+        )
+    }
+
+    private fun renderAndCacheAppIconBytes(packageKey: String): ByteArray? {
+        val drawable: Drawable? = try {
+            val workRef = parseWorkPackageId(packageKey)
+            if (workRef != null) {
+                val userManager = context.getSystemService(Context.USER_SERVICE) as? UserManager
+                val launcherApps = context.getSystemService(Context.LAUNCHER_APPS_SERVICE) as? LauncherApps
+                val userHandle = userManager?.getUserForSerialNumber(workRef.userSerial)
+                val info = if (userHandle != null) {
+                    launcherApps?.getActivityList(workRef.packageName, userHandle)?.firstOrNull()
+                } else {
+                    null
+                }
+                val densityDpi = context.resources.displayMetrics.densityDpi
+                try {
+                    info?.getBadgedIcon(densityDpi)
+                } catch (_: Exception) {
+                    if (info != null && userHandle != null) {
+                        context.packageManager.getUserBadgedIcon(info.getIcon(densityDpi), userHandle)
+                    } else {
+                        null
+                    }
+                }
+            } else {
+                context.packageManager.getApplicationIcon(packageKey)
+            }
+        } catch (_: Exception) {
+            null
+        } ?: return null
+
+        val bytes = encodeDrawableToWebpBytes(drawable) ?: return null
+        try {
+            iconCacheFileFor(packageKey).writeBytes(bytes)
+        } catch (_: Exception) {
+            // Non-fatal if disk write fails
+        }
+        return bytes
     }
 
     private data class WorkAppRef(val userSerial: Long, val packageName: String)
@@ -2002,10 +2167,8 @@ class MarseAndroidBridge(
         if (isTvHardware) return
         val userManager = context.getSystemService(Context.USER_SERVICE) as? UserManager ?: return
         val launcherApps = context.getSystemService(Context.LAUNCHER_APPS_SERVICE) as? LauncherApps ?: return
-        val pm = context.packageManager
         val selfPkg = context.packageName
         val myHandle = Process.myUserHandle()
-        val densityDpi = context.resources.displayMetrics.densityDpi
 
         val profiles = try {
             userManager.userProfiles
@@ -2040,17 +2203,7 @@ class MarseAndroidBridge(
 
                 val appInfo = info.applicationInfo
                 val category = guessCategory(appInfo, pkg)
-                val badgedDrawable = try {
-                    info.getBadgedIcon(densityDpi)
-                } catch (_: Exception) {
-                    try {
-                        val rawIcon = info.getIcon(densityDpi)
-                        pm.getUserBadgedIcon(rawIcon, profile)
-                    } catch (_: Exception) {
-                        null
-                    }
-                }
-                val iconDataUrl = encodeDrawableToDataUrl(badgedDrawable)
+                val iconUrl = appIconUrlFor(workId)
 
                 val obj = JSONObject().apply {
                     put("packageId", workId)
@@ -2063,9 +2216,7 @@ class MarseAndroidBridge(
                         "subtitle",
                         if (isPaused) "Pracovný profil · pozastavený" else "Pracovný profil"
                     )
-                    if (iconDataUrl != null) {
-                        put("iconDataUrl", iconDataUrl)
-                    }
+                    put("iconDataUrl", iconUrl)
                 }
                 seen[workId] = obj
             }
@@ -2093,15 +2244,11 @@ class MarseAndroidBridge(
 
                 val appInfo = info.activityInfo.applicationInfo
                 val category = guessCategory(appInfo, pkg)
-                val iconDataUrl = encodeDrawableToDataUrl(info.loadIcon(pm))
-
                 val obj = JSONObject().apply {
                     put("packageId", pkg)
                     put("name", label)
                     put("category", category)
-                    if (iconDataUrl != null) {
-                        put("iconDataUrl", iconDataUrl)
-                    }
+                    put("iconDataUrl", appIconUrlFor(pkg))
                 }
                 seen[pkg] = obj
             }
@@ -3934,11 +4081,11 @@ class MarseAndroidBridge(
     }
 
     @Suppress("DEPRECATION")
-    private fun encodeDrawableToDataUrl(drawable: Drawable?): String? {
+    private fun encodeDrawableToWebpBytes(drawable: Drawable?): ByteArray? {
         if (drawable == null) return null
         var createdBitmap: Bitmap? = null
         return try {
-            val size = 72
+            val size = 84
             val sourceBitmap = if (drawable is BitmapDrawable && drawable.bitmap != null) {
                 val bmp = drawable.bitmap
                 if (bmp.width == size && bmp.height == size) {
@@ -3957,14 +4104,13 @@ class MarseAndroidBridge(
                 bmp
             }
             val stream = ByteArrayOutputStream()
-            val (format, mime) = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
-                Bitmap.CompressFormat.WEBP_LOSSY to "image/webp"
+            val format = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+                Bitmap.CompressFormat.WEBP_LOSSY
             } else {
-                Bitmap.CompressFormat.WEBP to "image/webp"
+                Bitmap.CompressFormat.WEBP
             }
-            sourceBitmap.compress(format, 80, stream)
-            val b64 = Base64.encodeToString(stream.toByteArray(), Base64.NO_WRAP)
-            "data:$mime;base64,$b64"
+            sourceBitmap.compress(format, 82, stream)
+            stream.toByteArray()
         } catch (e: Exception) {
             null
         } finally {

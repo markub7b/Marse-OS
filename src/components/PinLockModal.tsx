@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react';
 import { Delete, Lock, X } from 'lucide-react';
+import { triggerHapticTick } from '../logic/androidBridge';
 
 interface PinLockModalProps {
   title: string;
@@ -56,6 +57,7 @@ export function PinLockModal({
 
   const pushDigit = (d: string) => {
     if (digits.length >= 4) return;
+    triggerHapticTick();
     setError(null);
     const next = digits + d;
     setDigits(next);

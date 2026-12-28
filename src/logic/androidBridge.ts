@@ -62,6 +62,7 @@ export interface NativeAndroidBridge {
   cancelTvSleepTimer?(): boolean;
   getTvSleepTimerStateJson?(): string;
   sleepTvNow?(action: string, host: string, port: number, requestId: string): void;
+  performHapticTick?(): void;
 }
 
 export interface DefaultLauncherStatus {
@@ -188,7 +189,9 @@ export function parseNativeAppsJson(rawJson: string): AppItem[] {
           surfaceHex: '#15181E',
           icon: cat === 'hry' ? 'gamepad' : cat === 'hudba' ? 'music' : cat === 'video' ? 'tv' : 'settings',
           iconDataUrl:
-            typeof item.iconDataUrl === 'string' && item.iconDataUrl.startsWith('data:image/')
+            typeof item.iconDataUrl === 'string' &&
+            (item.iconDataUrl.startsWith('data:image/') ||
+              item.iconDataUrl.startsWith('https://appassets.androidplatform.net/app-icon/'))
               ? item.iconDataUrl
               : undefined,
           subtitle,
@@ -230,6 +233,25 @@ export function syncNativeVolumeIfAvailable(volumePercent: number, muted: boolea
     }
   } catch {
     // Ignore bridge errors on restricted devices
+  }
+}
+
+export function triggerHapticTick(): void {
+  const bridge = getNativeBridge();
+  if (bridge && typeof bridge.performHapticTick === 'function') {
+    try {
+      bridge.performHapticTick();
+      return;
+    } catch {
+      // Fall through to browser vibrate
+    }
+  }
+  if (typeof navigator !== 'undefined' && typeof navigator.vibrate === 'function') {
+    try {
+      navigator.vibrate(10);
+    } catch {
+      // Ignore unsupported vibrate
+    }
   }
 }
 

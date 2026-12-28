@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import {
   ArrowDown,
   ArrowUp,
@@ -33,6 +33,7 @@ import {
   BatteryStatus,
   getNativeBatteryStatus,
   getNativeBridge,
+  triggerHapticTick,
 } from '../../logic/androidBridge';
 import { getIconShapeRadiusClass } from '../../logic/backup';
 import { getDisplaySubtitle, readSystemHealth } from '../../logic/systemTools';
@@ -148,6 +149,14 @@ export function PhoneShell({
   const [focusRemainingSec, setFocusRemainingSec] = useState(25 * 60);
   const [focusRunning, setFocusRunning] = useState(false);
 
+  const searchInputRef = useRef<HTMLInputElement | null>(null);
+  const touchGestureRef = useRef<{
+    startX: number;
+    startY: number;
+    startScrollY: number;
+    active: boolean;
+  }>({ startX: 0, startY: 0, startScrollY: 0, active: false });
+
   const [ramPercent, setRamPercent] = useState<number>(() => {
     const h = readSystemHealth();
     return Math.min(100, Math.round((h.usedRamMb / Math.max(1, h.totalRamMb)) * 100));
@@ -188,12 +197,14 @@ export function PhoneShell({
   const hiddenSet = useMemo(() => new Set(fullState?.hiddenAppIds ?? []), [fullState?.hiddenAppIds]);
 
   const cycleWeatherCity = () => {
+    triggerHapticTick();
     onUpdateSettings({
       phoneWeatherCityId: getNextWeatherCityId(settings.phoneWeatherCityId),
     });
   };
 
   const handleToggleFlashlight = () => {
+    triggerHapticTick();
     const bridge = getNativeBridge();
     if (bridge && typeof bridge.toggleFlashlight === 'function') {
       try {
@@ -208,6 +219,7 @@ export function PhoneShell({
   };
 
   const handleDockLaunch = (kind: 'dialer' | 'messages' | 'camera') => {
+    triggerHapticTick();
     const bridge = getNativeBridge();
     if (bridge) {
       if (kind === 'dialer' && bridge.openDialer?.()) return;
@@ -271,11 +283,56 @@ export function PhoneShell({
   const phoneLayout: PhoneLayoutMode = settings.phoneLayout;
   const isNight = now.getHours() >= 19 || now.getHours() < 6;
 
+  const handleHomeTouchStart = (e: React.TouchEvent<HTMLElement>) => {
+    if (editMode || e.touches.length !== 1) {
+      touchGestureRef.current.active = false;
+      return;
+    }
+    const target = e.target as HTMLElement | null;
+    if (target?.closest('input, textarea, select, [data-no-gesture="true"]')) {
+      touchGestureRef.current.active = false;
+      return;
+    }
+    const touch = e.touches[0];
+    touchGestureRef.current = {
+      startX: touch.clientX,
+      startY: touch.clientY,
+      startScrollY: window.scrollY,
+      active: true,
+    };
+  };
+
+  const handleHomeTouchEnd = (e: React.TouchEvent<HTMLElement>) => {
+    const start = touchGestureRef.current;
+    touchGestureRef.current.active = false;
+    if (!start.active || e.changedTouches.length !== 1) return;
+    const touch = e.changedTouches[0];
+    const dx = touch.clientX - start.startX;
+    const dy = touch.clientY - start.startY;
+    const absX = Math.abs(dx);
+    const absY = Math.abs(dy);
+    if (absY < 75 || absY < absX * 1.45) return;
+
+    if (dy < 0) {
+      // Swipe UP opens the full App Drawer (classic flagship launcher gesture)
+      triggerHapticTick();
+      onChangeView('drawer');
+    } else if (start.startScrollY <= 8) {
+      // Swipe DOWN at top focuses Spotlight Search immediately
+      triggerHapticTick();
+      searchInputRef.current?.focus();
+    }
+  };
+
   return (
     <div className="relative z-10 flex-1 flex flex-col min-h-screen">
       {/* HOME VIEW — Marse OS Mobile v3.0 Liquid Glass */}
       {activeView === 'home' && (
-        <main className="marse-view-enter flex-1 w-full max-w-xl mx-auto px-5 pt-safe-header pb-safe-page flex flex-col gap-6">
+        <main
+          onTouchStart={handleHomeTouchStart}
+          onTouchEnd={handleHomeTouchEnd}
+          className="marse-view-enter flex-1 w-full max-w-xl mx-auto px-5 pt-safe-header pb-safe-page flex flex-col gap-6"
+        >
           {/* Top Zone: Minimal Frosted Status Bar + Sculptural iOS 26 Clock */}
           <div className="space-y-5">
             <header className="flex items-center justify-between gap-2">
@@ -321,7 +378,10 @@ export function PhoneShell({
 
                 <button
                   type="button"
-                  onClick={() => setEditMode((v) => !v)}
+                  onClick={() => {
+                    triggerHapticTick();
+                    setEditMode((v) => !v);
+                  }}
                   aria-pressed={editMode}
                   aria-label={editMode ? 'Ukončiť úpravy plochy' : 'Upraviť plochu telefónu'}
                   className={`min-h-[38px] min-w-[38px] inline-flex items-center justify-center rounded-full active:scale-95 transition-all ${
@@ -404,7 +464,7 @@ export function PhoneShell({
                         cy="24"
                         r="19"
                         fill="none"
-                        stroke={focusRunning ? '#f5dfb8' : '#7dd3fc'}
+                        stroke={focusRunning ? 'var(--marse-accent, #f5dfb8)' : 'var(--marse-accent, #7dd3fc)'}
                         strokeWidth="3"
                         strokeLinecap="round"
                         strokeDasharray={119.38}
@@ -506,7 +566,10 @@ export function PhoneShell({
 
                 <button
                   type="button"
-                  onClick={() => setOpenTool((prev) => (prev === 'focus' ? null : 'focus'))}
+                  onClick={() => {
+                    triggerHapticTick();
+                    setOpenTool((prev) => (prev === 'focus' ? null : 'focus'));
+                  }}
                   aria-expanded={openTool === 'focus'}
                   className={`relative min-h-[64px] px-1.5 py-2 rounded-[20px] flex flex-col items-center justify-center gap-1.5 transition-all active:scale-95 ${
                     openTool === 'focus' || focusRunning
@@ -522,7 +585,10 @@ export function PhoneShell({
 
                 <button
                   type="button"
-                  onClick={() => setOpenTool((prev) => (prev === 'notes' ? null : 'notes'))}
+                  onClick={() => {
+                    triggerHapticTick();
+                    setOpenTool((prev) => (prev === 'notes' ? null : 'notes'));
+                  }}
                   aria-expanded={openTool === 'notes'}
                   className={`relative min-h-[64px] px-1.5 py-2 rounded-[20px] flex flex-col items-center justify-center gap-1.5 transition-all active:scale-95 ${
                     openTool === 'notes'
@@ -546,7 +612,10 @@ export function PhoneShell({
                   type="button"
                   role="switch"
                   aria-checked={seniorMode}
-                  onClick={() => onToggleSeniorMode(!seniorMode)}
+                  onClick={() => {
+                    triggerHapticTick();
+                    onToggleSeniorMode(!seniorMode);
+                  }}
                   className={`min-h-[64px] px-1.5 py-2 rounded-[20px] flex flex-col items-center justify-center gap-1.5 transition-all active:scale-95 ${
                     seniorMode
                       ? 'bg-white text-zinc-950 border border-white'
@@ -1089,6 +1158,7 @@ export function PhoneShell({
                 aria-hidden="true"
               />
               <input
+                ref={searchInputRef}
                 type="search"
                 value={searchQuery}
                 onChange={(e) => setSearchQuery(e.target.value)}
@@ -1217,7 +1287,10 @@ export function PhoneShell({
 
           <button
             type="button"
-            onClick={() => onChangeView(activeView === 'drawer' ? 'home' : 'drawer')}
+            onClick={() => {
+              triggerHapticTick();
+              onChangeView(activeView === 'drawer' ? 'home' : 'drawer');
+            }}
             aria-label={activeView === 'drawer' ? 'Domov' : 'Aplikácie'}
             aria-current={activeView === 'drawer' ? 'page' : undefined}
             className="min-h-[52px] flex flex-col items-center justify-center gap-0.5 rounded-[22px] active:scale-92 transition-all"
@@ -1226,8 +1299,18 @@ export function PhoneShell({
               className={`marse-icon-lens w-10 h-10 rounded-[14px] inline-flex items-center justify-center border transition-colors ${
                 activeView === 'drawer'
                   ? 'bg-white border-white text-zinc-950'
-                  : 'bg-gradient-to-br from-[#f5dfb8]/28 to-white/08 border-[#f5dfb8]/38 text-[#f5dfb8]'
+                  : 'bg-white/[0.10] border-white/25'
               }`}
+              style={
+                activeView === 'drawer'
+                  ? undefined
+                  : {
+                      borderColor: 'var(--marse-accent-soft, rgba(245, 223, 184, 0.38))',
+                      color: 'var(--marse-accent, #f5dfb8)',
+                      background:
+                        'linear-gradient(145deg, var(--marse-accent-soft, rgba(245,223,184,0.28)) 0%, rgba(255,255,255,0.06) 100%)',
+                    }
+              }
             >
               <LayoutGrid className="w-[18px] h-[18px]" aria-hidden="true" />
             </span>

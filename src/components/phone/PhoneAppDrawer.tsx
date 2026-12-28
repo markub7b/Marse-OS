@@ -1,5 +1,6 @@
 import { useMemo, useRef, useState } from 'react';
 import { ArrowLeft, Briefcase, Eye, EyeOff, Grid2x2, List, Plus, Search, Star, Trash2, X } from 'lucide-react';
+import { triggerHapticTick } from '../../logic/androidBridge';
 import { getIconShapeRadiusClass } from '../../logic/backup';
 import { getDisplaySubtitle } from '../../logic/systemTools';
 import { AppCategory, AppItem, IconShape } from '../../types/launcher';
@@ -139,6 +140,9 @@ export function PhoneAppDrawer({
   const favoriteSet = useMemo(() => new Set(favoriteAppIds), [favoriteAppIds]);
 
   const jumpToLetter = (letter: string, instant = false) => {
+    if (letter !== activeLetter) {
+      triggerHapticTick();
+    }
     setActiveLetter(letter);
     const el = sectionRefs.current[letter];
     if (el) {
@@ -362,7 +366,10 @@ export function PhoneAppDrawer({
                           ? `Odopnúť ${app.name} z plochy`
                           : `Pripnúť ${app.name} na plochu`
                       }
-                      onClick={() => onToggleFavorite(app.id)}
+                      onClick={() => {
+                        triggerHapticTick();
+                        onToggleFavorite(app.id);
+                      }}
                       className={`absolute -top-1 right-1 w-6 h-6 rounded-full inline-flex items-center justify-center border transition-all active:scale-90 ${
                         isPinned
                           ? 'bg-amber-300 border-amber-200 text-zinc-950'
@@ -487,7 +494,10 @@ export function PhoneAppDrawer({
                                   ? `Odopnúť ${app.name} z plochy`
                                   : `Pripnúť ${app.name} na plochu`
                               }
-                              onClick={() => onToggleFavorite(app.id)}
+                              onClick={() => {
+                                triggerHapticTick();
+                                onToggleFavorite(app.id);
+                              }}
                               className={`min-h-[42px] min-w-[42px] inline-flex items-center justify-center rounded-full transition-colors shrink-0 ${
                                 isPinned
                                   ? 'text-amber-300 bg-amber-400/14'

@@ -110,3 +110,28 @@ test('parseNativeAppsJson preserves Work Profile metadata and keeps IDs distinct
   assert.equal(apps[2].subtitle, 'Pracovný profil · pozastavený');
 });
 
+test('parseNativeAppsJson accepts local app-icon WebP URLs and rejects arbitrary http URLs', () => {
+  const apps = parseNativeAppsJson(
+    JSON.stringify([
+      {
+        packageId: 'com.spotify.music',
+        name: 'Spotify',
+        category: 'hudba',
+        iconDataUrl: 'https://appassets.androidplatform.net/app-icon/com.spotify.music.webp',
+      },
+      {
+        packageId: 'com.example.untrusted',
+        name: 'Untrusted',
+        category: 'nastroje',
+        iconDataUrl: 'http://evil.example/icon.png',
+      },
+    ])
+  );
+
+  assert.equal(apps.length, 2);
+  assert.equal(
+    apps[0].iconDataUrl,
+    'https://appassets.androidplatform.net/app-icon/com.spotify.music.webp'
+  );
+  assert.equal(apps[1].iconDataUrl, undefined);
+});
