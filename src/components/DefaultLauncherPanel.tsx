@@ -61,6 +61,36 @@ export function DefaultLauncherPanel({ deviceMode }: DefaultLauncherPanelProps) 
 
   const isTvFlow = deviceMode === 'tv' || status.isTv;
 
+  const closeSwitchConfirmation = useCallback(() => {
+    setConfirmSwitchOpen(false);
+    window.requestAnimationFrame(() => {
+      document.querySelector<HTMLElement>('[data-tv-id="launcher-switch-adb-btn"]')?.focus();
+      window.dispatchEvent(new CustomEvent('marse-tv-focus-refresh'));
+    });
+  }, []);
+
+  useEffect(() => {
+    if (!confirmSwitchOpen || !isTvFlow) return;
+    const frame = window.requestAnimationFrame(() => {
+      // Always start on Cancel; repeated remote OK never confirms a risky action by accident.
+      const cancel = document.querySelector<HTMLElement>('[data-tv-id="cancel-launcher-switch-btn"]');
+      cancel?.focus({ preventScroll: true });
+      cancel?.scrollIntoView({ block: 'center', behavior: 'auto' });
+      window.dispatchEvent(new CustomEvent('marse-tv-focus-refresh'));
+    });
+    const onKey = (event: KeyboardEvent) => {
+      if (event.key !== 'Escape') return;
+      event.preventDefault();
+      event.stopImmediatePropagation();
+      closeSwitchConfirmation();
+    };
+    window.addEventListener('keydown', onKey, true);
+    return () => {
+      window.cancelAnimationFrame(frame);
+      window.removeEventListener('keydown', onKey, true);
+    };
+  }, [confirmSwitchOpen, isTvFlow, closeSwitchConfirmation]);
+
   const refreshStatus = useCallback(() => {
     setStatus(getDefaultLauncherStatus());
   }, []);
@@ -687,7 +717,10 @@ export function DefaultLauncherPanel({ deviceMode }: DefaultLauncherPanelProps) 
       {isTvFlow && confirmSwitchOpen && (
         <div
           data-testid="launcher-switch-confirm"
-          className="rounded-xl p-4 bg-white/[0.06] border border-amber-300/35 space-y-3"
+          role="alertdialog"
+          aria-modal="true"
+          aria-label="Potvrdenie Launcher Switch"
+          className="marse-nova-confirm rounded-xl p-4 bg-white/[0.06] border border-amber-300/35 space-y-3"
         >
           <p className="text-sm font-medium text-white">
             Potvrdiť natívne prepnutie cez Launcher Switch?
@@ -714,7 +747,7 @@ export function DefaultLauncherPanel({ deviceMode }: DefaultLauncherPanelProps) 
             <button
               type="button"
               data-tv-id="cancel-launcher-switch-btn"
-              onClick={() => setConfirmSwitchOpen(false)}
+              onClick={closeSwitchConfirmation}
               className="tv-focusable inline-flex items-center justify-center px-4 py-2.5 min-h-[42px] text-xs font-medium rounded-lg bg-white/[0.06] text-zinc-200 border border-white/10 hover:bg-white/[0.12] whitespace-nowrap"
             >
               Zrušiť

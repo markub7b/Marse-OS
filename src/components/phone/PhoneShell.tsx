@@ -15,6 +15,7 @@ import {
   Eye,
   Flashlight,
   Grid2x2,
+  Home,
   LayoutGrid,
   List,
   MessageSquare,
@@ -42,7 +43,8 @@ import {
 import { getIconShapeRadiusClass } from '../../logic/backup';
 import { getSuggestedApps } from '../../logic/frecency';
 import { buildWebSearchUrl, evaluateSpotlightMath } from '../../logic/spotlight';
-import { getDisplaySubtitle, readSystemHealth } from '../../logic/systemTools';
+import { getDisplaySubtitle } from '../../logic/systemTools';
+import { readLauncherMemory } from '../../logic/tvPerformance';
 import { ReleaseInfo } from '../../logic/updater';
 import { getNextWeatherCityId, LiveWeatherSnapshot } from '../../logic/weather';
 import {
@@ -166,9 +168,9 @@ export function PhoneShell({
     active: boolean;
   }>({ startX: 0, startY: 0, startScrollY: 0, active: false });
 
-  const [ramPercent, setRamPercent] = useState<number>(() => {
-    const h = readSystemHealth();
-    return Math.min(100, Math.round((h.usedRamMb / Math.max(1, h.totalRamMb)) * 100));
+  const [ramPercent, setRamPercent] = useState<number | null>(() => {
+    const memory = readLauncherMemory();
+    return memory ? Math.max(0, Math.min(100, Math.round((1 - memory.availRamMb / memory.totalRamMb) * 100))) : null;
   });
 
   const [battery, setBattery] = useState<BatteryStatus>(() => {
@@ -179,8 +181,9 @@ export function PhoneShell({
     const refreshStatus = () => {
       const next = getNativeBatteryStatus();
       if (next) setBattery(next);
-      const h = readSystemHealth();
-      setRamPercent(Math.min(100, Math.round((h.usedRamMb / Math.max(1, h.totalRamMb)) * 100)));
+      if (document.visibilityState !== 'visible') return;
+      const memory = readLauncherMemory();
+      if (memory) setRamPercent(Math.max(0, Math.min(100, Math.round((1 - memory.availRamMb / memory.totalRamMb) * 100))));
     };
     const id = window.setInterval(refreshStatus, 60000);
     return () => window.clearInterval(id);
@@ -363,20 +366,20 @@ export function PhoneShell({
   };
 
   return (
-    <div className="relative z-10 flex-1 flex flex-col min-h-screen">
+    <div className="nova-phone-shell relative z-10 flex-1 flex flex-col min-h-screen">
       {/* HOME VIEW — Marse OS Mobile v3.0 Liquid Glass */}
       {activeView === 'home' && (
         <main
           onTouchStart={handleHomeTouchStart}
           onTouchEnd={handleHomeTouchEnd}
-          className="marse-view-enter flex-1 w-full max-w-xl mx-auto px-5 pt-safe-header pb-safe-page flex flex-col gap-6"
+          className="nova-phone-home marse-view-enter flex-1 w-full max-w-xl mx-auto px-4 pt-safe-header pb-safe-page flex flex-col gap-4"
         >
           {/* Top Zone: Minimal Frosted Status Bar + Sculptural iOS 26 Clock */}
           <div className="space-y-5">
-            <header className="flex items-center justify-between gap-2">
+            <header className="nova-phone-header flex items-center justify-between gap-2">
               <div className="flex items-center gap-2.5 min-w-0">
-                <span className="font-display text-[17px] font-semibold tracking-[-0.025em] text-white whitespace-nowrap shrink-0">
-                  Marse OS
+                <span className="nova-phone-brand whitespace-nowrap shrink-0">
+                  <span className="nova-phone-logo" aria-hidden="true">M</span><span><strong>MARSE</strong><small>NOVA</small></span>
                 </span>
                 <span
                   aria-label={`Batéria ${battery.level} percent${battery.isCharging ? ', nabíja sa' : ''}`}
@@ -402,15 +405,15 @@ export function PhoneShell({
                     <span
                       aria-hidden="true"
                       className={`w-1.5 h-1.5 rounded-full ${
-                        ramPercent >= 82
+                        (ramPercent ?? 0) >= 82
                           ? 'bg-rose-400'
-                          : ramPercent >= 65
+                          : (ramPercent ?? 0) >= 65
                             ? 'bg-amber-300'
                             : 'bg-emerald-400'
                       }`}
                     />
                     <Zap className="w-3.5 h-3.5 text-sky-300" aria-hidden="true" />
-                    <span className="tabular-nums">{ramPercent} %</span>
+                    <span className="tabular-nums">{ramPercent === null ? 'RAM –' : ramPercent + ' %'}</span>
                   </button>
                 )}
 
@@ -451,7 +454,7 @@ export function PhoneShell({
 
             {/* Open Frameless Luminous Clock + Sculpted Weather & Focus Ring Glass Card */}
             {settings.showClockHero && (
-              <section aria-label="Čas a počasie" className="space-y-4 pt-1">
+              <section aria-label="Čas a počasie" className="nova-phone-stage space-y-3 pt-1">
                 <div className="flex items-end justify-between gap-3">
                   <div className="min-w-0">
                     {onOpenAmbientClock ? (
@@ -1360,11 +1363,16 @@ export function PhoneShell({
         aria-label="Spodný panel telefónu"
         className="fixed bottom-3 left-3 right-3 z-30 pb-safe-dock pointer-events-none"
       >
-        <div className="marse-dock-lens pointer-events-auto max-w-sm mx-auto grid grid-cols-4 items-center h-[72px] px-2.5 rounded-[32px] gap-1.5 relative overflow-hidden">
+        <div className="nova-phone-dock marse-dock-lens pointer-events-auto max-w-md mx-auto grid grid-cols-5 items-center min-h-[66px] px-1.5 rounded-[24px] gap-1 relative overflow-hidden">
           <span
             aria-hidden="true"
             className="pointer-events-none absolute inset-x-8 top-0 h-px bg-gradient-to-r from-transparent via-white/45 to-transparent"
           />
+          <button type="button" onClick={() => onChangeView('home')} aria-label="Domov telefónu" aria-current={activeView === 'home' ? 'page' : undefined} className="nova-phone-dock-btn">
+            <Home className="w-[18px] h-[18px]" aria-hidden="true" />
+            <span>Domov</span>
+          </button>
+
           <button
             type="button"
             onClick={() => handleDockLaunch('dialer')}
@@ -1373,7 +1381,7 @@ export function PhoneShell({
           >
             <span className="marse-icon-lens w-10 h-10 rounded-[14px] bg-gradient-to-br from-emerald-400/32 to-emerald-600/18 border border-emerald-300/35 inline-flex items-center justify-center text-emerald-200">
               <Phone className="w-[18px] h-[18px]" aria-hidden="true" />
-            </span>
+            </span><span className="nova-dock-caption">Hovory</span>
           </button>
 
           <button
@@ -1384,7 +1392,7 @@ export function PhoneShell({
           >
             <span className="marse-icon-lens w-10 h-10 rounded-[14px] bg-gradient-to-br from-sky-400/32 to-sky-600/18 border border-sky-300/35 inline-flex items-center justify-center text-sky-200">
               <MessageSquare className="w-[18px] h-[18px]" aria-hidden="true" />
-            </span>
+            </span><span className="nova-dock-caption">Správy</span>
           </button>
 
           <button
@@ -1395,7 +1403,7 @@ export function PhoneShell({
           >
             <span className="marse-icon-lens w-10 h-10 rounded-[14px] bg-gradient-to-br from-white/22 to-white/08 border border-white/28 inline-flex items-center justify-center text-white">
               <Camera className="w-[18px] h-[18px]" aria-hidden="true" />
-            </span>
+            </span><span className="nova-dock-caption">Foto</span>
           </button>
 
           <button
@@ -1426,7 +1434,7 @@ export function PhoneShell({
               }
             >
               <LayoutGrid className="w-[18px] h-[18px]" aria-hidden="true" />
-            </span>
+            </span><span className="nova-dock-caption">Appky</span>
           </button>
         </div>
       </nav>

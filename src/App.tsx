@@ -1,5 +1,5 @@
 import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { Download, Eye, Power, RotateCcw, Zap } from 'lucide-react';
+import { Power } from 'lucide-react';
 import { WALLPAPER_ASSETS } from './data/catalog';
 import {
   getLastActiveAppPackage,
@@ -61,7 +61,7 @@ import { AppItem, CustomAppDraft, LauncherState, NavTab, SleepEndAction } from '
 import { AddPickerModal } from './components/AddPickerModal';
 import { AllAppsView } from './components/AllAppsView';
 import { AmbientClockOverlay } from './components/AmbientClockOverlay';
-import { AppBrandIcon } from './components/AppBrandIcon';
+import { TvNovaStage } from './components/TvNovaStage';
 import { AppearanceView } from './components/AppearanceView';
 import { AppLaunchOverlay } from './components/AppLaunchOverlay';
 import { CustomAppModal } from './components/CustomAppModal';
@@ -73,7 +73,6 @@ import { syncNativeVolumeIfAvailable } from './logic/androidBridge';
 const SystemOptimizerView = lazy(() => import('./components/SystemOptimizerView').then((module) => ({ default: module.SystemOptimizerView })));
 import { TopBar } from './components/TopBar';
 import { TvFocusCursor } from './components/TvFocusCursor';
-import { WeatherGlyph } from './components/WeatherGlyph';
 import { WidgetDeck } from './components/WidgetDeck';
 import { PhoneShell, PhoneView } from './components/phone/PhoneShell';
 
@@ -646,15 +645,14 @@ export default function App() {
         e.key === 'ArrowLeft' ||
         e.key === 'ArrowRight'
       ) {
-        const activeModal =
-          pickerMode || customModalOpen || quickOptimizeOpen || quickSettingsOpen
-            ? document.querySelector<HTMLElement>('[role="dialog"]')
-            : null;
+        const modals = Array.from(document.querySelectorAll<HTMLElement>('[aria-modal="true"]'))
+          .filter((el) => el.getClientRects().length > 0);
+        const activeModal = modals[modals.length - 1] ?? null;
         const scopeRoot: ParentNode = activeModal ?? document;
 
         const nodes = Array.from(
-          scopeRoot.querySelectorAll<HTMLElement>('[data-tv-id]:not([disabled])')
-        ).filter((el) => !el.closest('[data-edit-inactive="true"]'));
+          scopeRoot.querySelectorAll<HTMLElement>('[data-tv-id]:not([disabled]):not([aria-disabled="true"])')
+        ).filter((el) => !el.closest('[data-edit-inactive="true"], [aria-hidden="true"], [inert]') && el.getClientRects().length > 0);
 
         if (nodes.length === 0) return;
 
@@ -673,7 +671,7 @@ export default function App() {
         const activeInsideScope = Boolean(
           activeEl && (!activeModal || activeModal.contains(activeEl))
         );
-        const currentId = activeInsideScope ? (activeEl?.dataset?.tvId ?? null) : null;
+        const currentId = activeInsideScope ? (activeEl?.closest<HTMLElement>('[data-tv-id]')?.dataset.tvId ?? null) : null;
         const remembered = !activeModal ? lastFocusedTvRef.current : null;
         const effectiveCurrentId =
           currentId ??
@@ -687,6 +685,7 @@ export default function App() {
           fallbackOrigin
         );
 
+        e.preventDefault(); // At an edge stay on the selected item, not WebView's default scroll.
         if (nextId) {
           const nextEl = nodes.find((el) => el.dataset.tvId === nextId);
           if (nextEl) {
@@ -709,11 +708,13 @@ export default function App() {
                   );
                   scrollContainer.scrollTo({ top: targetTop, behavior: scrollBehavior });
                 }
+              } else {
+                nextEl.scrollIntoView({ block: 'nearest', inline: 'nearest', behavior: 'auto' });
               }
             } else {
               const rect = nextEl.getBoundingClientRect();
               const safeTop = 92;
-              const safeBottom = window.innerHeight - 72;
+              const safeBottom = window.innerHeight - 46;
               if (rect.top < safeTop || rect.bottom > safeBottom) {
                 const targetY = Math.max(
                   0,
@@ -1017,6 +1018,12 @@ export default function App() {
       .slice(0, 5);
   }, [state.recentAppIds, tvAllApps, hiddenAppIdSet]);
 
+  const handleOpenTvSearch = useCallback(() => {
+    setQuickSettingsOpen(false);
+    handleTabChange('apps');
+    restoreTvFocus(['[data-tv-id="all-apps-search-input"]']);
+  }, [handleTabChange, restoreTvFocus]);
+
   const handleOpenLauncherSwitcher = useCallback(() => {
     setQuickSettingsOpen(false);
     handleTabChange('appearance');
@@ -1034,6 +1041,8 @@ export default function App() {
   return (
     <div
       data-device-mode={deviceMode}
+      data-marse-theme="nova"
+      data-nova-overlay={screenOffReason || ambientClockOpen || launchedApp ? 'immersive' : 'none'}
       data-wallpaper={state.settings.wallpaper}
       data-tv-performance={tvSpeedMode ? 'speed' : 'quality'}
       data-senior-mode={state.settings.seniorMode ? 'true' : 'false'}
@@ -1158,6 +1167,8 @@ export default function App() {
               }
             }}
             onOpenCustomAppModal={() => setCustomModalOpen(true)}
+            onOpenSearch={handleOpenTvSearch}
+            onOpenSwitcher={handleOpenLauncherSwitcher}
             onOpenQuickSettings={() => {
               const bridge = getNativeBridge();
               if (bridge && typeof bridge.getVolumePercent === 'function') {
@@ -1175,272 +1186,32 @@ export default function App() {
 
           <main
             key={activeTab}
-            className="marse-tv-main marse-view-enter relative z-10 flex-1 w-full max-w-[1440px] mx-auto px-4 sm:px-10 lg:px-16 py-4 space-y-4"
+            className="marse-tv-main marse-nova-main relative z-10 flex-1 w-full max-w-[1440px] mx-auto px-4 sm:px-8 lg:px-12 py-4 space-y-5"
           >
             {activeTab === 'home' && (
               <>
-                {/* Apple tvOS × visionOS Cinema Hero Horizon: Monumental Clock + Sculpted Return & Speed Deck */}
                 {state.settings.showClockHero && (
-                  <section
-                    aria-label="Aktuálny čas, počasie a rýchly panel"
-                    className="marse-tv-hero grid grid-cols-1 sm:grid-cols-12 gap-4 items-center p-4 sm:p-5 rounded-[26px]"
-                  >
-                    <div className={resumeApp && !editMode ? 'sm:col-span-7 space-y-3' : 'sm:col-span-12 marse-hero-wide space-y-3'}>
-                      <div className="space-y-3">
-                        <p
-                          data-testid="tv-hero-weather"
-                          className="text-xs sm:text-[14px] text-zinc-200/90 tracking-[0.005em]"
-                        >
-                          <span>{greeting}</span>
-                          <span aria-hidden="true" className="mx-2 text-zinc-500">·</span>
-                          <span>{dateString}</span>
-                          <span aria-hidden="true" className="mx-2 text-zinc-500">·</span>
-                          <span className="text-white font-medium">{liveWeather.name}</span>
-                        </p>
-
-                        <div className="flex flex-wrap items-center gap-x-5 gap-y-2">
-                          <h1 className="marse-clock-luminous font-display text-[48px] sm:text-[58px] lg:text-[74px] font-medium tracking-[-0.055em] text-white tabular-nums leading-[0.86]">
-                            {timeString}
-                          </h1>
-
-                          {/* Animated current weather beside the clock */}
-                          <div className="flex items-center gap-3 pl-1 sm:pl-5 sm:border-l sm:border-white/[0.12]">
-                            <WeatherGlyph
-                              code={liveWeather.weatherCode}
-                              size="lg"
-                              isNight={isNight}
-                              className="w-12 h-12 sm:w-14 sm:h-14"
-                            />
-                            <div>
-                              <p className="font-display text-3xl sm:text-[38px] font-medium leading-none tracking-[-0.03em] text-white tabular-nums">
-                                {liveWeather.tempC}°
-                              </p>
-                              <p className="text-xs sm:text-[13px] text-zinc-300/90 mt-1">
-                                {liveWeather.condition}
-                              </p>
-                            </div>
-                          </div>
-                        </div>
-
-                        {/* Minimalist zero-pill 3-day forecast horizon strip */}
-                        {!tvSpeedMode && liveWeather.dailyForecast.length > 0 && (
-                          <div
-                            aria-label="Predpoveď počasia na 3 dni"
-                            className="flex flex-wrap items-center gap-x-5 gap-y-1.5 pt-2.5 border-t border-white/[0.11] max-w-fit"
-                          >
-                            {liveWeather.dailyForecast.slice(0, 3).map((day) => (
-                              <span
-                                key={day.date}
-                                className="inline-flex items-center gap-1.5 text-xs sm:text-[13px]"
-                              >
-                                <span className="text-zinc-300/80 font-medium">{day.dayLabel}</span>
-                                <WeatherGlyph code={day.weatherCode} size="sm" />
-                                <span className="tabular-nums text-white font-medium">
-                                  {day.maxTempC}°
-                                </span>
-                                <span className="tabular-nums text-zinc-400">
-                                  {day.minTempC}°
-                                </span>
-                              </span>
-                            ))}
-                          </div>
-                        )}
-                      </div>
-
-                      <div className="flex flex-wrap items-center gap-2.5">
-                        {editMode ? (
-                          <p className="text-xs sm:text-sm text-zinc-200">
-                            Režim úprav: šípkami zvoľte posun alebo Odopnúť / Odstrániť · Esc ukončí úpravy.
-                          </p>
-                        ) : (
-                          <>
-                            {availableRelease && (
-                              <button
-                                type="button"
-                                data-tv-id="home-update-btn"
-                                data-tv-accent="#FFFFFF"
-                                onClick={() => handleTabChange('appearance')}
-                                className="tv-focusable inline-flex items-center gap-2 px-5 py-2.5 text-xs sm:text-[13px] font-semibold rounded-full bg-white text-zinc-950 hover:bg-zinc-200 whitespace-nowrap"
-                              >
-                                <Download className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
-                                <span>Aktualizácia v{availableRelease.version}</span>
-                              </button>
-                            )}
-                            {!resumeApp && (
-                              <button
-                                type="button"
-                                data-tv-id="home-optimize-btn"
-                                data-tv-accent="#34D399"
-                                onClick={() => setQuickOptimizeOpen(true)}
-                                className="tv-focusable marse-floating-nav inline-flex items-center gap-2 px-5 py-2.5 text-xs sm:text-[13px] font-medium rounded-full text-white hover:bg-white/[0.14] whitespace-nowrap"
-                              >
-                                <Zap className="w-3.5 h-3.5 shrink-0 text-emerald-300" aria-hidden="true" />
-                                <span>Zrýchliť TV</span>
-                                <span className="text-zinc-400 font-mono tabular-nums">
-                                  · {launcherMemory ? `${homeRamPercent} % RAM` : 'RAM –'}
-                                </span>
-                              </button>
-                            )}
-                            <button
-                              type="button"
-                              role="switch"
-                              aria-checked={state.settings.seniorMode}
-                              data-tv-id="senior-mode-home-toggle"
-                              onClick={() =>
-                                setState((prev) => setSeniorMode(prev, !prev.settings.seniorMode))
-                              }
-                              className={`tv-focusable inline-flex items-center gap-2 px-4 sm:px-5 py-2.5 text-xs sm:text-[13px] font-medium rounded-full whitespace-nowrap ${
-                                state.settings.seniorMode
-                                  ? 'bg-white text-zinc-950 font-semibold'
-                                  : 'marse-floating-nav text-zinc-200 hover:text-white'
-                              }`}
-                            >
-                              <Eye className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
-                              <span>
-                                {state.settings.seniorMode
-                                  ? 'Prehľadný režim: Zapnutý'
-                                  : 'Prehľadný režim'}
-                              </span>
-                            </button>
-                          </>
-                        )}
-                      </div>
-                    </div>
-
-                    {/* Sculpted Cinema Liquid Glass Return & RAM Arc Gauge Cards */}
-                    {!editMode && resumeApp && (
-                      <div className="sm:col-span-5 flex flex-col gap-2">
-                        <button
-                          type="button"
-                          data-tv-id="hero-resume-app-btn"
-                          data-tv-accent={resumeApp.accentHex}
-                          data-testid="tv-hero-resume-app"
-                          onClick={() => handleLaunchApp(resumeApp)}
-                          aria-label={`Vrátiť sa do aplikácie ${resumeApp.name}`}
-                          className="tv-focusable marse-resume-card marse-surface relative w-full p-3.5 rounded-[19px] flex items-center gap-3 text-left overflow-hidden"
-                          style={{
-                            backgroundImage: state.settings.highContrast
-                              ? undefined
-                              : `radial-gradient(ellipse 88% 110% at 8% 20%, ${resumeApp.accentHex}3E 0%, transparent 64%)`,
-                          }}
-                        >
-                          <div
-                            className="marse-card-icon w-14 h-14 rounded-[18px] border border-white/[0.24] bg-white/[0.10] flex items-center justify-center shrink-0 overflow-hidden"
-                            style={{
-                              boxShadow: state.settings.highContrast
-                                ? undefined
-                                : `inset 0 1px 0 rgba(255,255,255,0.36), 0 0 0 1px ${resumeApp.accentHex}38`,
-                            }}
-                          >
-                            <AppBrandIcon
-                              icon={resumeApp.icon}
-                              accentHex={resumeApp.accentHex}
-                              iconDataUrl={resumeApp.iconDataUrl}
-                              size="md"
-                            />
-                          </div>
-                          <div className="min-w-0 flex-1 pr-1">
-                            <p className="marse-card-sub text-xs text-zinc-300/85">
-                              {lastNativeAppPkg === resumeApp.packageId
-                                ? 'Aktuálne spustené'
-                                : 'Naposledy spustené'}
-                            </p>
-                            <p className="marse-card-title font-display text-xl sm:text-[23px] font-medium tracking-[-0.025em] text-white leading-tight truncate mt-0.5">
-                              {resumeApp.name}
-                            </p>
-                          </div>
-                          <span className="marse-card-action shrink-0 w-11 h-11 rounded-full bg-white/[0.10] border border-white/[0.20] flex items-center justify-center text-white">
-                            <RotateCcw className="w-4 h-4" aria-hidden="true" />
-                          </span>
-                        </button>
-
-                        <button
-                          type="button"
-                          data-tv-id="home-optimize-btn"
-                          data-tv-accent="#34D399"
-                          onClick={() => setQuickOptimizeOpen(true)}
-                          className="tv-focusable marse-speed-card marse-surface relative w-full px-3.5 py-2.5 rounded-[20px] flex items-center justify-between gap-3 text-left overflow-hidden"
-                          style={{
-                            backgroundImage: state.settings.highContrast
-                              ? undefined
-                              : `radial-gradient(ellipse 70% 120% at 96% 50%, ${
-                                  homeRamPercent >= 82
-                                    ? '#fb7185'
-                                    : homeRamPercent >= 65
-                                      ? '#fcd34d'
-                                      : '#34d399'
-                                }22 0%, transparent 65%)`,
-                          }}
-                        >
-                          <span className="inline-flex items-center gap-3.5 min-w-0">
-                            <span className="marse-speed-badge w-10 h-10 rounded-[14px] bg-emerald-400/15 border border-emerald-300/30 flex items-center justify-center text-emerald-300 shrink-0">
-                              <Zap className="w-4 h-4" aria-hidden="true" />
-                            </span>
-                            <span className="min-w-0">
-                              <span className="marse-card-title block font-display text-[16px] font-medium text-white truncate">
-                                Zrýchliť TV
-                              </span>
-                              <span className="marse-card-sub block text-xs text-zinc-300/80 tabular-nums truncate">
-                                {!launcherMemory ? 'RAM –' : homeRamFreeMb >= 1024
-                                  ? `Voľných ${(homeRamFreeMb / 1024).toFixed(1).replace('.', ',')} GB RAM`
-                                  : `Voľných ${homeRamFreeMb} MB RAM`}
-                              </span>
-                            </span>
-                          </span>
-
-                          {/* Architectural circular RAM arc gauge */}
-                          <span className="inline-flex items-center gap-2.5 shrink-0 whitespace-nowrap">
-                            <span className="relative w-11 h-11 inline-flex items-center justify-center">
-                              <svg viewBox="0 0 40 40" className="w-11 h-11 -rotate-90" aria-hidden="true">
-                                <circle
-                                  cx="20"
-                                  cy="20"
-                                  r="16"
-                                  fill="none"
-                                  stroke="rgba(255,255,255,0.14)"
-                                  strokeWidth="3"
-                                />
-                                <circle
-                                  cx="20"
-                                  cy="20"
-                                  r="16"
-                                  fill="none"
-                                  stroke={
-                                    homeRamPercent >= 82
-                                      ? '#fb7185'
-                                      : homeRamPercent >= 65
-                                        ? '#fcd34d'
-                                        : '#34d399'
-                                  }
-                                  strokeWidth="3"
-                                  strokeLinecap="round"
-                                  strokeDasharray={100.53}
-                                  strokeDashoffset={100.53 * (1 - Math.max(0.04, Math.min(1, homeRamPercent / 100)))}
-                                />
-                              </svg>
-                              <span className="marse-card-title absolute text-[11px] font-mono font-semibold text-white tabular-nums">
-                                {launcherMemory ? `${homeRamPercent}%` : '–'}
-                              </span>
-                            </span>
-                          </span>
-                        </button>
-                      </div>
-                    )}
-                  </section>
-                )}
-
-                {!editMode && (
-                  <TvHomeControlDeck
-                    performanceMode={state.settings.tvPerformanceMode}
+                  <TvNovaStage
+                    timeString={timeString}
+                    dateString={dateString}
+                    greeting={greeting}
+                    weather={liveWeather}
+                    isNight={isNight}
                     speedMode={tvSpeedMode}
-                    onCyclePerformance={handleCyclePerformance}
-                    onOpenLauncherSwitcher={handleOpenLauncherSwitcher}
-                    onOpenApps={() => handleTabChange('apps')}
-                    onQuickSettings={() => window.dispatchEvent(new CustomEvent('marse-open-quick-settings'))}
+                    resumeApp={resumeApp}
+                    memoryPercent={launcherMemory ? homeRamPercent : null}
+                    memoryFreeMb={launcherMemory ? homeRamFreeMb : null}
+                    seniorMode={state.settings.seniorMode}
+                    editMode={editMode}
+                    updateVersion={availableRelease?.version}
+                    onLaunchApp={handleLaunchApp}
+                    onOptimize={() => setQuickOptimizeOpen(true)}
+                    onToggleSenior={() => setState((prev) => setSeniorMode(prev, !prev.settings.seniorMode))}
+                    onUpdate={() => handleTabChange('appearance')}
+                    onAmbientClock={() => setAmbientClockOpen(true)}
                   />
                 )}
 
-                {/* Favorite Apps Front-and-Center (Widescreen Cinema Posters) */}
                 <FavoriteAppsGrid
                   apps={tvFavoriteApps}
                   tileSize={state.settings.tileSize}
@@ -1455,6 +1226,17 @@ export default function App() {
                   onMoveApp={handleMoveTvApp}
                   onRemoveApp={handleRemoveTvApp}
                 />
+
+                {!editMode && (
+                  <TvHomeControlDeck
+                    performanceMode={state.settings.tvPerformanceMode}
+                    speedMode={tvSpeedMode}
+                    onCyclePerformance={handleCyclePerformance}
+                    onOpenLauncherSwitcher={handleOpenLauncherSwitcher}
+                    onOpenApps={handleOpenTvSearch}
+                    onQuickSettings={() => window.dispatchEvent(new CustomEvent('marse-open-quick-settings'))}
+                  />
+                )}
 
                 {!editMode && <TvRecentRail apps={dashboardRecentApps} onLaunchApp={handleLaunchApp} />}
 

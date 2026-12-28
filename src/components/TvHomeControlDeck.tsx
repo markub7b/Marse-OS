@@ -18,13 +18,13 @@ export const TvHomeControlDeck = memo(function TvHomeControlDeck({
   onOpenApps, onQuickSettings,
 }: TvHomeControlDeckProps) {
   const actions = [
-    { id: 'dashboard-apps', label: 'Všetky aplikácie', hint: 'Prehľad a vyhľadávanie', icon: LayoutGrid, action: onOpenApps },
+    { id: 'dashboard-apps', label: 'Hľadať aplikáciu', hint: 'Rýchla cesta ku všetkým', icon: LayoutGrid, action: onOpenApps },
     { id: 'dashboard-settings', label: 'Rýchle nastavenia', hint: 'Zvuk, sieť a vstupy', icon: SlidersHorizontal, action: onQuickSettings },
     { id: 'dashboard-performance', label: 'Výkon: ' + TV_PERFORMANCE_LABELS[performanceMode], hint: speedMode ? 'Odľahčený režim aktívny' : 'Plná grafická kvalita', icon: Gauge, action: onCyclePerformance },
     { id: 'dashboard-switcher', label: 'Launcher Switch', hint: 'Predvolená plocha a obnova', icon: Repeat2, action: onOpenLauncherSwitcher },
   ];
   return (
-    <section aria-label="Rýchly prístup" className="marse-control-deck space-y-2">
+    <section aria-label="Rýchly prístup" className="marse-control-deck nova-command-deck space-y-2">
       <div className="flex items-center justify-between gap-3">
         <h2 className="font-display text-sm font-semibold tracking-widest uppercase text-zinc-300">Rýchly prístup</h2>
         <span className="marse-mode-chip">{speedMode ? 'LITE • PLYNULOSŤ' : 'STUDIO • KVALITA'}</span>

@@ -64,7 +64,7 @@ export function AllAppsView({
   const iconRadiusClass = getIconShapeRadiusClass(iconShape, 'sm');
 
   return (
-    <section aria-labelledby="all-apps-heading" className="space-y-7">
+    <section aria-labelledby="all-apps-heading" className="nova-library space-y-5">
       <div className="flex flex-col md:flex-row md:items-end justify-between gap-4 border-b border-white/[0.07] pb-5">
         <div>
           <h1
@@ -213,7 +213,7 @@ export function AllAppsView({
               <article
                 key={app.id}
                 data-testid={`catalog-app-${app.id}`}
-                className="marse-surface relative overflow-hidden rounded-[24px] p-5 flex flex-col justify-between gap-4"
+                className="marse-surface nova-library-card relative overflow-hidden rounded-2xl p-4 flex flex-col justify-between gap-3"
               >
                 <span aria-hidden="true" className="pointer-events-none absolute inset-x-6 top-0 h-px bg-gradient-to-r from-transparent via-white/25 to-transparent" />
                 <div className="flex items-start justify-between gap-3">
