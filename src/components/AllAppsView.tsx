@@ -11,6 +11,7 @@ import { PinLockModal } from './PinLockModal';
 import { TvTextInput } from './TvTextInput';
 
 interface AllAppsViewProps {
+  onPrioritize: (app: AppItem) => void;
   allApps: AppItem[];
   favoriteAppIds: string[];
   hiddenAppIds?: string[];
@@ -27,7 +28,7 @@ interface AllAppsViewProps {
 const FILTER_TABS: (AppCategory | 'all')[] = ['all', 'video', 'hudba', 'hry', 'nastroje'];
 
 export function AllAppsView({
-  allApps,
+  allApps, onPrioritize,
   favoriteAppIds,
   hiddenAppIds = [],
   launchHistory,
@@ -40,7 +41,7 @@ export function AllAppsView({
   onOpenCustomApp,
 }: AllAppsViewProps) {
   const [query, setQuery] = useState('');
-  const [category, setCategory] = useState<AppCategory | 'all' | 'hidden'>('all');
+  const [category, setCategory] = useState<AppCategory | 'all' | 'hidden' | 'pinned'>('all');
   const [sortMode, setSortMode] = useState<'alpha' | 'smart'>('alpha');
   const [pinPromptOpen, setPinPromptOpen] = useState(false);
 
@@ -50,7 +51,16 @@ export function AllAppsView({
     [allApps, hiddenSet]
   );
 
+  const homeApps = useMemo(() => {
+    const byId = new Map(allApps.map(app => [app.id, app]));
+    return favoriteAppIds.filter(id => !hiddenSet.has(id)).map(id => byId.get(id))
+      .filter((app): app is AppItem => Boolean(app));
+  }, [allApps, favoriteAppIds, hiddenSet]);
+
   const filtered = useMemo(() => {
+    if (category === 'pinned') {
+      return filterCatalogApps(homeApps, query, 'all');
+    }
     const base =
       category === 'hidden'
         ? filterCatalogApps(allApps.filter((app) => hiddenSet.has(app.id)), query, 'all')
@@ -59,7 +69,7 @@ export function AllAppsView({
       return rankAppsByFrecency(base, launchHistory);
     }
     return [...base].sort((a, b) => a.name.localeCompare(b.name, 'sk'));
-  }, [allApps, hiddenSet, launchHistory, query, category, sortMode]);
+  }, [allApps, homeApps, hiddenSet, launchHistory, query, category, sortMode]);
 
   const iconRadiusClass = getIconShapeRadiusClass(iconShape, 'sm');
 
@@ -74,7 +84,7 @@ export function AllAppsView({
             Všetky aplikácie
           </h1>
           <p className="text-sm text-zinc-400 mt-1.5 tabular-nums">
-            {allApps.length} nainštalovaných · {favoriteAppIds.length} pripnutých na ploche
+            {allApps.length} nainštalovaných · {homeApps.length} pripnutých na ploche
           </p>
         </div>
 
@@ -101,6 +111,10 @@ export function AllAppsView({
         aria-label="Kategórie aplikácií"
         className="flex items-center gap-1.5 overflow-x-auto pb-1"
       >
+        <button role="tab" data-tv-id="filter-pinned" aria-selected={category === 'pinned'}
+          className="tv-focusable library-pinned" onClick={() => setCategory('pinned')}>
+          <Pin size={16}/> Na ploche
+        </button>
         {FILTER_TABS.map((tab) => {
           const active = category === tab;
           return (
@@ -149,6 +163,8 @@ export function AllAppsView({
         <button
           type="button"
           data-tv-id="apps-sort-toggle"
+          disabled={category === 'pinned'}
+          style={category === 'pinned' ? {display:'none'} : undefined}
           onClick={() => setSortMode((prev) => (prev === 'alpha' ? 'smart' : 'alpha'))}
           aria-pressed={sortMode === 'smart'}
           className={`tv-focusable ml-auto inline-flex items-center gap-1.5 px-4 py-2 text-xs font-medium rounded-full whitespace-nowrap shrink-0 transition-colors border ${
@@ -208,6 +224,7 @@ export function AllAppsView({
         >
           {filtered.map((app) => {
             const pinned = favoriteAppIds.includes(app.id);
+            const position = category === 'pinned' ? homeApps.indexOf(app) + 1 : 0;
             const cleanSubtitle = getDisplaySubtitle(app.subtitle);
             return (
               <article
@@ -231,7 +248,7 @@ export function AllAppsView({
                     </div>
                     <div className="min-w-0">
                       <h2 className="font-display text-[17px] font-medium tracking-[-0.015em] text-white truncate">
-                        {app.name}
+                        {position > 0 && position <= 9 && <span className="library-number">{position}</span>}{app.name}
                       </h2>
                       <p className="text-xs text-zinc-400 truncate mt-0.5">
                         {cleanSubtitle
@@ -256,7 +273,10 @@ export function AllAppsView({
                   <button
                     type="button"
                     data-tv-id={`pin-${app.id}`}
-                    onClick={() => onToggleFavorite(app.id)}
+                    onClick={() => {
+                      onToggleFavorite(app.id);
+                      if (category === 'pinned') document.querySelector<HTMLElement>('[data-tv-id="filter-pinned"]')?.focus();
+                    }}
                     aria-label={
                       pinned
                         ? `Odopnúť ${app.name} z plochy`
@@ -271,7 +291,7 @@ export function AllAppsView({
                     {pinned ? (
                       <>
                         <PinOff className="w-3.5 h-3.5" aria-hidden="true" />
-                        <span>Pripnuté</span>
+                        <span>Odopnúť</span>
                       </>
                     ) : (
                       <>
@@ -280,7 +300,10 @@ export function AllAppsView({
                       </>
                     )}
                   </button>
-                  {onToggleHiddenApp && (
+                  {position > 1 && <button className="tv-focusable first-slot"
+                    data-tv-id={'first-' + app.id} aria-label={'Presunúť na prvé miesto: ' + app.name}
+                    onClick={() => onPrioritize(app)}>Na prvé miesto</button>}
+                  {category !== 'pinned' && onToggleHiddenApp && (
                     <button
                       type="button"
                       data-tv-id={`hide-app-${app.id}`}

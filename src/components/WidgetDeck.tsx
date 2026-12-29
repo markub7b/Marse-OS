@@ -92,9 +92,10 @@ function WeatherCard({
             <span className="truncate">{liveWeather.name}</span>
           </button>
         </div>
-        <WeatherGlyph code={liveWeather.weatherCode} size="md" />
+        {liveWeather.isLive && <WeatherGlyph code={liveWeather.weatherCode} size="md" />}
       </div>
 
+      {!liveWeather.isLive ? <p className="py-4">Počasie zatiaľ nie je dostupné.</p> : <>
       <div className="my-3.5 flex items-baseline justify-between gap-4">
         <span
           className={`font-display font-medium tracking-tight text-white tabular-nums ${
@@ -111,9 +112,11 @@ function WeatherCard({
         </div>
       </div>
 
+      <small>Aktualizované {new Date(liveWeather.updatedAt).toLocaleString('sk-SK')}</small>
+      </>}
       <div className="space-y-2.5 pt-3 border-t border-white/[0.08]">
         <div className="grid grid-cols-3 gap-2">
-          {liveWeather.forecast.map((slot) => (
+          {liveWeather.isLive && liveWeather.forecast.map((slot) => (
             <div key={slot.time} className="text-center">
               <p className="text-[11px] text-zinc-400 tabular-nums">{slot.time}</p>
               <p className="mt-0.5 text-sm font-medium text-zinc-100 tabular-nums">
@@ -123,7 +126,7 @@ function WeatherCard({
           ))}
         </div>
 
-        {liveWeather.dailyForecast.length > 0 && (
+        {liveWeather.isLive && liveWeather.dailyForecast.length > 0 && (
           <div className="grid grid-cols-3 gap-2 pt-2.5 border-t border-white/[0.07]">
             {liveWeather.dailyForecast.slice(0, 3).map((day) => (
               <div key={day.date} className="flex flex-col items-center gap-0.5 text-center">

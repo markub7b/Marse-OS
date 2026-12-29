@@ -184,6 +184,23 @@ export function AppearanceView({
         </div>
       </div>
 
+      {deviceMode === 'tv' && (
+        <nav className="settings-shortcuts" aria-label="Prejsť na nastavenie">
+          {[
+            ['Jednoduchá plocha', 'senior-mode-settings-toggle'],
+            ['Písmo', 'font-scale-' + settings.fontScale],
+            ['Dlaždice', 'tile-size-' + settings.tileSize],
+            ['Aktualizácie', 'check-updates-btn'],
+          ].map(([label, id]) => (
+            <button key={id} data-tv-id={'jump-' + id} className="tv-focusable horizon-more"
+              onClick={() => {
+                const control = document.querySelector<HTMLElement>('[data-tv-id="' + id + '"]');
+                control?.focus({preventScroll:true});
+                control?.scrollIntoView({block:'center'});
+              }}>{label}</button>
+          ))}
+        </nav>
+      )}
       {/* Automatic TV vs Phone Device Detection Panel */}
       <div className="marse-surface relative overflow-hidden p-6 rounded-[24px] space-y-4">
         <span aria-hidden="true" className="pointer-events-none absolute inset-x-8 top-0 h-px bg-gradient-to-r from-transparent via-white/25 to-transparent" />
@@ -272,13 +289,13 @@ export function AppearanceView({
           <div className="flex items-center gap-2.5">
             <Eye className="w-5 h-5 text-white shrink-0" aria-hidden="true" />
             <h2 className="font-display text-xl font-medium tracking-[-0.015em] text-white">
-              Prehľadný režim (Pre seniorov)
+              Jednoduché ovládanie a veľké písmo
             </h2>
           </div>
           <p className="text-sm text-zinc-300 leading-relaxed">
             {deviceMode === 'phone'
               ? 'Zväčší písmo, ikony a dotykové tlačidlá aplikácií na telefóne a zapne vysoký kontrast pre pohodlné čítanie.'
-              : 'Zväčší písmo a dlaždice aplikácií, zapne vysoký kontrast, pridá výrazný biely dvojitý rámček zvoleného prvku na ovládači a zobrazí jasné textové popisy na tlačidlách.'}
+              : 'Zväčší písmo a ikony, zvýši kontrast a zbalí ďalšie nástroje pod jedno tlačidlo. Po vypnutí sa vráti váš pôvodný vzhľad.'}
           </p>
         </div>
 

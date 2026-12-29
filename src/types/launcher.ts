@@ -133,8 +133,10 @@ export interface LauncherSettings {
   tileSize: TileSize;
   fontScale: FontScale;
   seniorMode: boolean;
+  beforeSenior?: Pick<LauncherSettings, 'fontScale' | 'highContrast' | 'tileSize' | 'showClockHero' | 'showWidgets' | 'showRemoteHints'>;
   highContrast: boolean;
   eveningMode: boolean;
+  horizonScene: 'auto' | 'sunrise' | 'forest' | 'moon';
   clock24h: boolean;
   showSeconds: boolean;
   showClockHero: boolean;

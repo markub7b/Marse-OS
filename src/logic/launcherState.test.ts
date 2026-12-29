@@ -373,3 +373,15 @@ test('spatial D-pad ArrowUp from bottom UpdatePanel button moves 1 row up and fa
 
 
 
+
+test('simple home restores personal settings after a restart', () => {
+  const personal = {fontScale:'large', tileSize:'compact', highContrast:true,
+    showClockHero:false, showWidgets:false, showRemoteHints:false} as const;
+  const original = updateSettings(createInitialState(), personal);
+  const simple = setSeniorMode(setSeniorMode(original, true), true);
+  const restored = setSeniorMode(deserializeState(serializeState(simple)), false);
+  for (const [key, value] of Object.entries(personal)) {
+    assert.equal(restored.settings[key as keyof typeof personal], value);
+  }
+  assert.equal(restored.settings.beforeSenior, undefined);
+});

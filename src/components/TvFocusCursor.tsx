@@ -53,7 +53,8 @@ export function TvFocusCursor({ highContrast }: TvFocusCursorProps) {
         current.setAttribute('data-tv-focused', 'true');
         updateLabel(current);
       }
-      if (hudRef.current) hudRef.current.dataset.active = current ? 'true' : 'false';
+      if (hudRef.current) hudRef.current.dataset.active =
+        current && !current.querySelector('.nova-app-name') && !current.closest('.remote-guide, .marse-nova-stage, .nova-library') ? 'true' : 'false';
     };
 
     let frame = 0;

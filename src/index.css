@@ -1015,7 +1015,7 @@
   color:#fff !important; transform:none !important;
 }
 [data-device-mode="tv"][data-marse-theme="nova"] button[data-tv-id]:is(:focus,:focus-visible,[data-tv-focused="true"]) :is(span,svg,strong,small) { color:inherit; }
-[data-device-mode="tv"][data-tv-performance="speed"][data-marse-theme="nova"] :is(.marse-nova-stage,.marse-nova-app,.nova-control-card) {
+[data-device-mode="tv"][data-tv-performance="speed"][data-marse-theme="nova"] :is(.marse-nova-app,.nova-control-card) {
   background:#14232a !important;
 }
 [data-device-mode="tv"][data-tv-performance="speed"][data-marse-theme="nova"] .marse-nova-app:is(:focus,:focus-visible,[data-tv-focused="true"]) {
@@ -1096,3 +1096,135 @@
 .nova-controls button[aria-pressed="true"] { background:#134149; }
 .nova-controls svg { color:#9be9ff; width:1.15rem; height:1.15rem; }
 .nova-controls strong { grid-column:2; color:#99e8ef; font-size:1rem; }
+
+/* Horizon · TV */
+[data-device-mode="tv"][data-marse-theme="nova"] {
+  --nova-accent:#bbd9ff; --nova-focus:#99e7ff; --nova-text:#f8faff;
+}
+[data-device-mode="tv"][data-marse-theme="nova"] .marse-nova-header {
+  background:#0b1224; border-color:#273654;
+}
+[data-device-mode="tv"][data-tv-performance="speed"] .marse-speed-wallpaper {
+  background:linear-gradient(145deg,#172748,#090f20 69%);
+}
+.nova-nav-item { font-size:.94rem; color:#e0e8ff; }
+.nova-nav-item[aria-current="page"] { background:#283f70; border-color:#5779b8; color:white; }
+.nova-nav-icon,.nova-small-action,.nova-resume { background:#152648; border-color:#6179a2; color:white; }
+.nova-small-action { font-size:.8rem; min-height:2.2rem; }
+[data-device-mode="tv"][data-marse-theme="nova"] .marse-nova-stage {
+  background:linear-gradient(90deg,#0d1934c7,transparent 31%,#111d40c9 46%,#101d39 89%),url('/horizon.svg') center/100% 100% !important;
+  border-color:#486191; padding:1.15rem 1.5rem; border-radius:1.4rem;
+}
+.nova-eyebrow { font-size:1.03rem; color:#f1f5ff; letter-spacing:0; margin-bottom:.22rem; }
+.nova-time-row { display:grid; gap:.3rem; }
+.nova-clock { font-size:clamp(2.4rem,5vw,4.2rem); letter-spacing:-.04em; }
+.nova-date,.nova-stage-weather span { font-size:.95rem; color:#edf4ff; }
+.nova-stage-weather { border:0; padding:0; }
+.nova-stage-weather strong { font-size:2rem; }
+.nova-stage-tools { gap:.7rem; }
+.nova-resume-label small { font-size:.7rem; }
+.nova-resume-label strong { font-size:1.05rem; }
+[data-device-mode="tv"][data-marse-theme="nova"] .marse-nova-app:not(:focus):not([data-tv-focused="true"]) {
+  background:linear-gradient(145deg,#24375b,#15223e) !important; border-color:#50658d;
+}
+.nova-app-icon { background:#101a31; border-color:#43587f; }
+.nova-app-name { font-size:1rem; }
+.nova-app-edge { display:none; }
+.remote-number,.remote-help kbd,.remote-guide kbd {
+  font:700 1rem/1.3 var(--font-display); color:#e1eeff; border:1px solid #7691bc;
+  background:#0b1730; border-radius:.5rem; padding:.1rem .44rem;
+}
+.remote-number { position:absolute; top:.45rem; left:.45rem; }
+.remote-help,.horizon-more { background:#1b3054; color:white; border:1px solid #5575a5; border-radius:.9rem; }
+.remote-help { display:flex; align-items:center; gap:.5rem; padding:.25rem .65rem; font-size:.92rem; }
+.horizon-more { width:100%; min-height:3rem; padding:.65rem; font-weight:650; }
+.remote-guide { position:fixed; inset:0; z-index:100; background:#050b19eb; display:grid; place-items:center; }
+.remote-guide section { background:#142442; border:1px solid #6588be; padding:1.5rem; width:min(38rem,94vw); max-height:96vh; overflow:auto; border-radius:1.4rem; }
+.remote-guide h2 { font-size:1.55rem; font-weight:700; }
+.remote-guide p { display:flex; align-items:center; gap:1rem; margin:1rem 0; font-size:1.1rem; }
+.remote-guide kbd { min-width:5rem; text-align:center; }
+[data-device-mode="tv"] :is(.marse-surface,.marse-control-card,.nova-library-card,.marse-liquid-inset) {
+  background-color:#16243e; border-color:#485f86;
+}
+[data-device-mode="tv"] .marse-control-card .text-zinc-400 { color:#c6d6ee; font-size:.82rem; }
+[data-senior-mode="true"] .nova-header-inner { gap:.55rem; padding:.6rem 1rem; }
+[data-senior-mode="true"] .nova-nav-item { padding:.42rem .5rem; }
+[data-senior-mode="true"] :is(.nova-brand-text,.nova-nav-item svg,.nova-nav-switch,.nova-weather-tomorrow,[data-tv-id="home-optimize-btn"]) { display:none; }
+[data-device-mode="tv"][data-senior-mode="true"] .marse-nova-stage { background:#0c182f !important; padding:.8rem 1rem; }
+[data-senior-mode="true"] .nova-small-action { font-size:.95rem; }
+[data-senior-mode="true"] .nova-app-large { min-height:8.4rem; padding:.6rem; }
+[data-senior-mode="true"] .nova-app-large .nova-app-name { font-size:1.14rem; }
+[data-senior-mode="true"] .nova-app-large .nova-app-icon { width:3.6rem; height:3.6rem; }
+[data-senior-mode="true"] .marse-focus-hud-label { font-size:1.05rem; }
+.marse-high-contrast [data-device-mode="tv"][data-marse-theme] .marse-nova-app:not(:focus):not([data-tv-focused="true"]) {
+  background:#091326 !important; border:2px solid #94add4;
+}
+.marse-high-contrast [data-device-mode="tv"][data-marse-theme] .marse-nova-stage { background:#081225 !important; }
+@media(max-width:900px) {
+  .nova-brand-text,.nova-nav-item svg,.nova-weather-tomorrow { display:none; }
+  .nova-nav-item { font-size:.85rem; padding:.4rem; }
+  .nova-header-inner { padding:.6rem; gap:.4rem; }
+}
+.settings-shortcuts { display:grid; grid-template-columns:repeat(4,1fr); gap:.9rem; }
+[data-device-mode="tv"] .nova-command-deck .marse-control-card,
+[data-device-mode="tv"] .marse-mode-chip { background:#172944; border-color:#4b658d; }
+[data-device-mode="tv"] .nova-library-card h2 { font-size:1.15rem; }
+[data-device-mode="tv"] .nova-library-card:focus-within { border-color:#9be9ff; background:#203755; }
+[data-device-mode="tv"] .marse-tv-main :is(.marse-surface,.nova-library-card) { border-radius:1rem; border-color:#445c81; }
+[data-device-mode="tv"] .marse-tv-main :is(.marse-surface,.nova-library) .text-zinc-400 { color:#c1d0e7; }
+[data-device-mode="tv"][data-marse-theme] button.marse-nova-app[data-tv-id] .nova-app-ok svg { fill:#102442; stroke:#102442; }
+.library-number { display:inline-block; padding:.1rem .45rem; margin-right:.55rem; background:#b8e4ff; color:#0a1a34; border-radius:.4rem; font-size:.94rem; }
+.nova-library article button.first-slot { flex:1 0 auto; font-size:.85rem; }
+.nova-library article:has(.library-number) > div:last-child { gap:.7rem; }
+[data-senior-mode="true"] .nova-library [data-testid="all-apps-grid"] { grid-template-columns:repeat(2,minmax(0,1fr)); }
+@media(max-width:850px) { .settings-shortcuts { grid-template-columns:1fr 1fr; } }
+
+/* Horizon landscapes share the same readable text areas in all three scenes. */
+[data-scene="forest"] { --landscape:url('/horizon-forest.svg'); --hue:#11313d; }
+[data-scene="moon"] { --landscape:url('/horizon-moon.svg'); --hue:#201f46; }
+[data-device-mode="tv"][data-scene][data-marse-theme] .marse-nova-stage {
+  background:linear-gradient(90deg,#09142eee,transparent 30%,#0b1536cd 46%,var(--hue,#101d39) 90%),var(--landscape,url('/horizon.svg')) center/100% 100% !important;
+}
+.marse-high-contrast [data-device-mode="tv"][data-scene][data-marse-theme] .marse-nova-stage { background:#081225 !important; }
+[data-device-mode="tv"][data-scene] .nova-stage-weather {
+  padding:.65rem; border:1px solid #ffffff36; background:#0b15365c; border-radius:1rem;
+  color:#fff; justify-content:center; text-align:left; margin-right:.4rem;
+}
+.nova-stage-weather small { font-size:.8rem; color:#bcdcff; }
+.nova-stage-weather span { overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+[data-device-mode="tv"][data-scene] .marse-speed-wallpaper { background:linear-gradient(135deg,var(--hue,#172748),#090f20 76%); }
+.scene-picker { display:grid; grid-template-columns:repeat(2,1fr); gap:.85rem; }
+.scene-picker button,.calendar-actions button,.library-pinned,.first-slot {
+  padding:.6rem; color:white; border:1px solid #4d698c; border-radius:.85rem; background:#152948;
+}
+.scene-picker button { font-size:.9rem; font-weight:600; }
+.scene-picker [aria-pressed=true] { border-color:#92edff; background:#1b465f; }
+.scene-picker button { position:relative; }
+.scene-picker [aria-pressed=true]::before { content:"✓"; position:absolute; right:.8rem; top:.8rem; border-radius:50%; padding:.1rem .38rem; background:#0e223c; }
+.scene-picker span { display:block; height:3rem; border-radius:.55rem; margin-bottom:.35rem; background:url('/horizon.svg') 20% center/200% 100%; }
+.scene-picker [data-landscape="auto"] { background:linear-gradient(120deg,#c99486,#5e67a2,#182548); }
+.scene-picker [data-landscape="forest"] { background-image:url('/horizon-forest.svg'); }
+.scene-picker [data-landscape="moon"] { background-image:url('/horizon-moon.svg'); }
+.remote-guide .calendar-panel { width:min(94vw,60rem); display:grid; grid-template-columns:1.15fr 1fr; gap:1.6rem; }
+.calendar-actions,.forecast-line { display:flex; align-items:center; justify-content:space-between; gap:1rem; }
+.calendar-actions button { min-width:2.7rem; font-weight:600; }
+.calendar-panel h2 { font-size:1.25rem; text-transform:capitalize; }
+.calendar-days { display:grid; grid-template-columns:repeat(7,1fr); text-align:center; gap:.3rem; margin-top:.8rem; }
+.calendar-days > * { padding:.28rem 0; font-size:1.04rem; }
+.calendar-days b,.day-summary small { color:#b0d7fe; }
+.calendar-days [aria-current] { background:#a1eaff; color:#051324; border-radius:.6rem; font-weight:750; }
+.day-summary { display:flex; flex-direction:column; gap:.65rem; }
+.day-summary p { margin:.25rem 0; }
+.day-summary .calendar-actions { margin-top:auto; }
+.day-summary button { flex:1; }
+.forecast-line { border-top:1px solid #465c7c; padding-top:.35rem; }
+.library-pinned { display:flex; align-items:center; gap:.4rem; white-space:nowrap; }
+.nova-library [role=tablist] { padding:.5rem; gap:.8rem; flex-wrap:wrap; overflow:visible; }
+.nova-library [role=tablist] button { font-size:.88rem; border-radius:.8rem; padding:.55rem .85rem; }
+.nova-library [role=tab][aria-selected=true] { background:#c5eaff; color:#102749; }
+.nova-library article > div:last-child { flex-wrap:wrap; row-gap:.9rem; }
+.nova-library article button { font-size:.84rem; padding:.52rem .7rem; }
+.nova-library article button[data-tv-id^="launch-"] { background:#295285; }
+.nova-library article button[data-tv-id^="first-"] { background:#145060; }
+[data-device-mode="tv"] .nova-library article:focus-within { border-color:#a1eaff; }
+@media (max-width:680px) { .remote-guide .calendar-panel { grid-template-columns:1fr; } }

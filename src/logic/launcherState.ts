@@ -55,6 +55,7 @@ export function createDefaultSettings(): LauncherSettings {
     seniorMode: false,
     highContrast: false,
     eveningMode: false,
+    horizonScene: 'auto',
     clock24h: true,
     showSeconds: false,
     showClockHero: true,
@@ -206,6 +207,11 @@ export function toggleFavoriteApp(state: LauncherState, appId: string): Launcher
   return state.favoriteAppIds.includes(appId)
     ? removeFavoriteApp(state, appId)
     : addFavoriteApp(state, appId);
+}
+
+export function prioritizeFavorite(state: LauncherState, id: string): LauncherState {
+  if (state.favoriteAppIds.indexOf(id) <= 0 || state.hiddenAppIds?.includes(id)) return state;
+  return {...state, favoriteAppIds: [id, ...state.favoriteAppIds.filter(item => item !== id)]};
 }
 
 export function moveFavoriteApp(
@@ -554,11 +560,14 @@ export function updateSettings(
 }
 
 export function setSeniorMode(state: LauncherState, enabled: boolean): LauncherState {
+  if (state.settings.seniorMode === enabled) return state;
   if (enabled) {
+    const {fontScale, highContrast, tileSize, showClockHero, showWidgets, showRemoteHints} = state.settings;
     return {
       ...state,
       settings: {
         ...state.settings,
+        beforeSenior: {fontScale, highContrast, tileSize, showClockHero, showWidgets, showRemoteHints},
         seniorMode: true,
         highContrast: true,
         fontScale: 'xlarge',
@@ -577,6 +586,8 @@ export function setSeniorMode(state: LauncherState, enabled: boolean): LauncherS
       highContrast: false,
       fontScale: 'normal',
       tileSize: 'standard',
+      ...state.settings.beforeSenior,
+      beforeSenior: undefined,
     },
   };
 }
@@ -680,11 +691,22 @@ export function deserializeState(raw: string | null): LauncherState {
         ? rawSettings.privacyPin.trim()
         : '';
 
+    const saved = rawSettings.beforeSenior;
+    const beforeSenior = rawSettings.seniorMode === true && saved &&
+      ['normal','large','xlarge'].includes(saved.fontScale) &&
+      ['compact','standard','large'].includes(saved.tileSize) &&
+      [saved.highContrast, saved.showClockHero, saved.showWidgets, saved.showRemoteHints].every(v => typeof v === 'boolean')
+      ? {fontScale: saved.fontScale, tileSize: saved.tileSize, highContrast: saved.highContrast,
+         showClockHero: saved.showClockHero, showWidgets: saved.showWidgets, showRemoteHints: saved.showRemoteHints}
+      : undefined;
     const settings: LauncherSettings = {
       ...defaults.settings,
       ...rawSettings,
+      beforeSenior,
       iconShape: validIconShape,
       eveningMode: rawSettings.eveningMode === true,
+      horizonScene: rawSettings.horizonScene === 'moon' || rawSettings.horizonScene === 'forest' ||
+        rawSettings.horizonScene === 'sunrise' ? rawSettings.horizonScene : 'auto',
       tvPerformanceMode: rawSettings.tvPerformanceMode === 'speed' || rawSettings.tvPerformanceMode === 'quality' ? rawSettings.tvPerformanceMode : 'auto',
       showIconLabels:
         typeof rawSettings.showIconLabels === 'boolean' ? rawSettings.showIconLabels : true,

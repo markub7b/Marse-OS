@@ -11,6 +11,7 @@ interface FavoriteAppsGridProps {
   showIconLabels?: boolean;
   editMode: boolean;
   seniorMode: boolean;
+  onHelp: () => void;
   highContrast: boolean;
   speedMode?: boolean;
   onLaunchApp: (app: AppItem) => void;
@@ -25,7 +26,7 @@ export const FavoriteAppsGrid = memo(function FavoriteAppsGrid({
   iconShape = 'squircle',
   showIconLabels = true,
   editMode,
-  seniorMode,
+  seniorMode, onHelp,
   highContrast,
   speedMode = false,
   onLaunchApp,
@@ -59,9 +60,11 @@ export const FavoriteAppsGrid = memo(function FavoriteAppsGrid({
             id="favorites-heading"
             className="font-display text-lg sm:text-[20px] font-medium tracking-[-0.02em] text-white"
           >
-            Obľúbené aplikácie
+            Moje aplikácie
           </h2>
-          <span className="text-xs text-zinc-400 tabular-nums">{apps.length}</span>
+          {!editMode && <button className="tv-focusable remote-help" data-tv-id="remote-help" onClick={onHelp}>
+            <kbd>0</kbd> Ako ovládať TV
+          </button>}
         </div>
 
         <button
@@ -168,11 +171,13 @@ export const FavoriteAppsGrid = memo(function FavoriteAppsGrid({
                   type="button"
                   data-tv-id={`fav-app-${app.id}`}
                   data-tv-focus-label={app.name}
+                  data-remote-number={index < 9 ? index + 1 : undefined}
                   data-tv-accent={app.accentHex}
                   onClick={() => onLaunchApp(app)}
                   aria-label={`Spustiť aplikáciu ${app.name}`}
                   className={`tv-focusable marse-nova-app marse-app-tile relative w-full ${cardHeightClass} flex flex-col items-center justify-center gap-2 rounded-2xl border overflow-hidden ${seniorMode ? 'nova-app-large' : ''}`}
                 >
+                  {index < 9 && <kbd className="remote-number" aria-hidden="true">{index + 1}</kbd>}
                   {!simpleRendering && <span aria-hidden="true" className="nova-app-edge" style={{ backgroundColor: app.accentHex }} />}
                   <span className="nova-app-ok" aria-hidden="true"><Play className="w-3 h-3" fill="currentColor" /></span>
                   <span className={`nova-app-icon ${iconRadiusClass}`}>

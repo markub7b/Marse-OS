@@ -28,7 +28,7 @@ export function TopBar({
       <div className="nova-header-inner">
         <button type="button" className="tv-focusable nova-brand" onClick={() => onTabChange('home')} data-tv-id="nav-brand" aria-label="Marse OS domov">
           <span className="nova-logo" aria-hidden="true"><span>M</span><i /></span>
-          <span className="nova-brand-text"><strong>MARSE OS</strong><small>N O V A</small></span>
+          <span className="nova-brand-text"><strong>MARSE OS</strong><small>H O R I Z O N</small></span>
         </button>
         <nav className="nova-nav" aria-label="Hlavná navigácia">
           {NAV_ITEMS.map(({id, icon: Icon, label}) => (

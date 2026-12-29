@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState } from 'react';
-import type { TvPerformanceMode } from '../types/launcher';
+import type { LauncherSettings, TvPerformanceMode } from '../types/launcher';
 import {
   Accessibility,
   Bluetooth,
@@ -24,7 +24,14 @@ import {
   TvInputSource,
 } from '../logic/androidBridge';
 
+type Scene = LauncherSettings['horizonScene'];
+const scenes: Record<Scene, string> = {auto:'Podľa času', sunrise:'Svitanie', forest:'Horské jazero', moon:'Mesačná noc'};
+
 interface TvQuickSettingsPanelProps {
+  scene: Scene;
+  onScene: (scene: Scene) => void;
+  seniorMode: boolean;
+  onToggleSenior: () => void;
   performanceMode: TvPerformanceMode;
   onCyclePerformance: () => void;
   evening: boolean;
@@ -96,7 +103,7 @@ const SETTINGS_ROWS: SettingsRow[] = [
 ];
 
 export function TvQuickSettingsPanel({
-  performanceMode, onCyclePerformance, evening, highContrast, onToggleEvening,
+  scene, onScene, seniorMode, onToggleSenior, performanceMode, onCyclePerformance, evening, highContrast, onToggleEvening,
   onClose,
   onQuickOptimize,
   onOpenAppearance,
@@ -175,7 +182,7 @@ export function TvQuickSettingsPanel({
               <h2 className="font-display text-xl font-medium tracking-[-0.02em] text-white truncate">
                 Rýchle nastavenia
               </h2>
-              <p className="text-xs text-cyan-200 tracking-widest">MARSE OS · NOVA</p>
+              <p className="text-xs text-cyan-200 tracking-widest">MARSE OS · HORIZON</p>
             </div>
           </div>
 
@@ -217,6 +224,17 @@ export function TvQuickSettingsPanel({
               </button>
             )}
           </div>
+          <button data-tv-id="qs-readable" className="tv-focusable horizon-more" aria-pressed={seniorMode} onClick={onToggleSenior}>
+            {seniorMode ? 'Vrátiť pôvodný vzhľad' : 'Veľké písmo a jednoduchá plocha'}
+          </button>
+          {!highContrast && <div className="scene-picker">
+            {(Object.keys(scenes) as Scene[]).map(id => (
+              <button key={id} className="tv-focusable" data-tv-id={'scene-' + id}
+                aria-pressed={scene === id} onClick={() => onScene(id)}>
+                <span data-landscape={id} />{scenes[id]}
+              </button>
+            ))}
+          </div>}
           {/* Quick Volume Control */}
           <div className="marse-liquid-inset rounded-[20px] p-4 space-y-3">
             <div className="flex items-center justify-between gap-2">

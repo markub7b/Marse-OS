@@ -1,16 +1,16 @@
-import { ArrowUpRight, Eye, Gauge, Moon, Download, Play } from 'lucide-react';
+import { ArrowUpRight, Eye, Gauge, Moon, Download, CalendarDays } from 'lucide-react';
 import type { AppItem } from '../types/launcher';
 import type { LiveWeatherSnapshot } from '../logic/weather';
 import { AppBrandIcon } from './AppBrandIcon';
 import { WeatherGlyph } from './WeatherGlyph';
 
 interface Props {
+  onCalendar: () => void;
   timeString: string;
   dateString: string;
   greeting: string;
   weather: LiveWeatherSnapshot;
   isNight: boolean;
-  speedMode: boolean;
   resumeApp: AppItem | null;
   memoryPercent: number | null;
   memoryFreeMb: number | null;
@@ -25,28 +25,28 @@ interface Props {
 }
 
 export function TvNovaStage({
-  timeString,dateString,greeting,weather,isNight,speedMode,resumeApp,memoryPercent,memoryFreeMb,
+  onCalendar,timeString,dateString,greeting,weather,isNight,resumeApp,memoryPercent,memoryFreeMb,
   seniorMode,editMode,updateVersion,onLaunchApp,onOptimize,onToggleSenior,onUpdate,onAmbientClock,
 }: Props) {
   return (
     <section className="marse-nova-stage" aria-label="Domovská obrazovka, čas a stav TV">
       <div className="nova-stage-heading">
-        <p className="nova-eyebrow"><span className="nova-live-dot" />TV DOMOV · NOVA</p>
+        <p className="nova-eyebrow">{greeting}</p>
         <div className="nova-time-row">
           <h1 className="nova-clock">{timeString}</h1>
           <div className="nova-date" data-testid="tv-hero-weather">
-            <strong>{greeting}</strong>
+
             <span>{dateString}</span>
           </div>
         </div>
       </div>
-      <div className="nova-stage-weather">
-        <WeatherGlyph code={weather.weatherCode} size="md" isNight={isNight} className="nova-weather-glyph" />
-        <div><strong>{weather.tempC}°</strong><span>{weather.name}</span></div>
-        {!speedMode && weather.dailyForecast.length > 0 && (
-          <span className="nova-weather-tomorrow">{weather.dailyForecast[0].dayLabel} {weather.dailyForecast[0].maxTempC}°</span>
-        )}
-      </div>
+      <button className="tv-focusable nova-stage-weather" data-tv-id="day-calendar" onClick={onCalendar}
+        aria-label="Kalendár a počasie">
+        {weather.isLive && weather.updatedAt && Date.now() - weather.updatedAt < 3600000 ? <>
+          <WeatherGlyph code={weather.weatherCode} size="md" isNight={isNight} className="nova-weather-glyph" />
+          <div><strong>{weather.tempC}°</strong><span>{weather.name}</span><small>Kalendár</small></div>
+        </> : <><CalendarDays size={30}/><div><b>Kalendár</b><span>Počasie</span></div></>}
+      </button>
       <div className="nova-stage-tools">
         {!editMode && resumeApp ? (
           <button type="button" className="tv-focusable nova-resume" data-tv-id="hero-resume-app-btn"
@@ -68,12 +68,12 @@ export function TvNovaStage({
             <Gauge className="w-4 h-4 shrink-0" aria-hidden="true" /><span>{memoryPercent === null ? 'Výkon TV' : memoryPercent + ' % RAM'}</span>
             {memoryFreeMb !== null && <span className="sr-only">{memoryFreeMb} MB voľných</span>}
           </button>
-          <button type="button" role="switch" aria-checked={seniorMode} data-tv-id="senior-mode-home-toggle" aria-label="Prehľadný režim" onClick={onToggleSenior} className="tv-focusable nova-small-action">
-            <Eye className="w-4 h-4 shrink-0" aria-hidden="true" /><span>{seniorMode ? 'Veľké písmo' : 'Prehľadný'}</span>
+          <button type="button" role="switch" aria-checked={seniorMode} data-tv-id="senior-mode-home-toggle" aria-label={seniorMode ? "Vrátiť bežný režim" : "Veľké písmo a jednoduchá plocha"} onClick={onToggleSenior} className="tv-focusable nova-small-action">
+            <Eye className="w-4 h-4 shrink-0" aria-hidden="true" /><span>{seniorMode ? 'Bežný režim' : 'Veľké písmo'}</span>
           </button>
           {updateVersion && (
             <button type="button" data-tv-id="home-update-btn" onClick={onUpdate} className="tv-focusable nova-small-action nova-update" aria-label={'Aktualizácia v' + updateVersion}>
-              <Download className="w-4 h-4" aria-hidden="true" />Update
+              <Download className="w-4 h-4" aria-hidden="true" />Aktualizovať
             </button>
           )}
         </div>

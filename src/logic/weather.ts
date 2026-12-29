@@ -222,22 +222,8 @@ export function parseOpenMeteoForecast(
     weatherCode,
     condition,
     windKmh,
-    forecast:
-      forecast.length > 0
-        ? forecast
-        : [
-            { time: '+3h', tempC },
-            { time: '+6h', tempC: tempC - 1 },
-            { time: '+9h', tempC: tempC - 2 },
-          ],
-    dailyForecast:
-      dailyForecast.length > 0
-        ? dailyForecast
-        : [
-            { date: 'd+1', dayLabel: 'Zajtra', weatherCode, condition, minTempC: tempC - 3, maxTempC: tempC + 2 },
-            { date: 'd+2', dayLabel: '+2d', weatherCode, condition, minTempC: tempC - 2, maxTempC: tempC + 3 },
-            { date: 'd+3', dayLabel: '+3d', weatherCode, condition, minTempC: tempC - 1, maxTempC: tempC + 4 },
-          ],
+    forecast,
+    dailyForecast,
     updatedAt: now.getTime(),
   };
 }

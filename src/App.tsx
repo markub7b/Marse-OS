@@ -48,6 +48,7 @@ import {
   removeWidget,
   serializeState,
   setSeniorMode,
+  prioritizeFavorite,
   STORAGE_KEY,
   toggleFavoriteApp,
   toggleHiddenApp,
@@ -61,6 +62,7 @@ import { AppItem, CustomAppDraft, LauncherState, NavTab, SleepEndAction } from '
 import { AddPickerModal } from './components/AddPickerModal';
 import { AllAppsView } from './components/AllAppsView';
 import { AmbientClockOverlay } from './components/AmbientClockOverlay';
+import { TvCalendar } from './components/TvCalendar';
 import { TvNovaStage } from './components/TvNovaStage';
 import { AppearanceView } from './components/AppearanceView';
 import { AppLaunchOverlay } from './components/AppLaunchOverlay';
@@ -172,6 +174,11 @@ export default function App() {
   const [phoneView, setPhoneView] = useState<PhoneView>('home');
   const [editMode, setEditMode] = useState(false);
   const [pickerMode, setPickerMode] = useState<'apps' | 'widgets' | null>(null);
+  const [confirmReset, setConfirmReset] = useState(false);
+  const [calendarOpen, setCalendarOpen] = useState(false);
+  const [remoteHelp, setRemoteHelp] = useState(false);
+  const [moreHome, setMoreHome] = useState(false);
+  const simpleHome = state.settings.seniorMode && !editMode;
   const [customModalOpen, setCustomModalOpen] = useState(false);
   const [quickOptimizeOpen, setQuickOptimizeOpen] = useState(false);
   const [quickSettingsOpen, setQuickSettingsOpen] = useState(false);
@@ -535,6 +542,7 @@ export default function App() {
     window.requestAnimationFrame(() => {
       const target =
         document.querySelector<HTMLElement>('[data-tv-id^="fav-app-"]') ??
+        document.querySelector<HTMLElement>('[data-tv-id="add-app-btn"]') ??
         document.querySelector<HTMLElement>('[data-tv-id="hero-resume-app-btn"]') ??
         document.querySelector<HTMLElement>('[data-tv-id="home-optimize-btn"]');
       if (target) {
@@ -577,6 +585,37 @@ export default function App() {
             (target.tagName === 'INPUT' && !(target as HTMLInputElement).readOnly))
       );
 
+      if (calendarOpen && e.key === 'Escape') {
+        e.preventDefault();
+        setCalendarOpen(false);
+        return;
+      }
+      if (confirmReset && e.key === 'Escape') {
+        e.preventDefault();
+        setConfirmReset(false);
+        return;
+      }
+      if (remoteHelp && (e.key === 'Escape' || e.key === '0')) {
+        e.preventDefault();
+        if (!e.repeat) setRemoteHelp(false);
+        return;
+      }
+      if (deviceMode === 'tv' && activeTab === 'home' && !editMode && !isActivelyEditingText &&
+          !launchedApp && !ambientClockOpen && !pickerMode && !customModalOpen && !quickSettingsOpen &&
+          !quickOptimizeOpen && !remoteHelp && !e.altKey && !e.ctrlKey && !e.metaKey &&
+          /^[0-9]$/.test(e.key) && !document.querySelector('[aria-modal="true"]')) {
+        e.preventDefault();
+        if (e.repeat) return;
+        if (e.key === '0') setRemoteHelp(true);
+        else {
+          const tile = document.querySelector<HTMLButtonElement>('[data-remote-number="' + e.key + '"]');
+          if (tile) {
+            tile.focus();
+            tile.click();
+          } else showToast('Pod týmto číslom zatiaľ nie je aplikácia.');
+        }
+        return;
+      }
       if (e.key === 'Escape') {
         if (isActivelyEditingText) {
           return;
@@ -623,6 +662,10 @@ export default function App() {
           setActiveTab('home');
           window.scrollTo({ top: 0, behavior: 'auto' });
           window.setTimeout(focusFirstHomeFavorite, 40);
+        } else if (!ambientClockOpen && !document.querySelector('[aria-modal="true"]')) {
+          e.preventDefault();
+          window.scrollTo({ top: 0, behavior: 'auto' });
+          focusFirstHomeFavorite();
         }
         return;
       }
@@ -733,7 +776,7 @@ export default function App() {
 
     window.addEventListener('keydown', handleKeyDown);
     return () => window.removeEventListener('keydown', handleKeyDown);
-  }, [activeTab, customModalOpen, deviceMode, editMode, launchedApp, phoneView, pickerMode, quickOptimizeOpen, quickSettingsOpen, screenOffReason, tvSpeedMode]);
+  }, [activeTab, calendarOpen, confirmReset, remoteHelp, ambientClockOpen, focusFirstHomeFavorite, showToast, customModalOpen, deviceMode, editMode, launchedApp, phoneView, pickerMode, quickOptimizeOpen, quickSettingsOpen, screenOffReason, tvSpeedMode]);
 
   // Ensure TV always has an active focused item on initial mount for instant D-pad control
   useEffect(() => {
@@ -746,6 +789,7 @@ export default function App() {
       }
       const initialTarget =
         document.querySelector<HTMLElement>('[data-tv-id^="fav-app-"]') ??
+        document.querySelector<HTMLElement>('[data-tv-id="add-app-btn"]') ??
         document.querySelector<HTMLElement>('[data-tv-id="opt-quick-clean-btn"]') ??
         document.querySelector<HTMLElement>('[data-tv-id="nav-home"]');
       if (initialTarget) {
@@ -884,7 +928,9 @@ export default function App() {
     [state]
   );
 
-  const handleResetAll = useCallback(() => {
+  const handleResetAll = useCallback(() => setConfirmReset(true), []);
+  const resetConfirmed = useCallback(() => {
+    setConfirmReset(false);
     setState(reconcileNativeFavorites(createInitialState(), nativeApps));
     setEditMode(false);
     showToast('Predvolené rozloženie obnovené');
@@ -1044,6 +1090,9 @@ export default function App() {
     <div
       data-device-mode={deviceMode}
       data-marse-theme="nova"
+      data-scene={state.settings.horizonScene === 'auto'
+        ? isNight ? 'moon' : now.getHours() < 12 ? 'sunrise' : 'forest'
+        : state.settings.horizonScene}
       data-evening={state.settings.eveningMode && !state.settings.highContrast}
       data-quick-panel={quickSettingsOpen}
       data-nova-overlay={screenOffReason || ambientClockOpen || launchedApp ? 'immersive' : 'none'}
@@ -1196,12 +1245,12 @@ export default function App() {
               <>
                 {state.settings.showClockHero && (
                   <TvNovaStage
+                    onCalendar={() => setCalendarOpen(true)}
                     timeString={timeString}
                     dateString={dateString}
                     greeting={greeting}
                     weather={liveWeather}
                     isNight={isNight}
-                    speedMode={tvSpeedMode}
                     resumeApp={resumeApp}
                     memoryPercent={launcherMemory ? homeRamPercent : null}
                     memoryFreeMb={launcherMemory ? homeRamFreeMb : null}
@@ -1211,13 +1260,17 @@ export default function App() {
                     onLaunchApp={handleLaunchApp}
                     onOptimize={() => setQuickOptimizeOpen(true)}
                     onToggleSenior={() => setState((prev) => setSeniorMode(prev, !prev.settings.seniorMode))}
-                    onUpdate={() => handleTabChange('appearance')}
+                    onUpdate={() => {
+                      handleTabChange('appearance');
+                      restoreTvFocus(['[data-tv-id="check-updates-btn"]']);
+                    }}
                     onAmbientClock={() => setAmbientClockOpen(true)}
                   />
                 )}
 
                 <FavoriteAppsGrid
                   apps={tvFavoriteApps}
+                  onHelp={() => setRemoteHelp(true)}
                   tileSize={state.settings.tileSize}
                   iconShape={state.settings.iconShape}
                   showIconLabels={state.settings.showIconLabels}
@@ -1231,6 +1284,13 @@ export default function App() {
                   onRemoveApp={handleRemoveTvApp}
                 />
 
+                {simpleHome && (
+                  <button className="tv-focusable horizon-more" data-tv-id="home-more"
+                    aria-expanded={moreHome} onClick={() => setMoreHome(value => !value)}>
+                    {moreHome ? 'Zobraziť menej' : 'Ďalšie možnosti a nástroje'}
+                  </button>
+                )}
+                {(!simpleHome || moreHome) && <>
                 {!editMode && (
                   <TvHomeControlDeck
                     performanceMode={state.settings.tvPerformanceMode}
@@ -1260,11 +1320,17 @@ export default function App() {
                     onTriggerScreenOff={handleTriggerScreenOff}
                   />
                 )}
+                </>}
               </>
             )}
 
             {activeTab === 'apps' && (
               <AllAppsView
+                onPrioritize={(app) => {
+                  setState(prev => prioritizeFavorite(prev, app.id));
+                  showToast(app.name + ' je teraz na čísle 1');
+                  restoreTvFocus(['[data-tv-id="filter-pinned"]']);
+                }}
                 allApps={tvAllApps}
                 favoriteAppIds={state.favoriteAppIds}
                 hiddenAppIds={state.hiddenAppIds ?? []}
@@ -1318,9 +1384,9 @@ export default function App() {
                 <div className="flex flex-wrap items-center gap-3">
                   <span>Šípky · Navigácia</span>
                   <span aria-hidden="true">·</span>
-                  <span>Enter · Otvoriť</span>
+                  <span>OK · Otvoriť</span>
                   <span aria-hidden="true">·</span>
-                  <span>Esc · Späť</span>
+                  <span>Späť · Návrat</span>
                 </div>
                 <span className="font-display text-zinc-400">Marse OS</span>
               </div>
@@ -1366,8 +1432,15 @@ export default function App() {
       )}
 
       {/* Apple tvOS-style Quick Settings Side Drawer (replaces Google TV side settings) */}
+      {calendarOpen && <TvCalendar today={now} weather={liveWeather} onClose={() => setCalendarOpen(false)} />}
+      {remoteHelp && <RemoteGuide onClose={() => setRemoteHelp(false)} />}
+      {confirmReset && <RemoteGuide onClose={() => setConfirmReset(false)} onReset={resetConfirmed} />}
       {quickSettingsOpen && (
         <TvQuickSettingsPanel
+          scene={state.settings.horizonScene}
+          onScene={horizonScene => setState(prev => updateSettings(prev, {horizonScene}))}
+          seniorMode={state.settings.seniorMode}
+          onToggleSenior={() => setState(prev => setSeniorMode(prev, !prev.settings.seniorMode))}
           performanceMode={state.settings.tvPerformanceMode}
           onCyclePerformance={handleCyclePerformance}
           evening={state.settings.eveningMode}
@@ -1474,6 +1547,36 @@ export default function App() {
       {deviceMode === 'tv' && splashVisible && !tvSpeedMode && (
         <MarseBootSplash key={splashRunId} onDone={handleSplashDone} />
       )}
+    </div>
+  );
+}
+
+function RemoteGuide({onClose, onReset}: {onClose: () => void; onReset?: () => void}) {
+  useEffect(() => {
+    const previous = document.activeElement;
+    document.querySelector<HTMLElement>('[data-tv-id="guide-close"]')?.focus();
+    return () => {
+      if (previous instanceof HTMLElement && previous.isConnected) previous.focus({preventScroll:true});
+    };
+  }, []);
+  return (
+    <div role="dialog" aria-modal="true" aria-labelledby="guide-title" className="remote-guide">
+      <section data-tv-scroll-container="true">
+        {onReset ? <>
+          <h2 id="guide-title">Obnoviť pôvodné nastavenia?</h2>
+          <p>Stratíte vlastné rozloženie, obľúbené položky, poznámky a nastavenia Marse OS. Tento krok sa nedá vrátiť.</p>
+          <button data-tv-id="guide-close" className="tv-focusable horizon-more" onClick={onClose}>Zrušiť</button>
+          <button data-tv-id="reset-confirm" className="tv-focusable horizon-more mt-5" onClick={onReset}>Obnoviť predvolené</button>
+        </> : <>
+        <h2 id="guide-title">Ako ovládať TV</h2>
+        <p><kbd>← ↑ ↓ →</kbd>Šípkami presuňte biely rámček.</p>
+        <p><kbd>OK</kbd>Otvorte vybranú položku.</p>
+        <p><kbd>1 – 9</kbd>Na ploche spustite aplikáciu s týmto číslom.</p>
+        <p><kbd>Späť</kbd>Na ploche sa vráťte k prvej aplikácii.</p>
+        <p><kbd>0</kbd>Na ploche otvorte túto pomoc.</p>
+        <button data-tv-id="guide-close" className="tv-focusable horizon-more" onClick={onClose}>Rozumiem</button>
+        </>}
+      </section>
     </div>
   );
 }
