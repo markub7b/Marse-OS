@@ -8,16 +8,13 @@ import {
   getNativeBatteryStatus,
   getNativeBridge,
   getNativeDeviceType,
-  getNativeTvInputs,
   launchNativeAppIfAvailable,
   parseNativeAppsJson,
-  switchNativeTvInput,
-  TvInputSource,
 } from './logic/androidBridge';
 import { resolveDeviceMode } from './logic/deviceMode';
 import { triggerNativeTvStandbyNow } from './logic/systemTools';
 import { readLauncherMemory, resolveTvSpeedMode, cycleTvPerformanceMode } from './logic/tvPerformance';
-import { TvHomeControlDeck, TvInputsRail, TvRecentRail } from './components/TvHomeControlDeck';
+import { TvHomeControlDeck, TvRecentRail } from './components/TvHomeControlDeck';
 import {
   fetchLatestGithubRelease,
   isNewerVersion,
@@ -206,9 +203,6 @@ export default function App() {
   const [toastMessage, setToastMessage] = useState<string | null>(null);
   const [lastNativeAppPkg, setLastNativeAppPkg] = useState<string | null>(() =>
     getLastActiveAppPackage()
-  );
-  const [nativeTvInputs, setNativeTvInputs] = useState<TvInputSource[]>(() =>
-    getNativeTvInputs()
   );
   const [launcherMemory, setLauncherMemory] = useState(readLauncherMemory);
   const homeRamPercent = launcherMemory
@@ -488,12 +482,6 @@ export default function App() {
       const pkg = getLastActiveAppPackage();
       if (pkg) {
         setLastNativeAppPkg((prev) => (prev === pkg ? prev : pkg));
-      }
-      if (deviceMode === 'tv') {
-        const freshInputs = getNativeTvInputs();
-        setNativeTvInputs((prev) =>
-          JSON.stringify(prev) === JSON.stringify(freshInputs) ? prev : freshInputs
-        );
       }
       if (healthTimer !== null) {
         window.clearTimeout(healthTimer);
@@ -1034,15 +1022,6 @@ export default function App() {
     [restoreTvFocus, showToast]
   );
 
-  const handleSwitchTvInput = useCallback(
-    (input: TvInputSource) => {
-      if (!switchNativeTvInput(input.id)) {
-        showToast(`Nepodarilo sa prepnúť na ${input.label}`);
-      }
-    },
-    [showToast]
-  );
-
   const handleRemoveTvApp = useCallback(
     (id: string) => {
       setState((prev) => removeFavoriteApp(prev, id));
@@ -1142,23 +1121,23 @@ export default function App() {
       data-senior-mode={state.settings.seniorMode ? 'true' : 'false'}
       className="relative min-h-screen flex flex-col bg-[#050609] text-zinc-100 overflow-x-hidden"
     >
-      {/* Ambient Apple Aerial / Liquid Glass Wallpaper Layer with Measured Obsidian Scrim */}
+      {/* Ambient Apple Aerial / Cinema Obsidian Wallpaper Layer */}
       <div
         aria-hidden="true"
         className="fixed inset-0 z-0 pointer-events-none"
         style={{ contain: 'strict', transform: 'translate3d(0, 0, 0)' }}
       >
-        {activeWallpaperUrl && !state.settings.highContrast && !tvSpeedMode ? (
+        {activeWallpaperUrl && !state.settings.highContrast ? (
           <>
             <img
               src={activeWallpaperUrl}
               alt=""
               decoding="async"
               referrerPolicy="no-referrer"
-              className="w-full h-full object-cover opacity-95"
+              className={`w-full h-full object-cover ${tvSpeedMode ? 'opacity-65' : 'opacity-90'}`}
             />
-            <div className="absolute inset-0 bg-gradient-to-b from-[#05060b]/52 via-[#05060b]/12 to-[#040509]/88" />
-            <div className="absolute inset-0 bg-gradient-to-r from-[#05060b]/64 via-[#05060b]/10 to-transparent" />
+            <div className="absolute inset-0 bg-gradient-to-b from-[#05070c]/68 via-[#05070c]/30 to-[#04060b]/92" />
+            <div className="absolute inset-0 bg-gradient-to-r from-[#05070c]/74 via-[#05070c]/18 to-transparent" />
           </>
         ) : (
           <div className={tvSpeedMode && !state.settings.highContrast ? 'marse-speed-wallpaper w-full h-full' : 'w-full h-full bg-[#050609]'} />
@@ -1344,8 +1323,6 @@ export default function App() {
                     onQuickSettings={() => window.dispatchEvent(new CustomEvent('marse-open-quick-settings'))}
                   />
                 )}
-
-                {!editMode && <TvInputsRail inputs={nativeTvInputs} onSwitchInput={handleSwitchTvInput} />}
 
                 {!editMode && <TvRecentRail apps={dashboardRecentApps} onLaunchApp={handleLaunchApp} />}
 

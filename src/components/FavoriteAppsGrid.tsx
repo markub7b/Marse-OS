@@ -45,17 +45,17 @@ export const FavoriteAppsGrid = memo(function FavoriteAppsGrid({
 
   const gridColsClass =
     effectiveTileSize === 'compact'
-      ? 'grid-cols-3 sm:grid-cols-6 lg:grid-cols-7 gap-3'
+      ? 'grid-cols-3 sm:grid-cols-5 lg:grid-cols-6 gap-4'
       : effectiveTileSize === 'large'
-        ? 'grid-cols-2 sm:grid-cols-3 lg:grid-cols-4 gap-4'
-        : 'grid-cols-3 sm:grid-cols-5 lg:grid-cols-6 gap-3';
+        ? 'grid-cols-2 sm:grid-cols-3 lg:grid-cols-4 gap-5'
+        : 'grid-cols-3 sm:grid-cols-4 lg:grid-cols-5 gap-4';
 
   const cardHeightClass =
     effectiveTileSize === 'compact'
-      ? 'min-h-[92px] p-3'
+      ? 'min-h-[104px] p-3.5'
       : effectiveTileSize === 'large'
-        ? 'min-h-[158px] p-4'
-        : 'min-h-[112px] p-3';
+        ? 'min-h-[164px] p-4'
+        : 'min-h-[126px] p-4';
 
   return (
     <section aria-labelledby="favorites-heading" className="space-y-4">
@@ -197,9 +197,16 @@ export const FavoriteAppsGrid = memo(function FavoriteAppsGrid({
                       data-tv-accent={app.accentHex}
                       onClick={() => onLaunchApp(app)}
                       aria-label={`Spustiť aplikáciu ${app.name}`}
+                      style={
+                        !useBanner && !highContrast
+                          ? {
+                              backgroundImage: `radial-gradient(circle at 18% 12%, ${app.accentHex}2B 0%, transparent 62%), linear-gradient(160deg, rgba(28, 34, 48, 0.78) 0%, rgba(10, 13, 21, 0.90) 100%)`,
+                            }
+                          : undefined
+                      }
                       className={`tv-focusable marse-nova-app marse-app-tile relative w-full ${
-                        useBanner ? 'marse-nova-banner aspect-[16/9] p-0' : `${cardHeightClass} flex flex-col items-center justify-center gap-2`
-                      } rounded-2xl border overflow-hidden ${seniorMode ? 'nova-app-large' : ''}`}
+                        useBanner ? 'marse-nova-banner aspect-[16/9] p-0' : `${cardHeightClass} flex flex-col items-center justify-center gap-2.5`
+                      } rounded-[20px] border overflow-hidden ${seniorMode ? 'nova-app-large' : ''}`}
                     >
                       {useBanner ? (
                         <>
@@ -217,7 +224,7 @@ export const FavoriteAppsGrid = memo(function FavoriteAppsGrid({
                             className="w-full h-full object-cover"
                           />
                           {(showIconLabels || seniorMode) && (
-                            <span className="pointer-events-none absolute inset-x-0 bottom-0 bg-gradient-to-t from-black/85 via-black/45 to-transparent px-2.5 pt-4 pb-1.5 text-left">
+                            <span className="pointer-events-none absolute inset-x-0 bottom-0 bg-gradient-to-t from-black/82 via-black/35 to-transparent px-3 pt-5 pb-2 text-left">
                               <span className="nova-app-name block text-left truncate">{app.name}</span>
                             </span>
                           )}
@@ -229,7 +236,12 @@ export const FavoriteAppsGrid = memo(function FavoriteAppsGrid({
                           {index < 9 && <kbd className="remote-number" aria-hidden="true">{index + 1}</kbd>}
                           {!simpleRendering && <span aria-hidden="true" className="nova-app-edge" style={{ backgroundColor: app.accentHex }} />}
                           <span className="nova-app-ok" aria-hidden="true"><Play className="w-3 h-3" fill="currentColor" /></span>
-                          <span className={`nova-app-icon ${iconRadiusClass}`}>
+                          <span
+                            className={`nova-app-icon ${iconRadiusClass}`}
+                            style={{
+                              background: `radial-gradient(circle at 25% 20%, ${app.accentHex}38 0%, transparent 72%), rgba(12, 16, 26, 0.85)`,
+                            }}
+                          >
                             <AppBrandIcon icon={app.icon} accentHex={app.accentHex} iconDataUrl={app.iconDataUrl} size={seniorMode || !showIconLabels ? 'lg' : 'md'} />
                           </span>
                           {(showIconLabels || seniorMode) && (

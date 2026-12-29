@@ -379,11 +379,15 @@ export function PhoneShell({
             <header className="nova-phone-header flex items-center justify-between gap-2">
               <div className="flex items-center gap-2.5 min-w-0">
                 <span className="nova-phone-brand whitespace-nowrap shrink-0">
-                  <span className="nova-phone-logo" aria-hidden="true">M</span><span><strong>MARSE</strong><small>NOVA</small></span>
+                  <span className="nova-phone-logo" aria-hidden="true">M</span>
+                  <span>
+                    <strong>MARSE</strong>
+                    <small>OS</small>
+                  </span>
                 </span>
                 <span
                   aria-label={`Batéria ${battery.level} percent${battery.isCharging ? ', nabíja sa' : ''}`}
-                  className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-white/[0.07] border border-white/[0.10] text-[11px] font-medium text-zinc-200 tabular-nums shrink-0"
+                  className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full bg-black/35 border border-white/[0.14] text-[11px] font-medium text-zinc-100 tabular-nums shrink-0"
                 >
                   {battery.isCharging ? (
                     <BatteryCharging className="w-3.5 h-3.5 text-emerald-400" aria-hidden="true" />
@@ -1368,9 +1372,23 @@ export function PhoneShell({
             aria-hidden="true"
             className="pointer-events-none absolute inset-x-8 top-0 h-px bg-gradient-to-r from-transparent via-white/45 to-transparent"
           />
-          <button type="button" onClick={() => onChangeView('home')} aria-label="Domov telefónu" aria-current={activeView === 'home' ? 'page' : undefined} className="nova-phone-dock-btn">
-            <Home className="w-[18px] h-[18px]" aria-hidden="true" />
-            <span>Domov</span>
+          <button
+            type="button"
+            onClick={() => onChangeView('home')}
+            aria-label="Domov telefónu"
+            aria-current={activeView === 'home' ? 'page' : undefined}
+            className="min-h-[52px] flex flex-col items-center justify-center gap-0.5 rounded-[22px] active:scale-92 transition-all"
+          >
+            <span
+              className={`marse-icon-lens w-10 h-10 rounded-[14px] inline-flex items-center justify-center border transition-colors ${
+                activeView === 'home'
+                  ? 'bg-white border-white text-zinc-950'
+                  : 'bg-white/[0.09] border-white/20 text-zinc-200'
+              }`}
+            >
+              <Home className="w-[18px] h-[18px]" aria-hidden="true" />
+            </span>
+            <span className="nova-dock-caption">Domov</span>
           </button>
 
           <button
