@@ -46,6 +46,7 @@ export interface AppItem {
   surfaceHex: string;
   icon: AppIconKey;
   iconDataUrl?: string;
+  bannerDataUrl?: string;
   subtitle: string;
   isCustom?: boolean;
   isWorkProfile?: boolean;
@@ -149,6 +150,7 @@ export interface LauncherSettings {
   phoneWeatherCityId: string;
   iconShape?: IconShape;
   showIconLabels?: boolean;
+  preferTvBanners?: boolean;
   privacyPin?: string;
 }
 

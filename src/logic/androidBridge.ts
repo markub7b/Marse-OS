@@ -7,6 +7,8 @@ export interface BatteryStatus {
 
 export interface NativeAndroidBridge {
   isNativeLauncher(): boolean;
+  confirmUiHealthy?(): void;
+  ackQuickSettingsHandled?(): void;
   getDeviceType?(): string;
   shouldPlayTvSplash?(): boolean;
   isWakeVideoEnabled?(): boolean;
@@ -121,6 +123,7 @@ interface RawNativeApp {
   name: string;
   category?: string;
   iconDataUrl?: string;
+  bannerDataUrl?: string;
   subtitle?: string;
   isWorkProfile?: boolean;
   isPaused?: boolean;
@@ -135,6 +138,28 @@ export function getNativeBridge(): NativeAndroidBridge | null {
     return null;
   }
   return bridge;
+}
+
+export function confirmNativeUiHealthy(): boolean {
+  const bridge = getNativeBridge();
+  if (!bridge || typeof bridge.confirmUiHealthy !== 'function') return false;
+  try {
+    bridge.confirmUiHealthy();
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+export function ackNativeQuickSettingsHandled(): boolean {
+  const bridge = getNativeBridge();
+  if (!bridge || typeof bridge.ackQuickSettingsHandled !== 'function') return false;
+  try {
+    bridge.ackQuickSettingsHandled();
+    return true;
+  } catch {
+    return false;
+  }
 }
 
 export function getNativeDeviceType(): 'tv' | 'phone' | null {
@@ -207,6 +232,12 @@ export function parseNativeAppsJson(rawJson: string): AppItem[] {
             (item.iconDataUrl.startsWith('data:image/') ||
               item.iconDataUrl.startsWith('https://appassets.androidplatform.net/app-icon/'))
               ? item.iconDataUrl
+              : undefined,
+          bannerDataUrl:
+            typeof item.bannerDataUrl === 'string' &&
+            (item.bannerDataUrl.startsWith('data:image/') ||
+              item.bannerDataUrl.startsWith('https://appassets.androidplatform.net/app-banner/'))
+              ? item.bannerDataUrl
               : undefined,
           subtitle,
           ...(isWorkProfile ? { isWorkProfile: true } : {}),

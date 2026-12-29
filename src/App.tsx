@@ -2,17 +2,22 @@ import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState } fro
 import { Power } from 'lucide-react';
 import { WALLPAPER_ASSETS } from './data/catalog';
 import {
+  ackNativeQuickSettingsHandled,
+  confirmNativeUiHealthy,
   getLastActiveAppPackage,
   getNativeBatteryStatus,
   getNativeBridge,
   getNativeDeviceType,
+  getNativeTvInputs,
   launchNativeAppIfAvailable,
   parseNativeAppsJson,
+  switchNativeTvInput,
+  TvInputSource,
 } from './logic/androidBridge';
 import { resolveDeviceMode } from './logic/deviceMode';
 import { triggerNativeTvStandbyNow } from './logic/systemTools';
 import { readLauncherMemory, resolveTvSpeedMode, cycleTvPerformanceMode } from './logic/tvPerformance';
-import { TvHomeControlDeck, TvRecentRail } from './components/TvHomeControlDeck';
+import { TvHomeControlDeck, TvInputsRail, TvRecentRail } from './components/TvHomeControlDeck';
 import {
   fetchLatestGithubRelease,
   isNewerVersion,
@@ -202,6 +207,9 @@ export default function App() {
   const [lastNativeAppPkg, setLastNativeAppPkg] = useState<string | null>(() =>
     getLastActiveAppPackage()
   );
+  const [nativeTvInputs, setNativeTvInputs] = useState<TvInputSource[]>(() =>
+    getNativeTvInputs()
+  );
   const [launcherMemory, setLauncherMemory] = useState(readLauncherMemory);
   const homeRamPercent = launcherMemory
     ? Math.max(0, Math.min(100, Math.round((1 - launcherMemory.availRamMb / launcherMemory.totalRamMb) * 100)))
@@ -332,9 +340,19 @@ export default function App() {
     };
   }, [deviceMode, triggerWakeSplash, tvSpeedMode]);
 
+  // Confirm healthy initial paint to the native startup watchdog (prevents false recovery overlay)
+  useEffect(() => {
+    const frame = window.requestAnimationFrame(() => {
+      confirmNativeUiHealthy();
+    });
+    return () => window.cancelAnimationFrame(frame);
+  }, []);
+
   // Open Apple tvOS-style Quick Settings side panel when the TV remote Gear/Settings button is pressed
   useEffect(() => {
     const onOpenQuickSettings = () => {
+      // Acknowledge immediately so native Accessibility fallback knows WebView is responsive.
+      ackNativeQuickSettingsHandled();
       // Keep safety confirmations and other modal workflows in control of the remote.
       if (document.querySelector('[aria-modal="true"]:not([data-testid="tv-quick-settings-panel"])')) return;
       const bridge = getNativeBridge();
@@ -471,6 +489,12 @@ export default function App() {
       if (pkg) {
         setLastNativeAppPkg((prev) => (prev === pkg ? prev : pkg));
       }
+      if (deviceMode === 'tv') {
+        const freshInputs = getNativeTvInputs();
+        setNativeTvInputs((prev) =>
+          JSON.stringify(prev) === JSON.stringify(freshInputs) ? prev : freshInputs
+        );
+      }
       if (healthTimer !== null) {
         window.clearTimeout(healthTimer);
       }
@@ -499,11 +523,10 @@ export default function App() {
       window.removeEventListener('marse-launcher-status-changed', syncLastApp);
       document.removeEventListener('visibilitychange', onVisibility);
     };
-  }, []);
+  }, [deviceMode]);
 
-  // Refresh installed apps automatically on phone when Android updates the cache (e.g. Work Profile toggled)
+  // Refresh installed apps automatically on both TV and phone when Android updates the cache
   useEffect(() => {
-    if (deviceMode !== 'phone') return;
     const onAppsUpdated = () => {
       setNativeApps(readInstalledNativeApps());
     };
@@ -511,7 +534,7 @@ export default function App() {
     return () => {
       window.removeEventListener('marse-apps-updated', onAppsUpdated);
     };
-  }, [deviceMode]);
+  }, []);
 
   // Remember the last focused TV element & rect so D-pad never jumps back to the top if focus blurs
   useEffect(() => {
@@ -1002,6 +1025,24 @@ export default function App() {
     setState((prev) => moveFavoriteApp(prev, id, dir));
   }, []);
 
+  const handlePrioritizeTvApp = useCallback(
+    (app: AppItem) => {
+      setState((prev) => prioritizeFavorite(prev, app.id));
+      showToast(`${app.name} je teraz na čísle 1`);
+      restoreTvFocus([`[data-tv-id="fav-move-right-${app.id}"]`, `[data-tv-id="fav-remove-${app.id}"]`]);
+    },
+    [restoreTvFocus, showToast]
+  );
+
+  const handleSwitchTvInput = useCallback(
+    (input: TvInputSource) => {
+      if (!switchNativeTvInput(input.id)) {
+        showToast(`Nepodarilo sa prepnúť na ${input.label}`);
+      }
+    },
+    [showToast]
+  );
+
   const handleRemoveTvApp = useCallback(
     (id: string) => {
       setState((prev) => removeFavoriteApp(prev, id));
@@ -1075,7 +1116,7 @@ export default function App() {
   const handleOpenLauncherSwitcher = useCallback(() => {
     setQuickSettingsOpen(false);
     handleTabChange('appearance');
-    restoreTvFocus(['[data-tv-id="launcher-switch-adb-btn"]', '[data-tv-id="force-default-adb-safe-btn"]']);
+    restoreTvFocus(['[data-tv-id="force-default-adb-safe-btn"]', '[data-tv-id="launcher-switch-advanced-toggle"]']);
   }, [handleTabChange, restoreTvFocus]);
 
   const handleCyclePerformance = useCallback(() => {
@@ -1274,6 +1315,7 @@ export default function App() {
                   tileSize={state.settings.tileSize}
                   iconShape={state.settings.iconShape}
                   showIconLabels={state.settings.showIconLabels}
+                  preferTvBanners={state.settings.preferTvBanners !== false}
                   editMode={editMode}
                   seniorMode={state.settings.seniorMode}
                   highContrast={state.settings.highContrast}
@@ -1281,6 +1323,7 @@ export default function App() {
                   onLaunchApp={handleLaunchApp}
                   onOpenAddApp={handleOpenAddApp}
                   onMoveApp={handleMoveTvApp}
+                  onPrioritizeApp={handlePrioritizeTvApp}
                   onRemoveApp={handleRemoveTvApp}
                 />
 
@@ -1301,6 +1344,8 @@ export default function App() {
                     onQuickSettings={() => window.dispatchEvent(new CustomEvent('marse-open-quick-settings'))}
                   />
                 )}
+
+                {!editMode && <TvInputsRail inputs={nativeTvInputs} onSwitchInput={handleSwitchTvInput} />}
 
                 {!editMode && <TvRecentRail apps={dashboardRecentApps} onLaunchApp={handleLaunchApp} />}
 

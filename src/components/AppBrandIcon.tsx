@@ -44,6 +44,8 @@ export function AppBrandIcon({
       <img
         src={iconDataUrl}
         alt=""
+        loading="lazy"
+        decoding="async"
         referrerPolicy="no-referrer"
         className="w-full h-full object-cover rounded-[inherit]"
       />

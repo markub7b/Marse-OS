@@ -57,6 +57,7 @@ export function DefaultLauncherPanel({ deviceMode }: DefaultLauncherPanelProps) 
   const [feedback, setFeedback] = useState<{ ok: boolean; text: string } | null>(null);
   const [adbBusy, setAdbBusy] = useState<'switch' | 'safe' | 'restore' | null>(null);
   const [confirmSwitchOpen, setConfirmSwitchOpen] = useState(false);
+  const [showAdvancedSwitch, setShowAdvancedSwitch] = useState(false);
   const [testBusy, setTestBusy] = useState(false);
 
   const isTvFlow = deviceMode === 'tv' || status.isTv;
@@ -493,7 +494,7 @@ export function DefaultLauncherPanel({ deviceMode }: DefaultLauncherPanelProps) 
 
       <p className="text-sm text-zinc-300 leading-relaxed">
         {isTvFlow
-          ? 'Marse OS teraz podporuje rovnaký mechanizmus ako aplikácia Launcher Switch: registráciu LEANBACK_HOME + Direct Boot pre štart po reštarte a bezpečné atomické prepnutie cez lokálne ADB (najprv nastaví Marse OS ako HOME, potom naraz vypne Google TV aj setupwraith a pri chybe všetko okamžite samo obnoví).'
+          ? 'Odporúčaný a 100 % bezpečný spôsob pre TCL / Google TV je Režim Prístupnosti: pôvodný Google TV launcher zostáva zapnutý (nulové riziko čiernej obrazovky po reštarte) a Marse OS bezpečne zachytáva tlačidlo Domov aj štart po prebudení. Vstavaný Watchdog navyše automaticky ponúkne núdzovú obnovu a 3× stlačenie Nastavení na ovládači vždy otvorí systémové Nastavenia TV.'
           : 'Marse OS sa spustí po reštarte aj po odomknutí telefónu — vždy až po odblokovaní obrazovky, takže nikdy neprekáža PIN kódu, hovoru ani práve otvorenej aplikácii.'}
       </p>
 
@@ -638,33 +639,18 @@ export function DefaultLauncherPanel({ deviceMode }: DefaultLauncherPanelProps) 
           <>
             <button
               type="button"
-              data-tv-id="launcher-switch-adb-btn"
+              data-tv-id="force-default-adb-safe-btn"
               aria-disabled={adbBusy !== null}
-              onClick={() => setConfirmSwitchOpen((prev) => !prev)}
+              onClick={handleActivateSafeMode}
               className={`tv-focusable inline-flex items-center justify-center gap-2 px-5 py-3 min-h-[48px] text-sm font-semibold rounded-xl bg-white text-zinc-950 hover:bg-zinc-200 whitespace-nowrap ${
                 adbBusy !== null ? 'opacity-60' : ''
               }`}
             >
-              <Repeat2 className="w-4 h-4 shrink-0" aria-hidden="true" />
+              <ShieldCheck className="w-4 h-4 shrink-0" aria-hidden="true" />
               <span>
-                {adbBusy === 'switch'
-                  ? 'Prepínam launcher...'
-                  : 'Prepnúť cez Launcher Switch'}
-              </span>
-            </button>
-
-            <button
-              type="button"
-              data-tv-id="force-default-adb-safe-btn"
-              aria-disabled={adbBusy !== null}
-              onClick={handleActivateSafeMode}
-              className={`tv-focusable inline-flex items-center justify-center gap-2 px-4 py-3 min-h-[48px] text-sm font-medium rounded-xl bg-white/[0.08] text-white border border-white/14 hover:bg-white/[0.15] whitespace-nowrap ${
-                adbBusy !== null ? 'opacity-60' : ''
-              }`}
-            >
-              <Terminal className="w-4 h-4 shrink-0" aria-hidden="true" />
-              <span>
-                {adbBusy === 'safe' ? 'Aktivujem...' : 'Režim Prístupnosti'}
+                {adbBusy === 'safe'
+                  ? 'Aktivujem bezpečný režim...'
+                  : 'Zapnúť bezpečný režim (odporúčané)'}
               </span>
             </button>
           </>
@@ -703,7 +689,7 @@ export function DefaultLauncherPanel({ deviceMode }: DefaultLauncherPanelProps) 
             data-tv-id="restore-stock-launcher-adb-btn"
             aria-disabled={adbBusy !== null}
             onClick={handleRestoreStockLauncher}
-            className={`tv-focusable inline-flex items-center justify-center gap-2 px-4 py-3 min-h-[48px] text-sm font-medium rounded-xl bg-white/[0.04] text-zinc-200 border border-white/10 hover:bg-white/[0.11] whitespace-nowrap ${
+            className={`tv-focusable inline-flex items-center justify-center gap-2 px-4 py-3 min-h-[48px] text-sm font-medium rounded-xl bg-white/[0.08] text-zinc-100 border border-white/16 hover:bg-white/[0.15] whitespace-nowrap ${
               adbBusy !== null ? 'opacity-55' : ''
             }`}
           >
@@ -711,7 +697,56 @@ export function DefaultLauncherPanel({ deviceMode }: DefaultLauncherPanelProps) 
             <span>{adbBusy === 'restore' ? 'Obnovujem...' : 'Obnoviť Google TV'}</span>
           </button>
         )}
+
+        {isTvFlow && (
+          <button
+            type="button"
+            data-tv-id="launcher-switch-advanced-toggle"
+            aria-expanded={showAdvancedSwitch}
+            onClick={() => {
+              setShowAdvancedSwitch((prev) => !prev);
+              setConfirmSwitchOpen(false);
+            }}
+            className="tv-focusable inline-flex items-center justify-center gap-2 px-4 py-3 min-h-[48px] text-xs font-medium rounded-xl bg-white/[0.03] text-zinc-300 border border-white/10 hover:bg-white/[0.10] whitespace-nowrap"
+          >
+            <Terminal className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
+            <span>{showAdvancedSwitch ? 'Skryť pokročilé ADB' : 'Pokročilé (Launcher Switch)'}</span>
+          </button>
+        )}
       </div>
+
+      {/* Advanced Optional Native Launcher Switch (explicitly separated from safe default) */}
+      {isTvFlow && showAdvancedSwitch && (
+        <div className="rounded-xl p-4 bg-white/[0.04] border border-white/12 space-y-3">
+          <div className="space-y-1">
+            <p className="text-xs font-semibold uppercase tracking-wider text-amber-300">
+              Pokročilý režim · iba s lokálnym ADB a Watchdog ochranou
+            </p>
+            <p className="text-xs text-zinc-300 leading-relaxed">
+              Použite iba vtedy, ak vám nevyhovuje bezpečný Režim Prístupnosti. Natívny Launcher Switch
+              atomicky prepne HOME na Marse OS a vypne Google TV aj setupwraith s okamžitým rollbackom
+              a vstavaným štartovacím Watchdogom (ak Marse OS zlyhá pri štarte, automaticky spustí
+              núdzovú obnovu a znova zapne Google TV).
+            </p>
+          </div>
+          <button
+            type="button"
+            data-tv-id="launcher-switch-adb-btn"
+            aria-disabled={adbBusy !== null}
+            onClick={() => setConfirmSwitchOpen((prev) => !prev)}
+            className={`tv-focusable inline-flex items-center justify-center gap-2 px-4 py-2.5 min-h-[44px] text-xs font-semibold rounded-xl bg-amber-300/15 text-amber-100 border border-amber-300/35 hover:bg-amber-300/25 whitespace-nowrap ${
+              adbBusy !== null ? 'opacity-60' : ''
+            }`}
+          >
+            <Repeat2 className="w-4 h-4 shrink-0" aria-hidden="true" />
+            <span>
+              {adbBusy === 'switch'
+                ? 'Prepínam launcher...'
+                : 'Prepnúť cez Launcher Switch (pokročilé)'}
+            </span>
+          </button>
+        </div>
+      )}
 
       {/* Inline Safety Confirmation for True Launcher Switch */}
       {isTvFlow && confirmSwitchOpen && (

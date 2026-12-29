@@ -1228,3 +1228,19 @@
 .nova-library article button[data-tv-id^="first-"] { background:#145060; }
 [data-device-mode="tv"] .nova-library article:focus-within { border-color:#a1eaff; }
 @media (max-width:680px) { .remote-guide .calendar-panel { grid-template-columns:1fr; } }
+
+/* Native 16:9 TV banners & live HDMI inputs rail (crisp on 55" TV in both Studio and Lite modes) */
+[data-device-mode="tv"] .marse-nova-banner {
+  background:#091326 !important;
+  border-color:rgba(173, 206, 245, 0.28);
+}
+[data-device-mode="tv"][data-marse-theme="nova"] .marse-nova-banner:is(:focus,:focus-visible,[data-tv-focused="true"]) {
+  background:#0b182e !important;
+}
+[data-device-mode="tv"] .marse-input-chip {
+  background:#14253e;
+  border-color:#4c6a94;
+}
+[data-device-mode="tv"][data-tv-performance="speed"] .marse-input-chip {
+  background:#122138 !important;
+}

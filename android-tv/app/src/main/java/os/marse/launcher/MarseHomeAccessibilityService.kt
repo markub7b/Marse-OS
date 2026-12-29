@@ -53,6 +53,7 @@ class MarseHomeAccessibilityService : AccessibilityService() {
     private var wakeReceiverRegistered = false
     private var quickOverlayRoot: View? = null
     private var quickOverlayVolumeText: TextView? = null
+    private val recentSettingsPressMs = ArrayDeque<Long>(4)
 
     private val wakeReceiver = object : BroadcastReceiver() {
         override fun onReceive(context: Context, intent: Intent?) {
@@ -288,6 +289,25 @@ class MarseHomeAccessibilityService : AccessibilityService() {
             recordLastRemoteKey(this, event.keyCode, event.scanCode)
         }
 
+        // Hardware-level safety escape: pressing Settings / TCL 4077 3x within 1.4s
+        // ALWAYS opens native Android TV System Settings directly (even if WebView is frozen).
+        if (isSettingsTriggerKey(this, event.keyCode, event.scanCode) &&
+            event.action == KeyEvent.ACTION_DOWN &&
+            event.repeatCount == 0
+        ) {
+            val nowMs = SystemClock.elapsedRealtime()
+            while (recentSettingsPressMs.isNotEmpty() && nowMs - recentSettingsPressMs.first() > 1400L) {
+                recentSettingsPressMs.removeFirst()
+            }
+            recentSettingsPressMs.addLast(nowMs)
+            if (recentSettingsPressMs.size >= 3) {
+                recentSettingsPressMs.clear()
+                hideQuickSettingsOverlay()
+                MainActivity.openTvSystemSettings(this)
+                return true
+            }
+        }
+
         // Close or navigate Quick Settings overlay if it is currently visible above another app
         if (quickOverlayRoot != null) {
             if (isSettingsTriggerKey(this, event.keyCode, event.scanCode) ||
@@ -306,7 +326,14 @@ class MarseHomeAccessibilityService : AccessibilityService() {
         // Intercept TV remote Settings / Gear / TCL 4077 button globally (even over Magio TV & YouTube!)
         if (isSettingsTriggerKey(this, event.keyCode, event.scanCode)) {
             if (event.action == KeyEvent.ACTION_DOWN && event.repeatCount == 0) {
-                if (!MainActivity.showHomeControls()) toggleQuickSettingsOverlay(this)
+                val handedOff = MainActivity.showHomeControls(
+                    onFallback = {
+                        mainHandler.post { toggleQuickSettingsOverlay(this) }
+                    }
+                )
+                if (!handedOff) {
+                    toggleQuickSettingsOverlay(this)
+                }
             }
             return true
         }
@@ -593,7 +620,7 @@ class MarseHomeAccessibilityService : AccessibilityService() {
             typeface = Typeface.create("sans-serif-medium", Typeface.NORMAL)
         }
         val subHeader = TextView(this).apply {
-            text = "MARSE OS   ·   NOVA"
+            text = "MARSE OS   ·   HORIZON"
             setTextColor(Color.argb(165, 186, 198, 214))
             textSize = 12f
             setPadding(0, dpToPx(2), 0, dpToPx(14))
@@ -734,6 +761,14 @@ class MarseHomeAccessibilityService : AccessibilityService() {
             hideQuickSettingsOverlay()
             launchMarseHome(force = true, source = null)
         }
+        addOverlayActionRow(list, "Núdzová obnova Google TV", "Vypne presmerovanie a otvorí pôvodný TV launcher") {
+            hideQuickSettingsOverlay()
+            disableAllOverridesForSafety(this)
+            val launchedStock = launchKnownStockLauncher(this)
+            if (!launchedStock) {
+                MainActivity.openTvSystemSettings(this)
+            }
+        }
         scroll.addView(list)
         panel.addView(scroll)
         backdrop.addView(panel)
@@ -853,7 +888,55 @@ class MarseHomeAccessibilityService : AccessibilityService() {
         const val EXTRA_RUN_QUICK_OPTIMIZE = "marse_run_quick_optimize"
         const val EXTRA_PLAY_WAKE_SPLASH = "marse_play_wake_splash"
         const val KEY_PENDING_TV_WAKE_SPLASH = "pending_tv_wake_splash"
+        const val KEY_CONSECUTIVE_FAILED_BOOTS = "consecutive_failed_boots"
+        const val KEY_LAST_HEALTHY_BOOT_MS = "last_healthy_boot_ms"
         const val TCL_REMOTE_SETTINGS_KEYCODE = 4077
+
+        fun incrementPendingBootFailures(context: Context): Int {
+            return try {
+                val prefs = getBootPrefs(context)
+                val next = (prefs.getInt(KEY_CONSECUTIVE_FAILED_BOOTS, 0) + 1).coerceAtMost(99)
+                prefs.edit().putInt(KEY_CONSECUTIVE_FAILED_BOOTS, next).apply()
+                next
+            } catch (_: Exception) {
+                0
+            }
+        }
+
+        fun recordHealthyBoot(context: Context) {
+            try {
+                getBootPrefs(context).edit()
+                    .putInt(KEY_CONSECUTIVE_FAILED_BOOTS, 0)
+                    .putLong(KEY_LAST_HEALTHY_BOOT_MS, System.currentTimeMillis())
+                    .apply()
+            } catch (_: Exception) {
+                // Ignore prefs write failure
+            }
+        }
+
+        fun disableAllOverridesForSafety(context: Context) {
+            setBooleanPrefDual(context, KEY_HOME_OVERRIDE_ENABLED, false)
+            setBooleanPrefDual(context, KEY_BOOT_AUTO_START_ENABLED, false)
+            setBooleanPrefDual(context, KEY_WAKE_AUTO_START_ENABLED, false)
+            clearPendingBootLaunch(context)
+        }
+
+        fun launchKnownStockLauncher(context: Context): Boolean {
+            val pm = context.packageManager
+            for (pkg in KNOWN_STOCK_TV_LAUNCHERS) {
+                val intent = pm.getLeanbackLaunchIntentForPackage(pkg)
+                    ?: pm.getLaunchIntentForPackage(pkg)
+                    ?: continue
+                intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_RESET_TASK_IF_NEEDED)
+                try {
+                    context.startActivity(intent)
+                    return true
+                } catch (_: Exception) {
+                    // Try next stock launcher
+                }
+            }
+            return false
+        }
 
         private const val REDIRECT_COOLDOWN_MS = 180L
         private const val BOOT_WINDOW_MS = 180_000L

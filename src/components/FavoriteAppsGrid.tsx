@@ -1,5 +1,5 @@
-import { memo } from 'react';
-import { ChevronLeft, ChevronRight, Plus, Trash2, Play } from 'lucide-react';
+import { memo, useState } from 'react';
+import { ArrowUpToLine, ChevronLeft, ChevronRight, Plus, Trash2, Play } from 'lucide-react';
 import { getIconShapeRadiusClass } from '../logic/backup';
 import { AppItem, IconShape, TileSize } from '../types/launcher';
 import { AppBrandIcon } from './AppBrandIcon';
@@ -9,6 +9,7 @@ interface FavoriteAppsGridProps {
   tileSize: TileSize;
   iconShape?: IconShape;
   showIconLabels?: boolean;
+  preferTvBanners?: boolean;
   editMode: boolean;
   seniorMode: boolean;
   onHelp: () => void;
@@ -17,6 +18,7 @@ interface FavoriteAppsGridProps {
   onLaunchApp: (app: AppItem) => void;
   onOpenAddApp: () => void;
   onMoveApp: (appId: string, dir: 'left' | 'right') => void;
+  onPrioritizeApp?: (app: AppItem) => void;
   onRemoveApp: (appId: string) => void;
 }
 
@@ -25,6 +27,7 @@ export const FavoriteAppsGrid = memo(function FavoriteAppsGrid({
   tileSize,
   iconShape = 'squircle',
   showIconLabels = true,
+  preferTvBanners = true,
   editMode,
   seniorMode, onHelp,
   highContrast,
@@ -32,8 +35,10 @@ export const FavoriteAppsGrid = memo(function FavoriteAppsGrid({
   onLaunchApp,
   onOpenAddApp,
   onMoveApp,
+  onPrioritizeApp,
   onRemoveApp,
 }: FavoriteAppsGridProps) {
+  const [brokenBanners, setBrokenBanners] = useState<Record<string, true>>({});
   const effectiveTileSize = seniorMode ? 'large' : tileSize;
   const simpleRendering = highContrast || speedMode;
   const iconRadiusClass = getIconShapeRadiusClass(iconShape, 'md');
@@ -126,7 +131,19 @@ export const FavoriteAppsGrid = memo(function FavoriteAppsGrid({
                         size="md"
                       />
                     </div>
-                    <div className="flex items-center gap-1">
+                    <div className="flex flex-wrap items-center justify-end gap-1">
+                      {onPrioritizeApp && index > 0 && (
+                        <button
+                          type="button"
+                          data-tv-id={`fav-first-${app.id}`}
+                          onClick={() => onPrioritizeApp(app)}
+                          aria-label={`Presunúť aplikáciu ${app.name} na prvé miesto`}
+                          title="Na prvé miesto (skratka 1)"
+                          className="tv-focusable min-h-[34px] min-w-[34px] inline-flex items-center justify-center rounded-full bg-cyan-400/20 text-cyan-100 hover:bg-cyan-400/35 border border-cyan-300/30"
+                        >
+                          <ArrowUpToLine className="w-3.5 h-3.5" aria-hidden="true" />
+                        </button>
+                      )}
                       <button
                         type="button"
                         data-tv-id={`fav-move-left-${app.id}`}
@@ -167,26 +184,62 @@ export const FavoriteAppsGrid = memo(function FavoriteAppsGrid({
                   </div>
                 </div>
               ) : (
-                <button
-                  type="button"
-                  data-tv-id={`fav-app-${app.id}`}
-                  data-tv-focus-label={app.name}
-                  data-remote-number={index < 9 ? index + 1 : undefined}
-                  data-tv-accent={app.accentHex}
-                  onClick={() => onLaunchApp(app)}
-                  aria-label={`Spustiť aplikáciu ${app.name}`}
-                  className={`tv-focusable marse-nova-app marse-app-tile relative w-full ${cardHeightClass} flex flex-col items-center justify-center gap-2 rounded-2xl border overflow-hidden ${seniorMode ? 'nova-app-large' : ''}`}
-                >
-                  {index < 9 && <kbd className="remote-number" aria-hidden="true">{index + 1}</kbd>}
-                  {!simpleRendering && <span aria-hidden="true" className="nova-app-edge" style={{ backgroundColor: app.accentHex }} />}
-                  <span className="nova-app-ok" aria-hidden="true"><Play className="w-3 h-3" fill="currentColor" /></span>
-                  <span className={`nova-app-icon ${iconRadiusClass}`}>
-                    <AppBrandIcon icon={app.icon} accentHex={app.accentHex} iconDataUrl={app.iconDataUrl} size={seniorMode || !showIconLabels ? 'lg' : 'md'} />
-                  </span>
-                  {(showIconLabels || seniorMode) && (
-                    <span className="nova-app-name">{app.name}</span>
-                  )}
-                </button>
+                (() => {
+                  const useBanner = Boolean(
+                    preferTvBanners && app.bannerDataUrl && !brokenBanners[app.id]
+                  );
+                  return (
+                    <button
+                      type="button"
+                      data-tv-id={`fav-app-${app.id}`}
+                      data-tv-focus-label={app.name}
+                      data-remote-number={index < 9 ? index + 1 : undefined}
+                      data-tv-accent={app.accentHex}
+                      onClick={() => onLaunchApp(app)}
+                      aria-label={`Spustiť aplikáciu ${app.name}`}
+                      className={`tv-focusable marse-nova-app marse-app-tile relative w-full ${
+                        useBanner ? 'marse-nova-banner aspect-[16/9] p-0' : `${cardHeightClass} flex flex-col items-center justify-center gap-2`
+                      } rounded-2xl border overflow-hidden ${seniorMode ? 'nova-app-large' : ''}`}
+                    >
+                      {useBanner ? (
+                        <>
+                          <img
+                            src={app.bannerDataUrl}
+                            alt=""
+                            loading="lazy"
+                            decoding="async"
+                            referrerPolicy="no-referrer"
+                            onError={() =>
+                              setBrokenBanners((prev) =>
+                                prev[app.id] ? prev : { ...prev, [app.id]: true }
+                              )
+                            }
+                            className="w-full h-full object-cover"
+                          />
+                          {(showIconLabels || seniorMode) && (
+                            <span className="pointer-events-none absolute inset-x-0 bottom-0 bg-gradient-to-t from-black/85 via-black/45 to-transparent px-2.5 pt-4 pb-1.5 text-left">
+                              <span className="nova-app-name block text-left truncate">{app.name}</span>
+                            </span>
+                          )}
+                          {index < 9 && <kbd className="remote-number" aria-hidden="true">{index + 1}</kbd>}
+                          <span className="nova-app-ok" aria-hidden="true"><Play className="w-3 h-3" fill="currentColor" /></span>
+                        </>
+                      ) : (
+                        <>
+                          {index < 9 && <kbd className="remote-number" aria-hidden="true">{index + 1}</kbd>}
+                          {!simpleRendering && <span aria-hidden="true" className="nova-app-edge" style={{ backgroundColor: app.accentHex }} />}
+                          <span className="nova-app-ok" aria-hidden="true"><Play className="w-3 h-3" fill="currentColor" /></span>
+                          <span className={`nova-app-icon ${iconRadiusClass}`}>
+                            <AppBrandIcon icon={app.icon} accentHex={app.accentHex} iconDataUrl={app.iconDataUrl} size={seniorMode || !showIconLabels ? 'lg' : 'md'} />
+                          </span>
+                          {(showIconLabels || seniorMode) && (
+                            <span className="nova-app-name">{app.name}</span>
+                          )}
+                        </>
+                      )}
+                    </button>
+                  );
+                })()
               )}
             </div>
           ))}

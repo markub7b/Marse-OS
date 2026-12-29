@@ -116,6 +116,11 @@ export function AppearanceView({
     ...(deviceMode === 'tv'
       ? [
           {
+            key: 'preferTvBanners' as const,
+            label: 'Natívne TV bannery (16:9)',
+            desc: 'Použiť širokouhlé logá Android TV aplikácií na domovskej obrazovke',
+          },
+          {
             key: 'showWidgets' as const,
             label: 'Panel widgetov a ovládania',
             desc: 'Časovač vypnutia, zvuk, počasie a pripomienky',
@@ -539,7 +544,9 @@ export function AppearanceView({
             const checked =
               toggle.key === 'showIconLabels'
                 ? settings.showIconLabels !== false
-                : settings[toggle.key];
+                : toggle.key === 'preferTvBanners'
+                  ? settings.preferTvBanners !== false
+                  : settings[toggle.key];
             return (
               <div
                 key={toggle.key}

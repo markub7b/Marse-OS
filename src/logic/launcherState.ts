@@ -68,6 +68,7 @@ export function createDefaultSettings(): LauncherSettings {
     phoneWeatherCityId: 'auto',
     iconShape: 'squircle',
     showIconLabels: true,
+    preferTvBanners: true,
     privacyPin: '',
   };
 }
@@ -710,6 +711,8 @@ export function deserializeState(raw: string | null): LauncherState {
       tvPerformanceMode: rawSettings.tvPerformanceMode === 'speed' || rawSettings.tvPerformanceMode === 'quality' ? rawSettings.tvPerformanceMode : 'auto',
       showIconLabels:
         typeof rawSettings.showIconLabels === 'boolean' ? rawSettings.showIconLabels : true,
+      preferTvBanners:
+        typeof rawSettings.preferTvBanners === 'boolean' ? rawSettings.preferTvBanners : true,
       privacyPin: validPin,
     };
 

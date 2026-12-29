@@ -1,6 +1,8 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {
+  ackNativeQuickSettingsHandled,
+  confirmNativeUiHealthy,
   parseDefaultLauncherStatusJson,
   parseNativeAppsJson,
   parseTvInputsJson,
@@ -122,12 +124,14 @@ test('parseNativeAppsJson accepts local app-icon WebP URLs and rejects arbitrary
         name: 'Spotify',
         category: 'hudba',
         iconDataUrl: 'https://appassets.androidplatform.net/app-icon/com.spotify.music.webp',
+        bannerDataUrl: 'https://appassets.androidplatform.net/app-banner/com.spotify.music.webp',
       },
       {
         packageId: 'com.example.untrusted',
         name: 'Untrusted',
         category: 'nastroje',
         iconDataUrl: 'http://evil.example/icon.png',
+        bannerDataUrl: 'http://evil.example/banner.png',
       },
     ])
   );
@@ -137,7 +141,12 @@ test('parseNativeAppsJson accepts local app-icon WebP URLs and rejects arbitrary
     apps[0].iconDataUrl,
     'https://appassets.androidplatform.net/app-icon/com.spotify.music.webp'
   );
+  assert.equal(
+    apps[0].bannerDataUrl,
+    'https://appassets.androidplatform.net/app-banner/com.spotify.music.webp'
+  );
   assert.equal(apps[1].iconDataUrl, undefined);
+  assert.equal(apps[1].bannerDataUrl, undefined);
 });
 
 test('parseTvInputsJson parses real HDMI/AV sources and drops invalid entries', () => {
@@ -155,4 +164,9 @@ test('parseTvInputsJson parses real HDMI/AV sources and drops invalid entries', 
   assert.equal(inputs[0].connected, true);
   assert.equal(inputs[1].type, 'av');
   assert.equal(inputs[1].connected, false);
+});
+
+test('confirmNativeUiHealthy and ackNativeQuickSettingsHandled fail safely outside Android bridge', () => {
+  assert.equal(confirmNativeUiHealthy(), false);
+  assert.equal(ackNativeQuickSettingsHandled(), false);
 });

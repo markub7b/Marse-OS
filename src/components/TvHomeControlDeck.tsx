@@ -1,6 +1,7 @@
 import { memo } from 'react';
-import { ArrowUpRight, Gauge, LayoutGrid, Repeat2, SlidersHorizontal, History } from 'lucide-react';
+import { ArrowUpRight, Gauge, LayoutGrid, Repeat2, SlidersHorizontal, History, Tv2 } from 'lucide-react';
 import type { AppItem, TvPerformanceMode } from '../types/launcher';
+import type { TvInputSource } from '../logic/androidBridge';
 import { TV_PERFORMANCE_LABELS } from '../logic/tvPerformance';
 import { AppBrandIcon } from './AppBrandIcon';
 
@@ -60,5 +61,51 @@ export const TvRecentRail = memo(function TvRecentRail({apps, onLaunchApp}: {app
             </button>
           ))}
         </section>
+  );
+});
+
+export const TvInputsRail = memo(function TvInputsRail({
+  inputs,
+  onSwitchInput,
+}: {
+  inputs: TvInputSource[];
+  onSwitchInput: (input: TvInputSource) => void;
+}) {
+  if (!inputs.length) return null;
+  const ordered = [...inputs].sort((a, b) => Number(b.connected) - Number(a.connected));
+  return (
+    <section
+      className="marse-inputs-rail flex flex-wrap items-center gap-2.5"
+      aria-label="HDMI vstupy a externé zdroje"
+    >
+      <span className="flex items-center gap-1.5 text-xs font-medium text-zinc-400 pr-2">
+        <Tv2 className="w-3.5 h-3.5" aria-hidden="true" />
+        Vstupy
+      </span>
+      {ordered.slice(0, 6).map((input) => (
+        <button
+          type="button"
+          key={input.id}
+          data-tv-id={'dashboard-input-' + input.id}
+          data-tv-focus-label={`Prepnúť vstup: ${input.label}`}
+          onClick={() => onSwitchInput(input)}
+          aria-label={`Prepnúť na vstup ${input.label}${input.connected ? ' (pripojené)' : ''}`}
+          className="tv-focusable marse-input-chip marse-recent-chip flex items-center gap-2 rounded-full px-3.5 py-1.5 text-xs text-zinc-100"
+        >
+          <span
+            aria-hidden="true"
+            className={`w-2 h-2 rounded-full shrink-0 ${
+              input.connected ? 'bg-emerald-400' : 'bg-zinc-500'
+            }`}
+          />
+          <span className="max-w-40 truncate font-medium">{input.label}</span>
+          {input.connected && (
+            <span className="text-[10px] uppercase tracking-wider text-emerald-300 font-semibold">
+              Aktívne
+            </span>
+          )}
+        </button>
+      ))}
+    </section>
   );
 });

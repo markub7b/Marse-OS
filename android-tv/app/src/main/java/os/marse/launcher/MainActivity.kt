@@ -19,8 +19,11 @@ import android.graphics.Canvas
 import android.graphics.Color
 import android.graphics.Matrix
 import android.graphics.SurfaceTexture
+import android.graphics.Typeface
 import android.graphics.drawable.BitmapDrawable
 import android.graphics.drawable.Drawable
+import android.graphics.drawable.GradientDrawable
+import android.graphics.drawable.StateListDrawable
 import android.hardware.camera2.CameraCharacteristics
 import android.hardware.camera2.CameraManager
 import android.media.AudioAttributes
@@ -45,13 +48,18 @@ import android.os.UserManager
 import android.provider.MediaStore
 import android.provider.Settings
 import android.util.Base64
+import android.util.LruCache
+import android.util.TypedValue
+import android.view.Gravity
 import android.view.HapticFeedbackConstants
 import android.view.KeyEvent
 import android.view.Surface
 import android.view.TextureView
 import android.view.View
+import android.view.ViewGroup
 import android.view.WindowManager
 import android.webkit.JavascriptInterface
+import android.webkit.RenderProcessGoneDetail
 import android.webkit.WebResourceRequest
 import android.webkit.WebResourceResponse
 import android.webkit.WebSettings
@@ -59,6 +67,8 @@ import android.webkit.WebView
 import android.webkit.WebViewClient
 import android.widget.FrameLayout
 import android.widget.ImageView
+import android.widget.LinearLayout
+import android.widget.TextView
 import androidx.appcompat.app.AppCompatActivity
 import androidx.core.content.FileProvider
 import androidx.core.view.ViewCompat
@@ -100,6 +110,15 @@ class MainActivity : AppCompatActivity() {
     private var introPlaying: Boolean = false
     private var lastIntroStartedAtMs: Long = 0L
     private var lastInjectedInsetsKey: String = ""
+    @Volatile
+    private var uiHealthyConfirmed: Boolean = false
+    private var recoveryOverlayView: FrameLayout? = null
+    private var recoveryStatusText: TextView? = null
+    private var rendererCrashCount: Int = 0
+    private var lastRendererCrashAtMs: Long = 0L
+    private var healthWatchdogRunnable: Runnable? = null
+    private var quickSettingsFallbackRunnable: Runnable? = null
+    private var assetLoader: WebViewAssetLoader? = null
     private val resumeEventRunnable = Runnable {
         if (!isFinishing && !isDestroyed && ::webView.isInitialized) {
             webView.evaluateJavascript(
@@ -548,8 +567,17 @@ class MainActivity : AppCompatActivity() {
         return false
     }
 
+    override fun onTrimMemory(level: Int) {
+        super.onTrimMemory(level)
+        if (::bridge.isInitialized) {
+            bridge.trimMemoryCaches(level)
+        }
+    }
+
     override fun onDestroy() {
         splashHandler.removeCallbacks(resumeEventRunnable)
+        cancelHealthWatchdog()
+        cancelQuickSettingsFallback()
         if (::bridge.isInitialized) {
             bridge.unregisterAppsChangedCallback()
         }
@@ -557,19 +585,73 @@ class MainActivity : AppCompatActivity() {
         MarseHomeAccessibilityService.onSettingsKeyCapturedListener = null
         unregisterUnlockReceiver()
         unregisterScreenWakeReceiver()
+        if (::webView.isInitialized) {
+            try {
+                (webView.parent as? ViewGroup)?.removeView(webView)
+                webView.destroy()
+            } catch (_: Exception) {
+                // Ignore WebView cleanup errors
+            }
+        }
         super.onDestroy()
     }
 
-    @SuppressLint("SetJavaScriptEnabled")
-    private fun initializeLauncherUi() {
-        if (webViewInitialized) return
-        webViewInitialized = true
+    private fun cancelHealthWatchdog() {
+        healthWatchdogRunnable?.let { splashHandler.removeCallbacks(it) }
+        healthWatchdogRunnable = null
+    }
 
-        val assetLoader = WebViewAssetLoader.Builder()
+    private fun cancelQuickSettingsFallback() {
+        quickSettingsFallbackRunnable?.let { splashHandler.removeCallbacks(it) }
+        quickSettingsFallbackRunnable = null
+    }
+
+    fun markUiHealthy() {
+        uiHealthyConfirmed = true
+        rendererCrashCount = 0
+        runOnUiThread {
+            cancelHealthWatchdog()
+            dismissNativeRecoveryOverlay()
+        }
+        MarseHomeAccessibilityService.recordHealthyBoot(this)
+    }
+
+    fun acknowledgeQuickSettingsHandled() {
+        runOnUiThread {
+            cancelQuickSettingsFallback()
+        }
+    }
+
+    private fun armHealthWatchdog(timeoutMs: Long = STARTUP_HEALTH_TIMEOUT_MS, extendedForIntro: Boolean = false) {
+        cancelHealthWatchdog()
+        val task = Runnable {
+            if (isFinishing || isDestroyed || uiHealthyConfirmed) return@Runnable
+            if (introPlaying && !extendedForIntro) {
+                armHealthWatchdog(timeoutMs = 3500L, extendedForIntro = true)
+                return@Runnable
+            }
+            val reason = "Rozhranie Marse OS nepotvrdilo štart včas. TV zostáva plne ovládateľný — môžete ho znova načítať alebo prejsť do Nastavení."
+            showNativeRecoveryOverlay(reason)
+            if (isTvHardware && ::bridge.isInitialized && !bridge.isAnyStockLauncherEnabledNow()) {
+                bridge.emergencyReenableStockLauncherAsync { statusMsg ->
+                    runOnUiThread {
+                        recoveryStatusText?.text = statusMsg
+                    }
+                }
+            }
+        }
+        healthWatchdogRunnable = task
+        splashHandler.postDelayed(task, timeoutMs)
+    }
+
+    @SuppressLint("SetJavaScriptEnabled")
+    private fun createConfiguredWebView(): WebView {
+        val loader = assetLoader ?: WebViewAssetLoader.Builder()
             .addPathHandler("/", WebViewAssetLoader.AssetsPathHandler(this))
             .build()
+            .also { assetLoader = it }
 
-        webView = WebView(this).apply {
+        return WebView(this).apply {
             setBackgroundColor(Color.parseColor("#060709"))
             // Let Chromium render directly on its own GPU surface (extra LAYER_TYPE_HARDWARE doubles VRAM & delays Home resume)
             overScrollMode = View.OVER_SCROLL_NEVER
@@ -607,11 +689,15 @@ class MainActivity : AppCompatActivity() {
                         val iconResponse = bridge.buildAppIconResponse(rawPath)
                         if (iconResponse != null) return iconResponse
                     }
+                    if (path.startsWith("/app-banner/") && ::bridge.isInitialized) {
+                        val bannerResponse = bridge.buildAppBannerResponse(rawPath)
+                        if (bannerResponse != null) return bannerResponse
+                    }
                     if (path.endsWith(".mp4")) {
                         val rangeResponse = buildMp4RangeResponse(path, request.requestHeaders)
                         if (rangeResponse != null) return rangeResponse
                     }
-                    val response = assetLoader.shouldInterceptRequest(request.url)
+                    val response = loader.shouldInterceptRequest(request.url)
                     if (response != null) {
                         if (path.endsWith(".mp4")) {
                             response.mimeType = "video/mp4"
@@ -638,8 +724,304 @@ class MainActivity : AppCompatActivity() {
                         dispatchOpenQuickOptimize()
                     }
                 }
+
+                override fun onRenderProcessGone(
+                    view: WebView?,
+                    detail: RenderProcessGoneDetail?
+                ): Boolean {
+                    // Never let an Android TV Low-Memory-Killer WebView renderer kill crash MainActivity.
+                    val didCrash = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+                        detail?.didCrash() == true
+                    } else {
+                        false
+                    }
+                    runOnUiThread {
+                        handleWebViewRenderProcessGone(view, didCrash)
+                    }
+                    return true
+                }
             }
         }
+    }
+
+    private fun handleWebViewRenderProcessGone(deadView: WebView?, didCrash: Boolean) {
+        if (isFinishing || isDestroyed) return
+        uiHealthyConfirmed = false
+        cancelQuickSettingsFallback()
+        try {
+            if (deadView != null) {
+                (deadView.parent as? ViewGroup)?.removeView(deadView)
+                deadView.destroy()
+            }
+        } catch (_: Exception) {
+            // Ignore errors while tearing down dead renderer
+        }
+
+        val nowMs = SystemClock.elapsedRealtime()
+        if (nowMs - lastRendererCrashAtMs > 30_000L) {
+            rendererCrashCount = 0
+        }
+        lastRendererCrashAtMs = nowMs
+        rendererCrashCount++
+
+        if (rendererCrashCount <= 2) {
+            rebuildWebViewAfterCrash()
+        } else {
+            val detailText = if (didCrash) {
+                "WebView renderer opakovane havaroval. Použite bezpečnú obnovu nižšie."
+            } else {
+                "Systém opakovane ukončil WebView kvôli nízkej pamäti RAM. Použite bezpečnú obnovu nižšie."
+            }
+            showNativeRecoveryOverlay(detailText)
+            if (isTvHardware && ::bridge.isInitialized && !bridge.isAnyStockLauncherEnabledNow()) {
+                bridge.emergencyReenableStockLauncherAsync { statusMsg ->
+                    runOnUiThread {
+                        recoveryStatusText?.text = statusMsg
+                    }
+                }
+            }
+        }
+    }
+
+    private fun rebuildWebViewAfterCrash() {
+        if (isFinishing || isDestroyed || !::rootContainer.isInitialized) return
+        dismissNativeRecoveryOverlay()
+        uiHealthyConfirmed = false
+        try {
+            if (::webView.isInitialized) {
+                (webView.parent as? ViewGroup)?.removeView(webView)
+                webView.destroy()
+            }
+        } catch (_: Exception) {
+            // Already detached or destroyed
+        }
+        val fresh = createConfiguredWebView()
+        webView = fresh
+        if (::bridge.isInitialized) {
+            bridge.attachWebView(fresh)
+            fresh.addJavascriptInterface(bridge, "MarseAndroidBridge")
+        }
+        if (!isTvHardware) {
+            attachPhoneWindowInsets(fresh)
+        }
+        rootContainer.addView(
+            fresh,
+            0,
+            FrameLayout.LayoutParams(
+                FrameLayout.LayoutParams.MATCH_PARENT,
+                FrameLayout.LayoutParams.MATCH_PARENT
+            )
+        )
+        if (!isTvHardware) {
+            ViewCompat.requestApplyInsets(fresh)
+        }
+        armHealthWatchdog()
+        fresh.loadUrl("https://appassets.androidplatform.net/index.html")
+        fresh.requestFocus()
+    }
+
+    private fun attachPhoneWindowInsets(targetWebView: WebView) {
+        ViewCompat.setOnApplyWindowInsetsListener(targetWebView) { _, windowInsets ->
+            val bars = windowInsets.getInsets(
+                WindowInsetsCompat.Type.systemBars() or WindowInsetsCompat.Type.displayCutout()
+            )
+            val density = resources.displayMetrics.density.coerceAtLeast(1f)
+            safeTopDp = (bars.top / density).toInt()
+            safeBottomDp = (bars.bottom / density).toInt()
+            safeLeftDp = (bars.left / density).toInt()
+            safeRightDp = (bars.right / density).toInt()
+            injectSafeAreaInsets()
+            windowInsets
+        }
+    }
+
+    private fun dpToPx(dp: Int): Int {
+        return TypedValue.applyDimension(
+            TypedValue.COMPLEX_UNIT_DIP,
+            dp.toFloat(),
+            resources.displayMetrics
+        ).toInt()
+    }
+
+    private fun createRecoveryButtonBg(primary: Boolean): StateListDrawable {
+        val focused = GradientDrawable().apply {
+            cornerRadius = dpToPx(14).toFloat()
+            setColor(if (primary) Color.WHITE else Color.parseColor("#264958"))
+            setStroke(dpToPx(3), Color.parseColor("#99E7FF"))
+        }
+        val normal = GradientDrawable().apply {
+            cornerRadius = dpToPx(14).toFloat()
+            setColor(if (primary) Color.parseColor("#DCEEFF") else Color.parseColor("#182A44"))
+            setStroke(dpToPx(1), Color.parseColor("#54729B"))
+        }
+        return StateListDrawable().apply {
+            addState(intArrayOf(android.R.attr.state_focused), focused)
+            addState(intArrayOf(android.R.attr.state_pressed), focused)
+            addState(intArrayOf(), normal)
+        }
+    }
+
+    private fun dismissNativeRecoveryOverlay() {
+        val overlay = recoveryOverlayView ?: return
+        recoveryOverlayView = null
+        recoveryStatusText = null
+        try {
+            rootContainer.removeView(overlay)
+        } catch (_: Exception) {
+            // Ignore detach error
+        }
+        if (::webView.isInitialized) {
+            webView.requestFocus()
+        }
+    }
+
+    private fun showNativeRecoveryOverlay(reason: String) {
+        if (isFinishing || isDestroyed || !::rootContainer.isInitialized) return
+        dismissNativeTvIntroVideo(immediate = true)
+        if (recoveryOverlayView != null) {
+            recoveryStatusText?.text = reason
+            return
+        }
+
+        val overlay = FrameLayout(this).apply {
+            setBackgroundColor(Color.parseColor("#F2070D1A"))
+            isClickable = true
+        }
+
+        val card = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            background = GradientDrawable().apply {
+                cornerRadius = dpToPx(22).toFloat()
+                setColor(Color.parseColor("#111D34"))
+                setStroke(dpToPx(2), Color.parseColor("#4D6E9E"))
+            }
+            setPadding(dpToPx(28), dpToPx(26), dpToPx(28), dpToPx(26))
+            layoutParams = FrameLayout.LayoutParams(
+                dpToPx(if (isTvHardware) 540 else 340),
+                FrameLayout.LayoutParams.WRAP_CONTENT,
+                Gravity.CENTER
+            )
+        }
+
+        val badge = TextView(this).apply {
+            text = "MARSE OS · BEZPEČNÁ OBNOVA"
+            setTextColor(Color.parseColor("#99E7FF"))
+            textSize = 12f
+            typeface = Typeface.create("sans-serif-medium", Typeface.BOLD)
+        }
+        val title = TextView(this).apply {
+            text = "Ochrana proti čiernej obrazovke"
+            setTextColor(Color.WHITE)
+            textSize = 22f
+            typeface = Typeface.create("sans-serif-medium", Typeface.BOLD)
+            setPadding(0, dpToPx(6), 0, dpToPx(10))
+        }
+        val statusView = TextView(this).apply {
+            text = reason
+            setTextColor(Color.parseColor("#D4E1F5"))
+            textSize = 14f
+            setPadding(0, 0, 0, dpToPx(18))
+        }
+        recoveryStatusText = statusView
+
+        fun makeActionButton(label: String, primary: Boolean, onActivate: () -> Unit): TextView {
+            return TextView(this).apply {
+                text = label
+                setTextColor(if (primary) Color.parseColor("#081224") else Color.WHITE)
+                textSize = 15f
+                typeface = Typeface.create("sans-serif-medium", Typeface.BOLD)
+                gravity = Gravity.CENTER
+                isFocusable = true
+                isFocusableInTouchMode = true
+                isClickable = true
+                background = createRecoveryButtonBg(primary)
+                setPadding(dpToPx(18), dpToPx(14), dpToPx(18), dpToPx(14))
+                layoutParams = LinearLayout.LayoutParams(
+                    LinearLayout.LayoutParams.MATCH_PARENT,
+                    LinearLayout.LayoutParams.WRAP_CONTENT
+                ).apply {
+                    bottomMargin = dpToPx(10)
+                }
+                setOnClickListener { onActivate() }
+                setOnKeyListener { _, keyCode, ev ->
+                    if (ev.action == KeyEvent.ACTION_DOWN &&
+                        (keyCode == KeyEvent.KEYCODE_DPAD_CENTER || keyCode == KeyEvent.KEYCODE_ENTER)
+                    ) {
+                        onActivate()
+                        true
+                    } else {
+                        false
+                    }
+                }
+            }
+        }
+
+        val reloadBtn = makeActionButton("Znova načítať Marse OS", primary = true) {
+            rendererCrashCount = 0
+            MarseHomeAccessibilityService.recordHealthyBoot(this)
+            rebuildWebViewAfterCrash()
+        }
+        val settingsBtn = makeActionButton(
+            if (isTvHardware) "Otvoriť Nastavenia TV" else "Otvoriť Nastavenia telefónu",
+            primary = false
+        ) {
+            openTvSystemSettings(this)
+        }
+        val restoreBtn = makeActionButton(
+            if (isTvHardware) "Obnoviť pôvodný Google TV launcher" else "Zmeniť predvolený launcher",
+            primary = false
+        ) {
+            if (isTvHardware) {
+                statusView.text = "Obnovujem Google TV launcher a vypínam presmerovanie..."
+                if (::bridge.isInitialized) {
+                    bridge.emergencyReenableStockLauncherAsync { msg ->
+                        runOnUiThread {
+                            statusView.text = msg
+                        }
+                    }
+                } else {
+                    MarseHomeAccessibilityService.disableAllOverridesForSafety(this)
+                    openTvSystemSettings(this)
+                }
+            } else {
+                try {
+                    startActivity(
+                        Intent(Settings.ACTION_HOME_SETTINGS).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                    )
+                } catch (_: Exception) {
+                    openTvSystemSettings(this)
+                }
+            }
+        }
+
+        card.addView(badge)
+        card.addView(title)
+        card.addView(statusView)
+        card.addView(reloadBtn)
+        card.addView(settingsBtn)
+        card.addView(restoreBtn)
+        overlay.addView(card)
+
+        recoveryOverlayView = overlay
+        rootContainer.addView(
+            overlay,
+            FrameLayout.LayoutParams(
+                FrameLayout.LayoutParams.MATCH_PARENT,
+                FrameLayout.LayoutParams.MATCH_PARENT
+            )
+        )
+        overlay.bringToFront()
+        reloadBtn.requestFocus()
+    }
+
+    @SuppressLint("SetJavaScriptEnabled")
+    private fun initializeLauncherUi() {
+        if (webViewInitialized) return
+        webViewInitialized = true
+
+        val failedBootCount = MarseHomeAccessibilityService.incrementPendingBootFailures(this)
+        uiHealthyConfirmed = false
+        webView = createConfiguredWebView()
 
         if (isTvHardware) {
             MarseHomeAccessibilityService.syncPrefsToDeviceProtectedStorage(this)
@@ -667,18 +1049,7 @@ class MainActivity : AppCompatActivity() {
         webView.addJavascriptInterface(bridge, "MarseAndroidBridge")
 
         if (!isTvHardware) {
-            ViewCompat.setOnApplyWindowInsetsListener(webView) { _, windowInsets ->
-                val bars = windowInsets.getInsets(
-                    WindowInsetsCompat.Type.systemBars() or WindowInsetsCompat.Type.displayCutout()
-                )
-                val density = resources.displayMetrics.density.coerceAtLeast(1f)
-                safeTopDp = (bars.top / density).toInt()
-                safeBottomDp = (bars.bottom / density).toInt()
-                safeLeftDp = (bars.left / density).toInt()
-                safeRightDp = (bars.right / density).toInt()
-                injectSafeAreaInsets()
-                windowInsets
-            }
+            attachPhoneWindowInsets(webView)
         }
 
         rootContainer = FrameLayout(this).apply {
@@ -696,10 +1067,26 @@ class MainActivity : AppCompatActivity() {
         if (!isTvHardware) {
             ViewCompat.requestApplyInsets(webView)
         }
+        if (isTvHardware && failedBootCount >= 3) {
+            // Boot-loop protection: 3 consecutive unconfirmed startups trigger automatic safe recovery
+            MarseHomeAccessibilityService.disableAllOverridesForSafety(this)
+            showNativeRecoveryOverlay(
+                "Zaznamenané 3 neúspešné štarty za sebou. Watchdog vypol presmerovanie a chráni TV pred čiernou obrazovkou."
+            )
+            if (!bridge.isAnyStockLauncherEnabledNow()) {
+                bridge.emergencyReenableStockLauncherAsync { statusMsg ->
+                    runOnUiThread {
+                        recoveryStatusText?.text = statusMsg
+                    }
+                }
+            }
+            return
+        }
         if (isTvHardware && pendingTvSplash) {
             pendingTvSplash = false
             playNativeTvIntroVideo()
         }
+        armHealthWatchdog()
         webView.loadUrl("https://appassets.androidplatform.net/index.html")
         webView.requestFocus()
     }
@@ -794,14 +1181,31 @@ class MainActivity : AppCompatActivity() {
         }
     }
 
-    private fun dispatchOpenQuickSettings() {
-        if (!::webView.isInitialized) return
+    private fun dispatchOpenQuickSettings(onFallback: (() -> Unit)? = null) {
+        if (!::webView.isInitialized || !uiHealthyConfirmed || recoveryOverlayView != null) {
+            onFallback?.invoke()
+            return
+        }
+        cancelQuickSettingsFallback()
+        if (onFallback != null) {
+            val fallbackTask = Runnable {
+                quickSettingsFallbackRunnable = null
+                if (!isFinishing && !isDestroyed) {
+                    onFallback()
+                }
+            }
+            quickSettingsFallbackRunnable = fallbackTask
+            splashHandler.postDelayed(fallbackTask, QUICK_SETTINGS_ACK_TIMEOUT_MS)
+        }
         webView.post {
             if (!isFinishing && !isDestroyed && ::webView.isInitialized) {
                 webView.evaluateJavascript(
                     "window.dispatchEvent(new CustomEvent('marse-open-quick-settings'));",
                     null
                 )
+            } else {
+                cancelQuickSettingsFallback()
+                onFallback?.invoke()
             }
         }
     }
@@ -906,6 +1310,9 @@ class MainActivity : AppCompatActivity() {
     }
 
     override fun dispatchKeyEvent(event: KeyEvent): Boolean {
+        if (recoveryOverlayView != null) {
+            return super.dispatchKeyEvent(event)
+        }
         if (introPlaying) {
             if (event.action == KeyEvent.ACTION_DOWN && event.repeatCount == 0 &&
                 (event.keyCode == KeyEvent.KEYCODE_DPAD_CENTER ||
@@ -936,7 +1343,7 @@ class MainActivity : AppCompatActivity() {
         if (isTvHardware && (event.keyCode == KeyEvent.KEYCODE_MENU ||
                 MarseHomeAccessibilityService.isSettingsTriggerKey(this, event.keyCode, event.scanCode))) {
             if (event.action == KeyEvent.ACTION_DOWN && event.repeatCount == 0) {
-                dispatchOpenQuickSettings()
+                dispatchOpenQuickSettings(onFallback = { openTvSystemSettings(this) })
             }
             return true
         }
@@ -1004,15 +1411,19 @@ class MainActivity : AppCompatActivity() {
     companion object {
         private var resumedHome: java.lang.ref.WeakReference<MainActivity>? = null
 
-        fun showHomeControls(): Boolean {
+        fun showHomeControls(onFallback: (() -> Unit)? = null): Boolean {
             val home = resumedHome?.get() ?: return false
-            if (!home.hasWindowFocus() || home.introPlaying) return false
-            home.dispatchOpenQuickSettings()
+            if (!home.hasWindowFocus() || home.introPlaying || !home.uiHealthyConfirmed || home.recoveryOverlayView != null) {
+                return false
+            }
+            home.dispatchOpenQuickSettings(onFallback)
             return true
         }
 
         const val REQ_CODE_ROLE_HOME = 4102
         const val KEY_LAST_TV_SEEN_UPTIME_MS = "marse_last_tv_seen_uptime_ms"
+        private const val STARTUP_HEALTH_TIMEOUT_MS = 7000L
+        private const val QUICK_SETTINGS_ACK_TIMEOUT_MS = 380L
 
         fun openTvSettingsSection(context: Context, section: String): Boolean {
             val candidates = mutableListOf<Intent>()
@@ -1103,21 +1514,94 @@ class MainActivity : AppCompatActivity() {
 
 class MarseAndroidBridge(
     private val activity: AppCompatActivity,
-    private val webView: WebView,
+    private var webView: WebView,
     private val isTvHardware: Boolean
 ) {
+    fun attachWebView(nextWebView: WebView) {
+        this.webView = nextWebView
+    }
+
+    @JavascriptInterface
+    fun confirmUiHealthy() {
+        (activity as? MainActivity)?.markUiHealthy()
+    }
+
+    @JavascriptInterface
+    fun ackQuickSettingsHandled() {
+        (activity as? MainActivity)?.acknowledgeQuickSettingsHandled()
+    }
+
+    fun isAnyStockLauncherEnabledNow(): Boolean {
+        val stock = detectInstalledStockLaunchers()
+        if (stock.isEmpty()) return true
+        return stock.any { isPackageEnabled(it) }
+    }
+
+    fun emergencyReenableStockLauncherAsync(onStatus: ((String) -> Unit)? = null) {
+        MarseHomeAccessibilityService.disableAllOverridesForSafety(context)
+        adbExecutor.execute {
+            val prefs = context.getSharedPreferences(
+                MarseHomeAccessibilityService.PREFS_NAME,
+                Context.MODE_PRIVATE
+            )
+            val savedHost = prefs.getString(KEY_ADB_HOST, "127.0.0.1")?.trim().orEmpty().ifEmpty { "127.0.0.1" }
+            val savedPort = prefs.getInt(KEY_ADB_PORT, 5555).coerceIn(1, 65535)
+            val targets = buildList {
+                addAll(detectInstalledStockLaunchers().filter { PACKAGE_REGEX.matches(it) })
+                if (isPackageInstalled(GOOGLE_TV_SETUP_WRAITH)) add(GOOGLE_TV_SETUP_WRAITH)
+            }
+            if (targets.isNotEmpty()) {
+                val cmd = StringBuilder()
+                for (t in targets) {
+                    cmd.append("pm enable --user 0 ").append(t).append(" 2>/dev/null; ")
+                    cmd.append("pm enable ").append(t).append(" 2>/dev/null; ")
+                }
+                cmd.append("echo restored")
+                val res = adbClient.runShell(savedHost, savedPort, cmd.toString(), connectTimeoutMs = 2000, authTimeoutMs = 4500)
+                if (res.ok) {
+                    onStatus?.invoke("Google TV launcher bol obnovený cez ADB a presmerovanie Marse OS je vypnuté.")
+                    val homeIntent = Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_HOME).apply {
+                        addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                    }
+                    try {
+                        context.startActivity(homeIntent)
+                    } catch (_: Exception) {
+                        MainActivity.openTvSystemSettings(context)
+                    }
+                    return@execute
+                }
+            }
+            onStatus?.invoke("Presmerovanie Marse OS bolo vypnuté. Otváram systémové Nastavenia TV...")
+            MainActivity.openTvSystemSettings(context)
+        }
+    }
     private val context: Context = activity.applicationContext
     private val executor = Executors.newSingleThreadExecutor()
     private val appCacheExecutor = Executors.newSingleThreadExecutor()
     private val adbExecutor = Executors.newSingleThreadExecutor()
     private val sleepScheduler = Executors.newSingleThreadScheduledExecutor()
     private val adbClient = LocalAdbClient(context)
-    private val iconMemCache = java.util.concurrent.ConcurrentHashMap<String, ByteArray>()
+    private val iconCacheMaxBytes: Int = if (isTvHardware) 4 * 1024 * 1024 else 6 * 1024 * 1024
+    private val iconMemCache = object : LruCache<String, ByteArray>(iconCacheMaxBytes) {
+        override fun sizeOf(key: String, value: ByteArray): Int = value.size
+    }
     private val iconDiskDir: File by lazy {
         File(context.filesDir, "marse-icons").apply { mkdirs() }
     }
+    private val bannerDiskDir: File by lazy {
+        File(context.filesDir, "marse-banners").apply { mkdirs() }
+    }
     private val appsIndexFile: File by lazy {
-        File(context.filesDir, "marse-apps-index-v2.json")
+        File(context.filesDir, "marse-apps-index-v3.json")
+    }
+
+    @Suppress("DEPRECATION")
+    fun trimMemoryCaches(level: Int) {
+        if (level >= android.content.ComponentCallbacks2.TRIM_MEMORY_RUNNING_LOW ||
+            level >= android.content.ComponentCallbacks2.TRIM_MEMORY_UI_HIDDEN
+        ) {
+            iconMemCache.evictAll()
+        }
     }
     @Volatile
     private var cachedAppsJson: String? = null
@@ -1154,8 +1638,10 @@ class MarseAndroidBridge(
         }
         for (key in keys) {
             iconMemCache.remove(key)
+            iconMemCache.remove("banner:$key")
             try {
                 iconCacheFileFor(key).delete()
+                bannerCacheFileFor(key).delete()
             } catch (_: Exception) {
                 // Ignore delete failures
             }
@@ -1300,7 +1786,7 @@ class MarseAndroidBridge(
                 } catch (_: Exception) {
                     // Non-fatal if disk write fails
                 }
-                if (!isTvHardware && previous != null && fresh != previous) {
+                if (previous != null && fresh != previous) {
                     emitNativeEvent("marse-apps-updated", JSONObject())
                 }
             } catch (e: Exception) {
@@ -2178,9 +2664,19 @@ class MarseAndroidBridge(
         return "https://appassets.androidplatform.net/app-icon/$encoded.webp"
     }
 
+    private fun appBannerUrlFor(packageKey: String): String {
+        val encoded = Uri.encode(packageKey)
+        return "https://appassets.androidplatform.net/app-banner/$encoded.webp"
+    }
+
     private fun iconCacheFileFor(packageKey: String): File {
         val safeName = packageKey.replace(Regex("[^a-zA-Z0-9._-]"), "_")
         return File(iconDiskDir, "$safeName.webp")
+    }
+
+    private fun bannerCacheFileFor(packageKey: String): File {
+        val safeName = packageKey.replace(Regex("[^a-zA-Z0-9._-]"), "_")
+        return File(bannerDiskDir, "$safeName.webp")
     }
 
     fun buildAppIconResponse(rawPath: String): WebResourceResponse? {
@@ -2188,7 +2684,7 @@ class MarseAndroidBridge(
         val packageKey = Uri.decode(filePart).trim()
         if (packageKey.isEmpty()) return null
 
-        val bytes = iconMemCache[packageKey] ?: run {
+        val bytes = iconMemCache.get(packageKey) ?: run {
             val diskFile = iconCacheFileFor(packageKey)
             val fromDisk = try {
                 if (diskFile.exists() && diskFile.length() > 16L) diskFile.readBytes() else null
@@ -2197,7 +2693,7 @@ class MarseAndroidBridge(
             }
             val resolved = fromDisk ?: renderAndCacheAppIconBytes(packageKey)
             if (resolved != null) {
-                iconMemCache[packageKey] = resolved
+                iconMemCache.put(packageKey, resolved)
             }
             resolved
         } ?: return null
@@ -2214,6 +2710,64 @@ class MarseAndroidBridge(
             headers,
             java.io.ByteArrayInputStream(bytes)
         )
+    }
+
+    fun buildAppBannerResponse(rawPath: String): WebResourceResponse? {
+        val filePart = rawPath.removePrefix("/app-banner/").removeSuffix(".webp")
+        val packageKey = Uri.decode(filePart).trim()
+        if (packageKey.isEmpty()) return null
+
+        val memKey = "banner:$packageKey"
+        val bytes = iconMemCache.get(memKey) ?: run {
+            val diskFile = bannerCacheFileFor(packageKey)
+            val fromDisk = try {
+                if (diskFile.exists() && diskFile.length() > 16L) diskFile.readBytes() else null
+            } catch (_: Exception) {
+                null
+            }
+            val resolved = fromDisk ?: renderAndCacheAppBannerBytes(packageKey)
+            if (resolved != null) {
+                iconMemCache.put(memKey, resolved)
+            }
+            resolved
+        } ?: return null
+
+        val headers = HashMap<String, String>().apply {
+            put("Cache-Control", "public, max-age=86400")
+            put("Content-Length", bytes.size.toString())
+        }
+        return WebResourceResponse(
+            "image/webp",
+            null,
+            200,
+            "OK",
+            headers,
+            java.io.ByteArrayInputStream(bytes)
+        )
+    }
+
+    private fun renderAndCacheAppBannerBytes(packageKey: String): ByteArray? {
+        if (parseWorkPackageId(packageKey) != null) return null
+        val pm = context.packageManager
+        val drawable: Drawable? = try {
+            val leanbackIntent = Intent(Intent.ACTION_MAIN).apply {
+                addCategory(Intent.CATEGORY_LEANBACK_LAUNCHER)
+                setPackage(packageKey)
+            }
+            val resolveInfo = pm.resolveActivity(leanbackIntent, 0)
+            val activityBanner = resolveInfo?.activityInfo?.loadBanner(pm)
+            activityBanner ?: pm.getApplicationBanner(packageKey)
+        } catch (_: Exception) {
+            null
+        } ?: return null
+
+        val bytes = encodeDrawableToWebpBytes(drawable, width = 320, height = 180, quality = 84) ?: return null
+        try {
+            bannerCacheFileFor(packageKey).writeBytes(bytes)
+        } catch (_: Exception) {
+            // Non-fatal if disk write fails
+        }
+        return bytes
     }
 
     private fun renderAndCacheAppIconBytes(packageKey: String): ByteArray? {
@@ -2372,11 +2926,15 @@ class MarseAndroidBridge(
 
                 val appInfo = info.activityInfo.applicationInfo
                 val category = guessCategory(appInfo, pkg)
+                val hasBanner = isTvHardware && (info.activityInfo.banner != 0 || appInfo.banner != 0)
                 val obj = JSONObject().apply {
                     put("packageId", pkg)
                     put("name", label)
                     put("category", category)
                     put("iconDataUrl", appIconUrlFor(pkg))
+                    if (hasBanner) {
+                        put("bannerDataUrl", appBannerUrlFor(pkg))
+                    }
                 }
                 seen[pkg] = obj
             }
@@ -4241,25 +4799,29 @@ class MarseAndroidBridge(
     }
 
     @Suppress("DEPRECATION")
-    private fun encodeDrawableToWebpBytes(drawable: Drawable?): ByteArray? {
+    private fun encodeDrawableToWebpBytes(
+        drawable: Drawable?,
+        width: Int = 84,
+        height: Int = 84,
+        quality: Int = 82
+    ): ByteArray? {
         if (drawable == null) return null
         var createdBitmap: Bitmap? = null
         return try {
-            val size = 84
             val sourceBitmap = if (drawable is BitmapDrawable && drawable.bitmap != null) {
                 val bmp = drawable.bitmap
-                if (bmp.width == size && bmp.height == size) {
+                if (bmp.width == width && bmp.height == height) {
                     bmp
                 } else {
-                    val scaled = Bitmap.createScaledBitmap(bmp, size, size, true)
+                    val scaled = Bitmap.createScaledBitmap(bmp, width, height, true)
                     if (scaled !== bmp) createdBitmap = scaled
                     scaled
                 }
             } else {
-                val bmp = Bitmap.createBitmap(size, size, Bitmap.Config.ARGB_8888)
+                val bmp = Bitmap.createBitmap(width, height, Bitmap.Config.ARGB_8888)
                 createdBitmap = bmp
                 val canvas = Canvas(bmp)
-                drawable.setBounds(0, 0, size, size)
+                drawable.setBounds(0, 0, width, height)
                 drawable.draw(canvas)
                 bmp
             }
@@ -4269,7 +4831,7 @@ class MarseAndroidBridge(
             } else {
                 Bitmap.CompressFormat.WEBP
             }
-            sourceBitmap.compress(format, 82, stream)
+            sourceBitmap.compress(format, quality, stream)
             stream.toByteArray()
         } catch (e: Exception) {
             null
